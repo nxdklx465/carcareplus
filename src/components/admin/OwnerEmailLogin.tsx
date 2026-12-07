@@ -42,6 +42,21 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const errDesc =
+      params.get('error_description') || hashParams.get('error_description');
+    if (errDesc) {
+      setErrorMsg(
+        errDesc.toLowerCase().includes('expired')
+          ? 'ลิงก์ยืนยันทางอีเมลหมดอายุแล้ว กรุณากดส่งลิงก์/รหัสยืนยันเข้าอีเมลใหม่อีกครั้ง'
+          : `การยืนยันตัวตนไม่สำเร็จ: ${errDesc}`,
+      );
+    }
+  }, []);
+
+  useEffect(() => {
     if (cooldown <= 0) return;
     const timer = setInterval(() => {
       setCooldown((prev) => (prev > 0 ? prev - 1 : 0));
