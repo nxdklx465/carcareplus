@@ -4,6 +4,18 @@ export type BookingStatus = 'pending' | 'washing' | 'completed' | 'cancelled';
 
 export type BookingSource = 'online' | 'walkin';
 
+export type PaymentMethod = 'cash' | 'promptpay';
+
+export type PaymentStatus = 'unpaid' | 'slip_uploaded' | 'paid' | 'rejected';
+
+export type AuditLogCategory =
+  | 'payment'
+  | 'booking'
+  | 'member'
+  | 'service'
+  | 'settings'
+  | 'security';
+
 export type ServiceCategory = 'carcare' | 'accessories';
 
 export type AnnouncementTheme = 'blue' | 'orange' | 'red';
@@ -85,6 +97,9 @@ export interface ShopSettings {
   closed_weekdays: number[];
   loyalty_enabled: boolean;
   loyalty_target: number;
+  promptpay_enabled: boolean;
+  promptpay_id: string;
+  promptpay_name: string;
   telegram_enabled?: boolean;
   telegram_bot_token?: string;
   telegram_chat_id?: string;
@@ -141,10 +156,48 @@ export interface Booking {
   customer_note?: string;
   admin_note?: string;
   booking_source?: BookingSource;
+  payment_method?: PaymentMethod;
+  payment_status?: PaymentStatus;
+  payment_slip_data?: string;
+  paid_at?: string | null;
   status: BookingStatus;
   created_at: string;
   updated_at?: string;
 }
+
+export interface AuditLogEntry {
+  id: string;
+  category: AuditLogCategory;
+  action: string;
+  actor: string;
+  target_ref: string;
+  summary: string;
+  amount: number | null;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export const PAYMENT_STATUS_META: Record<
+  PaymentStatus,
+  { label: string; badgeClass: string }
+> = {
+  unpaid: {
+    label: 'ยังไม่ชำระ',
+    badgeClass: 'border-slate-200 bg-slate-100 text-slate-700',
+  },
+  slip_uploaded: {
+    label: 'แนบสลิปแล้ว • รอตรวจ',
+    badgeClass: 'border-amber-200 bg-amber-50 text-amber-800',
+  },
+  paid: {
+    label: 'ชำระเงินแล้ว',
+    badgeClass: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  },
+  rejected: {
+    label: 'สลิปไม่ผ่าน • แนบใหม่',
+    badgeClass: 'border-rose-200 bg-rose-50 text-rose-700',
+  },
+};
 
 export interface SavedVehicle {
   id: string;

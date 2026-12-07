@@ -8,6 +8,7 @@ import {
   AlertCircle,
   Award,
   Ban,
+  Banknote,
   BellRing,
   Calendar,
   CarFront,
@@ -21,6 +22,7 @@ import {
   Navigation,
   Phone,
   PhoneCall,
+  QrCode,
   RefreshCw,
   Search,
   Sparkles,
@@ -31,6 +33,7 @@ import {
   cancelBookingByCustomer,
   findBookingsByPhoneOrCode,
   getLoyaltySummaryByPhone,
+  submitBookingPaymentSlip,
   subscribeBookingsRealtime,
 } from '@/lib/client-store';
 import { listSavedVehicles } from '@/lib/saved-vehicles';
@@ -45,11 +48,13 @@ import { toTelHref } from '@/lib/shop-info';
 import {
   BOOKING_STATUS_META,
   CAR_TYPE_LABELS,
+  PAYMENT_STATUS_META,
   type Booking,
   type LoyaltySummary,
   type SavedVehicle,
 } from '@/types/booking';
 import { useAuth } from '../AuthProvider';
+import { PromptPayPanel } from '../booking/PromptPayPanel';
 import { LiveRadarDot } from '../MotionPrimitives';
 import { useShop } from '../ShopProvider';
 
@@ -83,6 +88,9 @@ export function StatusChecker() {
   const [liveUpdatedAt, setLiveUpdatedAt] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [payOpenId, setPayOpenId] = useState<string | null>(null);
+  const [slipDrafts, setSlipDrafts] = useState<Record<string, string>>({});
+  const [uploadingSlipId, setUploadingSlipId] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -184,6 +192,27 @@ export function StatusChecker() {
       setErrorMsg(err instanceof Error ? err.message : 'ยกเลิกคิวไม่สำเร็จ');
     } finally {
       setCancellingId(null);
+    }
+  };
+
+  const handleSubmitSlip = async (booking: Booking) => {
+    const slip = slipDrafts[booking.id];
+    if (!slip) {
+      setErrorMsg('กรุณาเลือกรูปสลิปโอนเงินก่อนกดส่ง');
+      return;
+    }
+    setUploadingSlipId(booking.id);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      await submitBookingPaymentSlip(booking.id, slip);
+      setPayOpenId(null);
+      setNoticeMsg(`ส่งสลิปโอนเงินสำหรับคิว ${booking.booking_code} เรียบร้อยแล้ว รอทางร้านตรวจสอบครับ`);
+      await runSearch(activeQuery || queryInput, true);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ส่งสลิปไม่สำเร็จ');
+    } finally {
+      setUploadingSlipId(null);
     }
   };
 
@@ -536,6 +565,83 @@ export function StatusChecker() {
                     <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                     <span>หมายเหตุจากคุณ: {booking.customer_note}</span>
                   </p>
+                )}
+
+                {/* Payment Status & Online PromptPay Slip Drawer */}
+                {booking.status !== 'cancelled' && (
+                  <div className="mt-4 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1 font-bold text-[#0F172A]">
+                          {booking.payment_method === 'promptpay' ? (
+                            <QrCode className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                          ) : (
+                            <Banknote className="h-3.5 w-3.5 text-emerald-600" />
+                          )}
+                          {booking.payment_method === 'promptpay' ? 'PromptPay QR' : 'เงินสดหน้าร้าน'}
+                        </span>
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                            PAYMENT_STATUS_META[booking.payment_status ?? 'unpaid'].badgeClass
+                          }`}
+                        >
+                          {PAYMENT_STATUS_META[booking.payment_status ?? 'unpaid'].label}
+                        </span>
+                      </div>
+
+                      {shop.promptpay_enabled &&
+                        shop.promptpay_id &&
+                        booking.payment_status !== 'paid' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPayOpenId((prev) => (prev === booking.id ? null : booking.id))
+                            }
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1E40AF]"
+                          >
+                            <QrCode className="h-3.5 w-3.5" />
+                            <span>
+                              {payOpenId === booking.id
+                                ? 'ซ่อน QR'
+                                : booking.payment_status === 'slip_uploaded'
+                                  ? 'ดู QR / แนบสลิปใหม่'
+                                  : 'สแกนจ่าย PromptPay'}
+                            </span>
+                          </button>
+                        )}
+                    </div>
+
+                    {payOpenId === booking.id && shop.promptpay_id && (
+                      <div className="mt-3 space-y-3">
+                        <PromptPayPanel
+                          compact
+                          promptpayId={shop.promptpay_id}
+                          promptpayName={shop.promptpay_name || shop.shop_name}
+                          amount={booking.total_price}
+                          slipDataUrl={slipDrafts[booking.id] ?? booking.payment_slip_data ?? ''}
+                          onSlipChange={(next) =>
+                            setSlipDrafts((prev) => ({ ...prev, [booking.id]: next }))
+                          }
+                          onError={(msg) => setErrorMsg(msg)}
+                        />
+                        {slipDrafts[booking.id] && (
+                          <button
+                            type="button"
+                            disabled={uploadingSlipId === booking.id}
+                            onClick={() => void handleSubmitSlip(booking)}
+                            className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+                          >
+                            {uploadingSlipId === booking.id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="h-4 w-4" />
+                            )}
+                            <span>ยืนยันส่งสลิปโอนเงินให้ร้านตรวจ</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 {canCancel && (

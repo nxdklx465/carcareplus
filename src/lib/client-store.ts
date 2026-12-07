@@ -10,6 +10,8 @@ import type {
   DailyAvailability,
   GalleryItem,
   LoyaltySummary,
+  PaymentMethod,
+  PaymentStatus,
   PublicShopSettings,
   ServiceCategory,
   ServicePackage,
@@ -39,6 +41,7 @@ import {
 import { createInitialDemoState, INITIAL_SERVICES, type DemoStoreState } from './demo-seed';
 import { DEFAULT_ANNOUNCEMENT, DEFAULT_SHOP_SETTINGS } from './shop-info';
 import { getSupabaseClient, isSupabaseConfigured } from './supabase';
+import { recordAuditLog } from './audit-store';
 import { formatBookingTelegramMessage, sendTelegramMessage } from './telegram';
 
 const LOCAL_STORAGE_KEY = 'lek_carcare_demo_store_v2';
@@ -254,6 +257,15 @@ function normalizeBookingRow(row: Record<string, unknown>): Booking {
     customer_note: String(row.customer_note ?? ''),
     admin_note: String(row.admin_note ?? ''),
     booking_source: row.booking_source === 'walkin' ? 'walkin' : 'online',
+    payment_method: row.payment_method === 'promptpay' ? 'promptpay' : 'cash',
+    payment_status:
+      row.payment_status === 'paid' ||
+      row.payment_status === 'slip_uploaded' ||
+      row.payment_status === 'rejected'
+        ? (row.payment_status as PaymentStatus)
+        : 'unpaid',
+    payment_slip_data: String(row.payment_slip_data ?? ''),
+    paid_at: row.paid_at ? String(row.paid_at) : null,
     status: String(row.status) as BookingStatus,
     created_at: String(row.created_at ?? new Date().toISOString()),
     updated_at: row.updated_at ? String(row.updated_at) : undefined,
@@ -310,6 +322,10 @@ function normalizeShopSettingsRow(row: Record<string, unknown> | null | undefine
     loyalty_enabled:
       row.loyalty_enabled !== undefined ? Boolean(row.loyalty_enabled) : true,
     loyalty_target: Number(row.loyalty_target ?? 10),
+    promptpay_enabled:
+      row.promptpay_enabled !== undefined ? Boolean(row.promptpay_enabled) : true,
+    promptpay_id: String(row.promptpay_id ?? DEFAULT_SHOP_SETTINGS.promptpay_id),
+    promptpay_name: String(row.promptpay_name ?? DEFAULT_SHOP_SETTINGS.promptpay_name),
     telegram_enabled: Boolean(row.telegram_enabled ?? false),
     telegram_bot_token: String(row.telegram_bot_token ?? ''),
     telegram_chat_id: String(row.telegram_chat_id ?? ''),
@@ -435,13 +451,30 @@ export async function createService(input: ServiceMutationInput): Promise<Servic
       throw new Error(`เพิ่มบริการไม่สำเร็จ: ${error.message}`);
     }
     invalidateCache('services');
-    return normalizeServiceRow(data as Record<string, unknown>);
+    const created = normalizeServiceRow(data as Record<string, unknown>);
+    void recordAuditLog({
+      category: 'service',
+      action: 'service_created',
+      actor: 'เจ้าของร้าน',
+      targetRef: created.id,
+      summary: `เพิ่มบริการใหม่ "${created.name}" (฿${created.price_eco}/${created.price_sedan}/${created.price_suv}/${created.price_pickup_van})`,
+      amount: created.price_sedan,
+    });
+    return created;
   }
 
   const store = loadDemoStore();
   store.services.push(cleanPayload);
   saveDemoStore(store);
   invalidateCache('services');
+  void recordAuditLog({
+    category: 'service',
+    action: 'service_created',
+    actor: 'เจ้าของร้าน',
+    targetRef: cleanPayload.id,
+    summary: `เพิ่มบริการใหม่ "${cleanPayload.name}"`,
+    amount: cleanPayload.price_sedan,
+  });
   return cleanPayload;
 }
 
@@ -488,7 +521,17 @@ export async function updateService(
       throw new Error('ไม่พบบริการที่ต้องการแก้ไข');
     }
     invalidateCache('services');
-    return normalizeServiceRow(data as Record<string, unknown>);
+    const updated = normalizeServiceRow(data as Record<string, unknown>);
+    void recordAuditLog({
+      category: 'service',
+      action: 'service_updated',
+      actor: 'เจ้าของร้าน',
+      targetRef: updated.id,
+      summary: `แก้ไขบริการ "${updated.name}" (฿${updated.price_eco}/${updated.price_sedan}/${updated.price_suv}/${updated.price_pickup_van})`,
+      amount: updated.price_sedan,
+      details: updates,
+    });
+    return updated;
   }
 
   const store = loadDemoStore();
@@ -515,6 +558,13 @@ export async function deleteService(id: string): Promise<void> {
       throw new Error(`ลบบริการไม่สำเร็จ: ${error.message}`);
     }
     invalidateCache('services');
+    void recordAuditLog({
+      category: 'service',
+      action: 'service_deleted',
+      actor: 'เจ้าของร้าน',
+      targetRef: id,
+      summary: `ลบบริการรหัส ${id}`,
+    });
     return;
   }
 
@@ -730,6 +780,15 @@ export async function updateShopSettings(
     }
     next.loyalty_target = target;
   }
+  if (patch.promptpay_enabled !== undefined) {
+    next.promptpay_enabled = Boolean(patch.promptpay_enabled);
+  }
+  if (patch.promptpay_id !== undefined) {
+    next.promptpay_id = patch.promptpay_id.replace(/[^0-9-]/g, '').trim();
+  }
+  if (patch.promptpay_name !== undefined) {
+    next.promptpay_name = patch.promptpay_name.trim();
+  }
   if (patch.telegram_enabled !== undefined) {
     next.telegram_enabled = Boolean(patch.telegram_enabled);
   }
@@ -758,6 +817,9 @@ export async function updateShopSettings(
         const {
           loyalty_enabled: _le,
           loyalty_target: _lt,
+          promptpay_enabled: _pe,
+          promptpay_id: _pid,
+          promptpay_name: _pnm,
           telegram_enabled: _te,
           telegram_bot_token: _tt,
           telegram_chat_id: _tc,
@@ -765,6 +827,9 @@ export async function updateShopSettings(
         } = upsertPayload;
         void _le;
         void _lt;
+        void _pe;
+        void _pid;
+        void _pnm;
         void _te;
         void _tt;
         void _tc;
@@ -781,16 +846,27 @@ export async function updateShopSettings(
         if (
           patch.loyalty_enabled !== undefined ||
           patch.loyalty_target !== undefined ||
+          patch.promptpay_enabled !== undefined ||
+          patch.promptpay_id !== undefined ||
           patch.telegram_enabled !== undefined
         ) {
           throw new Error(MISSING_SCHEMA_MESSAGE);
         }
+        invalidateCache('shop_settings');
         return stripSecretSettings(normalizeShopSettingsRow(retry.data as Record<string, unknown>));
       }
       if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
       throw new Error(`บันทึกการตั้งค่าร้านไม่สำเร็จ: ${error.message}`);
     }
     invalidateCache('shop_settings');
+    void recordAuditLog({
+      category: 'settings',
+      action: 'settings_updated',
+      actor: 'เจ้าของร้าน',
+      targetRef: 'shop_settings',
+      summary: `อัปเดตการตั้งค่าร้าน (${Object.keys(patch).join(', ')})`,
+      details: { updatedFields: Object.keys(patch) },
+    });
     return stripSecretSettings(normalizeShopSettingsRow(data as Record<string, unknown>));
   }
 
@@ -1195,6 +1271,8 @@ export interface CreateBookingInput {
   timeSlot: string;
   customerNote?: string;
   bookingSource?: BookingSource;
+  paymentMethod?: PaymentMethod;
+  paymentSlipData?: string;
   customPrice?: number;
   bypassLeadTime?: boolean;
 }
@@ -1281,6 +1359,10 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
   const cleanCarModel = (input.carModel ?? '').trim();
   const cleanNote = (input.customerNote ?? '').trim();
   const bookingSource: BookingSource = input.bookingSource === 'walkin' ? 'walkin' : 'online';
+  const paymentMethod: PaymentMethod = input.paymentMethod === 'promptpay' ? 'promptpay' : 'cash';
+  const paymentSlipData = (input.paymentSlipData ?? '').trim();
+  const paymentStatus: PaymentStatus =
+    paymentMethod === 'promptpay' && paymentSlipData ? 'slip_uploaded' : 'unpaid';
   const bookingCode = generateBookingCode(input.bookingDate);
 
   let createdBooking: Booking;
@@ -1303,6 +1385,9 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       time_slot: input.timeSlot,
       customer_note: cleanNote,
       booking_source: bookingSource,
+      payment_method: paymentMethod,
+      payment_status: paymentStatus,
+      payment_slip_data: paymentSlipData,
       status: 'pending',
     };
 
@@ -1319,17 +1404,28 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
           service_ids: _sids,
           customer_note: _cn,
           booking_source: _bs,
+          payment_method: _pm,
+          payment_status: _ps,
+          payment_slip_data: _psd,
           ...legacyRow
         } = fullRow;
         void _cm;
         void _sids;
         void _cn;
         void _bs;
+        void _pm;
+        void _ps;
+        void _psd;
         const retry = await supabase.from('bookings').insert(legacyRow).select().single();
         if (retry.error) {
           throw new Error(`ไม่สามารถบันทึกการจองได้: ${retry.error.message}`);
         }
-        createdBooking = normalizeBookingRow(retry.data as Record<string, unknown>);
+        createdBooking = {
+          ...normalizeBookingRow(retry.data as Record<string, unknown>),
+          payment_method: paymentMethod,
+          payment_status: paymentStatus,
+          payment_slip_data: paymentSlipData,
+        };
       } else {
         if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
         throw new Error(`ไม่สามารถบันทึกการจองได้: ${error.message}`);
@@ -1359,6 +1455,10 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       customer_note: cleanNote,
       admin_note: '',
       booking_source: bookingSource,
+      payment_method: paymentMethod,
+      payment_status: paymentStatus,
+      payment_slip_data: paymentSlipData,
+      paid_at: null,
       status: 'pending',
       created_at: nowIso,
       updated_at: nowIso,
@@ -1366,6 +1466,24 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
     store.bookings.push(createdBooking);
     saveDemoStore(store);
   }
+
+  void recordAuditLog({
+    category: paymentSlipData ? 'payment' : 'booking',
+    action: bookingSource === 'walkin' ? 'walkin_booking_created' : 'online_booking_created',
+    actor: bookingSource === 'walkin' ? 'เจ้าของร้าน (Walk-in)' : `${cleanName} (${cleanPhone})`,
+    targetRef: createdBooking.booking_code,
+    summary:
+      paymentMethod === 'promptpay'
+        ? `จองคิว ${createdBooking.booking_code} (${combinedServiceName}) • PromptPay ${paymentSlipData ? 'แนบสลิปแล้ว' : 'ยังไม่แนบสลิป'}`
+        : `จองคิว ${createdBooking.booking_code} (${combinedServiceName}) • ชำระเงินสดหน้าร้าน`,
+    amount: totalPrice,
+    details: {
+      booking_date: input.bookingDate,
+      time_slot: input.timeSlot,
+      payment_method: paymentMethod,
+      payment_status: paymentStatus,
+    },
+  });
 
   // Non-blocking Telegram notification
   if (
@@ -1550,12 +1668,22 @@ export async function updateBookingDetails(
     status?: BookingStatus;
     bay_number?: number | null;
     admin_note?: string;
+    payment_method?: PaymentMethod;
+    payment_status?: PaymentStatus;
+    payment_slip_data?: string;
+    paid_at?: string | null;
   },
 ): Promise<Booking> {
   const payload: Record<string, unknown> = {};
   if (updates.status !== undefined) payload.status = updates.status;
   if (updates.bay_number !== undefined) payload.bay_number = updates.bay_number;
   if (updates.admin_note !== undefined) payload.admin_note = updates.admin_note.trim();
+  if (updates.payment_method !== undefined) payload.payment_method = updates.payment_method;
+  if (updates.payment_status !== undefined) payload.payment_status = updates.payment_status;
+  if (updates.payment_slip_data !== undefined) payload.payment_slip_data = updates.payment_slip_data;
+  if (updates.paid_at !== undefined) payload.paid_at = updates.paid_at;
+
+  let updatedBooking: Booking;
 
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
@@ -1576,24 +1704,100 @@ export async function updateBookingDetails(
     if (!data) {
       throw new Error('ไม่พบรายการจองที่ต้องการแก้ไข');
     }
-    return normalizeBookingRow(data as Record<string, unknown>);
+    updatedBooking = normalizeBookingRow(data as Record<string, unknown>);
+  } else {
+    const store = loadDemoStore();
+    const idx = store.bookings.findIndex((b) => b.id === id);
+    if (idx < 0) {
+      throw new Error('ไม่พบรายการจองที่ต้องการแก้ไข');
+    }
+
+    store.bookings[idx] = {
+      ...store.bookings[idx],
+      ...(updates.status !== undefined ? { status: updates.status } : {}),
+      ...(updates.bay_number !== undefined ? { bay_number: updates.bay_number } : {}),
+      ...(updates.admin_note !== undefined ? { admin_note: updates.admin_note.trim() } : {}),
+      ...(updates.payment_method !== undefined ? { payment_method: updates.payment_method } : {}),
+      ...(updates.payment_status !== undefined ? { payment_status: updates.payment_status } : {}),
+      ...(updates.payment_slip_data !== undefined
+        ? { payment_slip_data: updates.payment_slip_data }
+        : {}),
+      ...(updates.paid_at !== undefined ? { paid_at: updates.paid_at } : {}),
+      updated_at: new Date().toISOString(),
+    };
+    saveDemoStore(store);
+    updatedBooking = store.bookings[idx];
   }
 
-  const store = loadDemoStore();
-  const idx = store.bookings.findIndex((b) => b.id === id);
-  if (idx < 0) {
-    throw new Error('ไม่พบรายการจองที่ต้องการแก้ไข');
+  if (updates.payment_status !== undefined) {
+    const actionLabel =
+      updates.payment_status === 'paid'
+        ? 'ยืนยันรับเงินแล้ว'
+        : updates.payment_status === 'rejected'
+          ? 'ปฏิเสธสลิปโอนเงิน'
+          : updates.payment_status === 'slip_uploaded'
+            ? 'ลูกค้าแนบสลิปโอนเงิน'
+            : 'รีเซ็ตสถานะการชำระเงิน';
+    void recordAuditLog({
+      category: 'payment',
+      action: `payment_${updates.payment_status}`,
+      actor: updates.payment_status === 'slip_uploaded' ? updatedBooking.customer_name : 'เจ้าของร้าน',
+      targetRef: updatedBooking.booking_code,
+      summary: `${actionLabel} • ${updatedBooking.customer_name} (${updatedBooking.payment_method === 'promptpay' ? 'PromptPay' : 'เงินสด'})`,
+      amount: updatedBooking.total_price,
+      details: {
+        payment_method: updatedBooking.payment_method,
+        payment_status: updatedBooking.payment_status,
+      },
+    });
+  } else if (updates.status !== undefined) {
+    void recordAuditLog({
+      category: 'booking',
+      action: `booking_status_${updates.status}`,
+      actor: 'เจ้าของร้าน',
+      targetRef: updatedBooking.booking_code,
+      summary: `เปลี่ยนสถานะคิว ${updatedBooking.booking_code} (${updatedBooking.customer_name}) → ${updates.status}`,
+      amount: updatedBooking.total_price,
+      details: { status: updates.status },
+    });
+  } else if (updates.bay_number !== undefined || updates.admin_note !== undefined) {
+    void recordAuditLog({
+      category: 'booking',
+      action: 'booking_details_updated',
+      actor: 'เจ้าของร้าน',
+      targetRef: updatedBooking.booking_code,
+      summary: `อัปเดตคิว ${updatedBooking.booking_code}${updates.bay_number !== undefined ? ` • ช่อง ${updates.bay_number ?? '-'}` : ''}${updates.admin_note !== undefined ? ` • โน้ต: "${updates.admin_note.trim()}"` : ''}`,
+      amount: updatedBooking.total_price,
+    });
   }
 
-  store.bookings[idx] = {
-    ...store.bookings[idx],
-    ...(updates.status !== undefined ? { status: updates.status } : {}),
-    ...(updates.bay_number !== undefined ? { bay_number: updates.bay_number } : {}),
-    ...(updates.admin_note !== undefined ? { admin_note: updates.admin_note.trim() } : {}),
-    updated_at: new Date().toISOString(),
-  };
-  saveDemoStore(store);
-  return store.bookings[idx];
+  return updatedBooking;
+}
+
+export async function submitBookingPaymentSlip(
+  bookingId: string,
+  slipDataUrl: string,
+): Promise<Booking> {
+  if (!slipDataUrl.startsWith('data:image/')) {
+    throw new Error('ไฟล์สลิปไม่ถูกต้อง กรุณาเลือกรูปภาพใหม่');
+  }
+  return updateBookingDetails(bookingId, {
+    payment_method: 'promptpay',
+    payment_status: 'slip_uploaded',
+    payment_slip_data: slipDataUrl,
+  });
+}
+
+export async function updateBookingPaymentStatus(
+  bookingId: string,
+  paymentStatus: PaymentStatus,
+  paymentMethod?: PaymentMethod,
+): Promise<Booking> {
+  return updateBookingDetails(bookingId, {
+    payment_status: paymentStatus,
+    ...(paymentMethod ? { payment_method: paymentMethod } : {}),
+    paid_at: paymentStatus === 'paid' ? new Date().toISOString() : null,
+  });
 }
 
 export async function updateBookingStatus(id: string, status: BookingStatus): Promise<Booking> {

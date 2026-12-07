@@ -30,6 +30,9 @@ export const DEFAULT_SHOP_SETTINGS: PublicShopSettings = {
   closed_weekdays: [1], // ปิดทุกวันจันทร์
   loyalty_enabled: true,
   loyalty_target: 10,
+  promptpay_enabled: true,
+  promptpay_id: SHOP_INFO.phoneRaw,
+  promptpay_name: SHOP_INFO.name,
 };
 
 export const DEFAULT_ANNOUNCEMENT: StoreAnnouncement = {

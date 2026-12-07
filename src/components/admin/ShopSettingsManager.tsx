@@ -76,6 +76,10 @@ export function ShopSettingsManager({
   const [loyaltyEnabled, setLoyaltyEnabled] = useState(true);
   const [loyaltyTarget, setLoyaltyTarget] = useState(10);
 
+  const [promptpayEnabled, setPromptpayEnabled] = useState(true);
+  const [promptpayId, setPromptpayId] = useState('0881876998');
+  const [promptpayName, setPromptpayName] = useState('ร้านเล็กคาร์แคร์และประดับยนต์');
+
   const [telegramEnabled, setTelegramEnabled] = useState(false);
   const [telegramToken, setTelegramToken] = useState('');
   const [telegramChatId, setTelegramChatId] = useState('');
@@ -115,6 +119,9 @@ export function ShopSettingsManager({
       setClosedWeekdays(s.closed_weekdays ?? [1]);
       setLoyaltyEnabled(Boolean(s.loyalty_enabled));
       setLoyaltyTarget(Number(s.loyalty_target ?? 10));
+      setPromptpayEnabled(s.promptpay_enabled !== undefined ? Boolean(s.promptpay_enabled) : true);
+      setPromptpayId(s.promptpay_id || s.shop_phone || '0881876998');
+      setPromptpayName(s.promptpay_name || s.shop_name);
       setTelegramEnabled(Boolean(s.telegram_enabled));
       setTelegramToken(s.telegram_bot_token ?? '');
       setTelegramChatId(s.telegram_chat_id ?? '');
@@ -191,13 +198,16 @@ export function ShopSettingsManager({
       const updated = await updateShopSettings({
         loyalty_enabled: loyaltyEnabled,
         loyalty_target: loyaltyTarget,
+        promptpay_enabled: promptpayEnabled,
+        promptpay_id: promptpayId,
+        promptpay_name: promptpayName,
         telegram_enabled: telegramEnabled,
         telegram_bot_token: telegramToken,
         telegram_chat_id: telegramChatId,
       });
 
       onSettingsUpdated(updated);
-      setNotice('บันทึกตั้งค่าบัตรสะสมแต้มและการแจ้งเตือน Telegram เรียบร้อยแล้ว');
+      setNotice('บันทึกตั้งค่า PromptPay บัตรสะสมแต้ม และ Telegram เรียบร้อยแล้ว');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
     } finally {
@@ -850,6 +860,83 @@ export function ShopSettingsManager({
       </section>
 
       {/* 5. Owner Account Email Security & Optional Password */}
+      <section className="rounded-3xl border border-blue-200 bg-white p-5 sm:p-6">
+        <div className="flex items-start gap-3">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#EFF6FF] text-[#1D4ED8]">
+            <QrCode className="h-6 w-6" />
+          </div>
+          <div>
+            <h2 className="text-xl font-bold text-[#0F172A]">
+              ตั้งค่ารับสแกนจ่ายเงิน PromptPay QR ผ่านเว็บ
+            </h2>
+            <p className="mt-1 text-base text-slate-600">
+              กรอกเบอร์พร้อมเพย์หรือเลขบัตรประชาชน/ผู้เสียภาษี เพื่อให้เว็บสร้าง QR พร้อมเพย์ฝังยอดเงินให้ลูกค้าสแกนจ่ายได้ทันที
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-5 space-y-4">
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4">
+            <div>
+              <p className="text-base font-bold text-[#0F172A]">เปิดรับชำระผ่าน PromptPay QR บนเว็บ</p>
+              <p className="text-xs text-slate-500">
+                ลูกค้าสามารถเลือกสแกนจ่ายพร้อมแนบสลิป หรือเลือกชำระเงินสดหน้าร้านได้
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={promptpayEnabled}
+              onChange={(e) => setPromptpayEnabled(e.target.checked)}
+              className="h-6 w-6 accent-[#1D4ED8]"
+            />
+          </label>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-base font-bold text-[#0F172A]">
+                เบอร์พร้อมเพย์ (10 หลัก) หรือ เลขผู้เสียภาษี (13 หลัก)
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={promptpayId}
+                onChange={(e) => setPromptpayId(e.target.value)}
+                placeholder="เช่น 0881876998"
+                className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-base font-bold tabular-nums text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-base font-bold text-[#0F172A]">
+                ชื่อบัญชีรับเงิน (แสดงใต้ QR)
+              </label>
+              <input
+                type="text"
+                value={promptpayName}
+                onChange={(e) => setPromptpayName(e.target.value)}
+                placeholder="เช่น ร้านเล็กคาร์แคร์และประดับยนต์"
+                className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+              />
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={savingLoyaltyTelegram}
+            onClick={() => void handleSaveLoyaltyAndTelegram()}
+            className="inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-6 py-3 text-lg font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60 sm:w-auto"
+          >
+            {savingLoyaltyTelegram ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : (
+              <Save className="h-5 w-5" />
+            )}
+            <span>บันทึกการตั้งค่า PromptPay</span>
+          </button>
+        </div>
+      </section>
+
+      {/* 6. Owner Account Email Security & Optional Password */}
       <form
         onSubmit={handleUpdateOwnerPassword}
         className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6"

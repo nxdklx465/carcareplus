@@ -1,5 +1,6 @@
 'use client';
 
+import { recordAuditLog } from '@/lib/audit-store';
 import { isValidThaiPhone, normalizePhone } from '@/lib/date-utils';
 import { getEphemeralAuthClient, getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
 import type { CarType, MemberAccount, MemberVehicle } from '@/types/booking';
@@ -733,4 +734,222 @@ export async function removeMemberVehicle(memberId: string, vehicleId: string): 
   writeLocalVehicles(
     readLocalVehiclesRaw().filter((v) => !(v.member_id === memberId && v.id === vehicleId)),
   );
+}
+
+// ============================================================================
+// Admin Member Management (Manage Emails, Reset Passwords, Delete Accounts)
+// ============================================================================
+
+export interface AdminMemberRow extends MemberAccount {
+  vehicle_count: number;
+}
+
+export async function adminListAllMembers(): Promise<AdminMemberRow[]> {
+  const sb = getSupabaseClient();
+  if (sb && isSupabaseConfigured()) {
+    const [membersRes, vehiclesRes] = await Promise.all([
+      sb
+        .from('member_accounts')
+        .select('id, full_name, phone, email, email_verified, avatar_color, created_at')
+        .order('created_at', { ascending: false }),
+      sb.from('member_vehicles').select('member_id'),
+    ]);
+
+    let rows = membersRes.data as Array<Record<string, unknown>> | null;
+    let err = membersRes.error;
+
+    if (err && String(err.message ?? '').toLowerCase().includes('email_verified')) {
+      const retry = await sb
+        .from('member_accounts')
+        .select('id, full_name, phone, email, avatar_color, created_at')
+        .order('created_at', { ascending: false });
+      rows = retry.data as Array<Record<string, unknown>> | null;
+      err = retry.error;
+    }
+
+    if (!err && rows) {
+      const countMap = new Map<string, number>();
+      for (const v of (vehiclesRes.data ?? []) as Array<{ member_id: string }>) {
+        countMap.set(v.member_id, (countMap.get(v.member_id) ?? 0) + 1);
+      }
+      return rows.map((row) => {
+        const pub = toPublicMember(row);
+        return { ...pub, vehicle_count: countMap.get(pub.id) ?? 0 };
+      });
+    }
+
+    if (err && !isMissingTableErr(err)) {
+      throw new Error(`โหลดรายชื่อสมาชิกไม่สำเร็จ: ${err.message}`);
+    }
+  }
+
+  const localVehicles = readLocalVehiclesRaw();
+  return readLocalMembers().map((m) => ({
+    ...toPublicMember(m as unknown as Record<string, unknown>),
+    vehicle_count: localVehicles.filter((v) => v.member_id === m.id).length,
+  }));
+}
+
+export async function adminUpdateMember(
+  memberId: string,
+  updates: { fullName?: string; email?: string; emailVerified?: boolean; phoneLabel?: string },
+): Promise<MemberAccount> {
+  const payload: Record<string, unknown> = {};
+  if (updates.fullName !== undefined) {
+    if (updates.fullName.trim().length < 2) throw new Error('ชื่อต้องมีอย่างน้อย 2 ตัวอักษร');
+    payload.full_name = updates.fullName.trim();
+  }
+  if (updates.email !== undefined) {
+    const cleanEmail = updates.email.trim().toLowerCase();
+    if (cleanEmail && !isValidEmail(cleanEmail)) {
+      throw new Error('รูปแบบอีเมลไม่ถูกต้อง');
+    }
+    payload.email = cleanEmail;
+  }
+  if (updates.emailVerified !== undefined) {
+    payload.email_verified = Boolean(updates.emailVerified);
+  }
+
+  let updatedMember: MemberAccount;
+  const sb = getSupabaseClient();
+  if (sb && isSupabaseConfigured()) {
+    let res = await sb
+      .from('member_accounts')
+      .update(payload)
+      .eq('id', memberId)
+      .select('id, full_name, phone, email, email_verified, avatar_color, created_at')
+      .single();
+
+    if (res.error && String(res.error.message ?? '').toLowerCase().includes('email_verified')) {
+      const { email_verified: _ev, ...legacyPayload } = payload;
+      void _ev;
+      res = await sb
+        .from('member_accounts')
+        .update(legacyPayload)
+        .eq('id', memberId)
+        .select('id, full_name, phone, email, avatar_color, created_at')
+        .single();
+    }
+
+    if (!res.error && res.data) {
+      updatedMember = toPublicMember(res.data as Record<string, unknown>);
+      void recordAuditLog({
+        category: 'member',
+        action: 'member_updated_by_admin',
+        actor: 'เจ้าของร้าน',
+        targetRef: updatedMember.phone,
+        summary: `แก้ไขข้อมูลสมาชิก "${updatedMember.full_name}" (อีเมล: ${updatedMember.email || '-'})`,
+        details: { email: updatedMember.email, email_verified: updatedMember.email_verified },
+      });
+      return updatedMember;
+    }
+
+    if (res.error && !isMissingTableErr(res.error)) {
+      throw new Error(res.error.message);
+    }
+  }
+
+  const list = readLocalMembers();
+  const idx = list.findIndex((m) => m.id === memberId);
+  if (idx === -1) throw new Error('ไม่พบบัญชีสมาชิก');
+  list[idx] = {
+    ...list[idx],
+    full_name: typeof payload.full_name === 'string' ? payload.full_name : list[idx].full_name,
+    email: typeof payload.email === 'string' ? payload.email : list[idx].email,
+    email_verified:
+      typeof payload.email_verified === 'boolean'
+        ? payload.email_verified
+        : list[idx].email_verified,
+  };
+  writeLocalMembers(list);
+  updatedMember = toPublicMember(list[idx] as unknown as Record<string, unknown>);
+  void recordAuditLog({
+    category: 'member',
+    action: 'member_updated_by_admin',
+    actor: 'เจ้าของร้าน',
+    targetRef: updatedMember.phone,
+    summary: `แก้ไขข้อมูลสมาชิก "${updatedMember.full_name}" (อีเมล: ${updatedMember.email || '-'})`,
+  });
+  return updatedMember;
+}
+
+export async function adminResetMemberPassword(
+  memberId: string,
+  phone: string,
+  newPasswordRaw: string,
+  memberName = '',
+): Promise<void> {
+  const newPassword = newPasswordRaw.trim();
+  if (newPassword.length < 4) {
+    throw new Error('รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 4 ตัวอักษร');
+  }
+  const passwordHash = hashMemberPassword(phone, newPassword);
+
+  const sb = getSupabaseClient();
+  if (sb && isSupabaseConfigured()) {
+    const { error } = await sb
+      .from('member_accounts')
+      .update({ password_hash: passwordHash })
+      .eq('id', memberId);
+
+    if (!error) {
+      void recordAuditLog({
+        category: 'security',
+        action: 'member_password_reset_by_admin',
+        actor: 'เจ้าของร้าน',
+        targetRef: phone,
+        summary: `รีเซ็ตรหัสผ่านให้สมาชิก ${memberName || phone} เรียบร้อย`,
+      });
+      return;
+    }
+    if (!isMissingTableErr(error)) {
+      throw new Error(`รีเซ็ตรหัสผ่านไม่สำเร็จ: ${error.message}`);
+    }
+  }
+
+  const list = readLocalMembers();
+  const idx = list.findIndex((m) => m.id === memberId);
+  if (idx === -1) throw new Error('ไม่พบบัญชีสมาชิก');
+  list[idx] = { ...list[idx], password_hash: passwordHash };
+  writeLocalMembers(list);
+  void recordAuditLog({
+    category: 'security',
+    action: 'member_password_reset_by_admin',
+    actor: 'เจ้าของร้าน',
+    targetRef: phone,
+    summary: `รีเซ็ตรหัสผ่านให้สมาชิก ${memberName || phone} เรียบร้อย`,
+  });
+}
+
+export async function adminDeleteMember(
+  memberId: string,
+  memberLabel: string,
+): Promise<void> {
+  const sb = getSupabaseClient();
+  if (sb && isSupabaseConfigured()) {
+    const { error } = await sb.from('member_accounts').delete().eq('id', memberId);
+    if (!error) {
+      void recordAuditLog({
+        category: 'member',
+        action: 'member_deleted_by_admin',
+        actor: 'เจ้าของร้าน',
+        targetRef: memberId,
+        summary: `ลบบัญชีสมาชิก ${memberLabel}`,
+      });
+      return;
+    }
+    if (!isMissingTableErr(error)) {
+      throw new Error(`ลบสมาชิกไม่สำเร็จ: ${error.message}`);
+    }
+  }
+
+  writeLocalMembers(readLocalMembers().filter((m) => m.id !== memberId));
+  writeLocalVehicles(readLocalVehiclesRaw().filter((v) => v.member_id !== memberId));
+  void recordAuditLog({
+    category: 'member',
+    action: 'member_deleted_by_admin',
+    actor: 'เจ้าของร้าน',
+    targetRef: memberId,
+    summary: `ลบบัญชีสมาชิก ${memberLabel}`,
+  });
 }

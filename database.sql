@@ -64,7 +64,10 @@ ALTER TABLE public.shop_settings
   ADD COLUMN IF NOT EXISTS loyalty_target INTEGER NOT NULL DEFAULT 10,
   ADD COLUMN IF NOT EXISTS telegram_enabled BOOLEAN NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS telegram_bot_token TEXT NOT NULL DEFAULT '',
-  ADD COLUMN IF NOT EXISTS telegram_chat_id TEXT NOT NULL DEFAULT '';
+  ADD COLUMN IF NOT EXISTS telegram_chat_id TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS promptpay_enabled BOOLEAN NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS promptpay_id TEXT NOT NULL DEFAULT '0881876998',
+  ADD COLUMN IF NOT EXISTS promptpay_name TEXT NOT NULL DEFAULT 'ร้านเล็กคาร์แคร์และประดับยนต์';
 
 -- 3. ตารางประกาศหน้าร้าน (เก็บ 1 แถว id = 1)
 CREATE TABLE IF NOT EXISTS public.announcements (
@@ -126,7 +129,11 @@ ALTER TABLE public.bookings
   ADD COLUMN IF NOT EXISTS service_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
   ADD COLUMN IF NOT EXISTS customer_note TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS admin_note TEXT NOT NULL DEFAULT '',
-  ADD COLUMN IF NOT EXISTS booking_source TEXT NOT NULL DEFAULT 'online';
+  ADD COLUMN IF NOT EXISTS booking_source TEXT NOT NULL DEFAULT 'online',
+  ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'cash',
+  ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'unpaid',
+  ADD COLUMN IF NOT EXISTS payment_slip_data TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ;
 
 -- เปิดใช้งาน Supabase Realtime สำหรับตาราง bookings (อัปเดตสถานะสดแบบ Real-time)
 DO $$
@@ -284,6 +291,12 @@ CREATE POLICY "Allow owner update bookings"
 CREATE POLICY "Allow customer cancel pending bookings"
   ON public.bookings FOR UPDATE TO anon, authenticated
   USING (status = 'pending') WITH CHECK (status = 'cancelled');
+
+DROP POLICY IF EXISTS "Allow customer submit payment slip" ON public.bookings;
+CREATE POLICY "Allow customer submit payment slip"
+  ON public.bookings FOR UPDATE TO anon, authenticated
+  USING (status IN ('pending', 'washing') AND payment_status IN ('unpaid', 'rejected'))
+  WITH CHECK (payment_method = 'promptpay' AND payment_status = 'slip_uploaded');
 
 -- ============================================================================
 -- ข้อมูลตั้งต้น (ร้านเล็กคาร์แคร์และประดับยนต์ - ปิดทุกวันจันทร์)
@@ -471,6 +484,10 @@ DROP POLICY IF EXISTS "Allow app update member_accounts" ON public.member_accoun
 CREATE POLICY "Allow app update member_accounts"
   ON public.member_accounts FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Allow owner delete member_accounts" ON public.member_accounts;
+CREATE POLICY "Allow owner delete member_accounts"
+  ON public.member_accounts FOR DELETE TO authenticated USING (public.is_shop_owner());
+
 DROP POLICY IF EXISTS "Allow app read member_vehicles" ON public.member_vehicles;
 CREATE POLICY "Allow app read member_vehicles"
   ON public.member_vehicles FOR SELECT TO anon, authenticated USING (true);
@@ -503,3 +520,31 @@ SELECT m.id, 'รถคันหลัก', 'sedan', 'Honda Civic สีขา�
 FROM public.member_accounts m
 WHERE m.phone = '0812345678'
   AND NOT EXISTS (SELECT 1 FROM public.member_vehicles v WHERE v.member_id = m.id);
+
+-- ============================================================================
+-- 8) ตารางประวัติ Log กันโกง (audit_logs - บันทึกอย่างเดียว แก้ไข/ลบไม่ได้)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.audit_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  category TEXT NOT NULL CHECK (category IN ('payment', 'booking', 'member', 'service', 'settings', 'security')),
+  action TEXT NOT NULL,
+  actor TEXT NOT NULL DEFAULT 'system',
+  target_ref TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL,
+  amount INTEGER,
+  details JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON public.audit_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_category ON public.audit_logs (category);
+
+ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow app insert audit_logs" ON public.audit_logs;
+CREATE POLICY "Allow app insert audit_logs"
+  ON public.audit_logs FOR INSERT TO anon, authenticated WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow owner read audit_logs" ON public.audit_logs;
+CREATE POLICY "Allow owner read audit_logs"
+  ON public.audit_logs FOR SELECT TO authenticated USING (public.is_shop_owner());

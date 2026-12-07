@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Award,
+  Banknote,
   BookmarkCheck,
   CalendarClock,
   Camera,
@@ -24,6 +25,7 @@ import {
   Navigation,
   Phone,
   PhoneCall,
+  QrCode,
   SearchCheck,
   ShieldCheck,
   Sparkles,
@@ -71,6 +73,7 @@ import {
   type DailyAvailability,
   type GalleryItem,
   type MemberVehicle,
+  type PaymentMethod,
   type SavedVehicle,
   type ServiceCategory,
   type ServicePackage,
@@ -82,6 +85,7 @@ import { useAuth } from '../AuthProvider';
 import { AnimatedCounter, LiveRadarDot, SpecularSheen } from '../MotionPrimitives';
 import { useShop } from '../ShopProvider';
 import { BookingTicket } from './BookingTicket';
+import { PromptPayPanel } from './PromptPayPanel';
 import { ThaiCalendar } from './ThaiCalendar';
 
 const STEPS = [
@@ -136,6 +140,8 @@ export function BookingFlow() {
   const [carModel, setCarModel] = useState('');
   const [customerNote, setCustomerNote] = useState('');
   const [rememberVehicle, setRememberVehicle] = useState(true);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
+  const [paymentSlipData, setPaymentSlipData] = useState('');
 
   const [availability, setAvailability] = useState<DailyAvailability | null>(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -400,6 +406,8 @@ export function BookingFlow() {
         carModel: carModel.trim(),
         customerNote: customerNote.trim(),
         bookingSource: 'online',
+        paymentMethod,
+        paymentSlipData: paymentMethod === 'promptpay' ? paymentSlipData : '',
       });
 
       if (rememberVehicle) {
@@ -456,6 +464,8 @@ export function BookingFlow() {
     setSelectedDate(getTodayBangkok());
     setSelectedTime(null);
     setCustomerNote('');
+    setPaymentMethod('cash');
+    setPaymentSlipData('');
     setErrorMsg(null);
     void refreshLiveSnapshot();
   };
@@ -1588,6 +1598,82 @@ export function BookingFlow() {
                     />
                     <span>จำข้อมูลรถและเบอร์โทรนี้ในเครื่อง เพื่อให้จองครั้งหน้าได้ใน 1 คลิก</span>
                   </label>
+
+                  {/* Payment Method Selection: PromptPay QR OR Cash */}
+                  <div className="space-y-3 border-t border-slate-100 pt-4">
+                    <div>
+                      <p className="text-sm font-bold text-[#0F172A]">วิธีชำระเงิน</p>
+                      <p className="text-xs text-slate-500">
+                        เลือกสแกนจ่าย PromptPay QR ผ่านเว็บ หรือเลือกชำระเงินสดที่หน้าร้านได้ตามสะดวก
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod('cash')}
+                        className={`flex min-h-[68px] items-center gap-3 rounded-2xl border p-3.5 text-left transition-all active:scale-[0.99] ${
+                          paymentMethod === 'cash'
+                            ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-1 ring-[#1D4ED8]'
+                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                        }`}
+                      >
+                        <span
+                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                            paymentMethod === 'cash'
+                              ? 'bg-[#1D4ED8] text-white'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          <Banknote className="h-5 w-5" />
+                        </span>
+                        <div>
+                          <p className="text-sm font-bold text-[#0F172A]">ชำระเงินสดหน้าร้าน</p>
+                          <p className="text-xs text-slate-500">ไม่ต้องโอนก่อน จ่ายเมื่อรับรถ</p>
+                        </div>
+                      </button>
+
+                      {shopSettings.promptpay_enabled && shopSettings.promptpay_id && (
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod('promptpay')}
+                          className={`flex min-h-[68px] items-center gap-3 rounded-2xl border p-3.5 text-left transition-all active:scale-[0.99] ${
+                            paymentMethod === 'promptpay'
+                              ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-1 ring-[#1D4ED8]'
+                              : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
+                        >
+                          <span
+                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                              paymentMethod === 'promptpay'
+                                ? 'bg-[#1D4ED8] text-white'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            <QrCode className="h-5 w-5" />
+                          </span>
+                          <div>
+                            <p className="text-sm font-bold text-[#0F172A]">สแกนจ่าย PromptPay QR</p>
+                            <p className="text-xs text-slate-500">สแกนผ่านเว็บ + แนบสลิปได้ทันที</p>
+                          </div>
+                        </button>
+                      )}
+                    </div>
+
+                    {paymentMethod === 'promptpay' &&
+                      shopSettings.promptpay_enabled &&
+                      shopSettings.promptpay_id &&
+                      totalPrice !== null && (
+                        <PromptPayPanel
+                          promptpayId={shopSettings.promptpay_id}
+                          promptpayName={shopSettings.promptpay_name || shopSettings.shop_name}
+                          amount={totalPrice}
+                          slipDataUrl={paymentSlipData}
+                          onSlipChange={setPaymentSlipData}
+                          onError={(msg) => setErrorMsg(msg)}
+                        />
+                      )}
+                  </div>
                 </div>
               </div>
 
