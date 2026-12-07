@@ -55,7 +55,7 @@ export function MobileBottomNav() {
               {item.active && (
                 <motion.span
                   layoutId="mobile-bottom-nav-pill"
-                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  transition={{ type: 'spring', stiffness: 480, damping: 22, mass: 0.65 }}
                   className="absolute inset-x-1.5 inset-y-0.5 rounded-2xl bg-[#EFF6FF]"
                 />
               )}

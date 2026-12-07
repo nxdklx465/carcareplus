@@ -19,6 +19,42 @@
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     overscroll-behavior-y: none;
   }
+
+  /* Tactile iOS-style bouncy button feedback everywhere */
+  button:not(:disabled),
+  a[href] {
+    transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+    transition-duration: 240ms;
+    transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.96);
+  }
+}
+
+@keyframes bellWiggle {
+  0%, 82%, 100% {
+    transform: rotate(0deg);
+  }
+  85% {
+    transform: rotate(14deg);
+  }
+  89% {
+    transform: rotate(-12deg);
+  }
+  93% {
+    transform: rotate(9deg);
+  }
+  97% {
+    transform: rotate(-5deg);
+  }
+}
+
+.animate-bell-wiggle {
+  animation: bellWiggle 3.6s ease-in-out infinite;
+  transform-origin: top center;
+  will-change: transform;
 }
 
 .tabular-nums {

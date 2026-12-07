@@ -84,7 +84,7 @@ export function Navbar() {
                   {item.active && (
                     <motion.span
                       layoutId="desktop-nav-pill"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      transition={{ type: 'spring', stiffness: 460, damping: 23, mass: 0.68 }}
                       className="absolute inset-0 rounded-xl bg-[#EFF6FF]"
                     />
                   )}

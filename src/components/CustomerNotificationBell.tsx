@@ -425,37 +425,46 @@ export function CustomerNotificationBell() {
 
       {/* Bell Button + Instagram-style Dropdown Feed */}
       <div ref={containerRef} className="relative">
-        <button
+        <motion.button
           type="button"
+          whileHover={{ scale: 1.07 }}
+          whileTap={{ scale: 0.9 }}
+          transition={{ type: 'spring', stiffness: 500, damping: 20 }}
           onClick={() => setOpen((v) => !v)}
           aria-label="การแจ้งเตือนของฉัน"
-          className={`relative flex h-9 w-9 items-center justify-center rounded-xl border transition-all active:scale-95 md:h-10 md:w-10 ${
+          className={`relative flex h-9 w-9 items-center justify-center rounded-xl border transition-colors md:h-10 md:w-10 ${
             open
               ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
               : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A] hover:border-slate-300'
           }`}
         >
           {unreadCount > 0 ? (
-            <BellRing className="h-4 w-4 text-[#1D4ED8] md:h-[18px] md:w-[18px]" />
+            <BellRing className="animate-bell-wiggle h-4 w-4 text-[#1D4ED8] md:h-[18px] md:w-[18px]" />
           ) : (
             <Bell className="h-4 w-4 md:h-[18px] md:w-[18px]" />
           )}
 
           {unreadCount > 0 && (
-            <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white shadow-xs ring-2 ring-white">
+            <motion.span
+              key={unreadCount}
+              initial={{ scale: 0.4, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', stiffness: 560, damping: 18 }}
+              className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white shadow-xs ring-2 ring-white"
+            >
               {unreadCount > 9 ? '9+' : unreadCount}
-            </span>
+            </motion.span>
           )}
-        </button>
+        </motion.button>
 
         <AnimatePresence>
           {open && (
             <motion.div
-              initial={{ opacity: 0, y: 10, scale: 0.97 }}
+              initial={{ opacity: 0, y: 14, scale: 0.93 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.97 }}
-              transition={{ duration: 0.18 }}
-              className="fixed right-3 top-[68px] z-50 w-[calc(100vw-1.5rem)] max-w-sm overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl sm:absolute sm:right-0 sm:top-12 sm:w-96"
+              exit={{ opacity: 0, y: 10, scale: 0.95 }}
+              transition={{ type: 'spring', stiffness: 440, damping: 24, mass: 0.72 }}
+              className="fixed right-3 top-[68px] z-50 w-[calc(100vw-1.5rem)] max-w-sm origin-top-right overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl sm:absolute sm:right-0 sm:top-12 sm:w-96"
             >
               {/* Header */}
               <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5">

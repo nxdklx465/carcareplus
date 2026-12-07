@@ -11,10 +11,26 @@ import {
 import { usePathname } from 'next/navigation';
 import { useEffect, type ReactNode } from 'react';
 
+export const BOUNCY_SPRING = {
+  type: 'spring' as const,
+  stiffness: 380,
+  damping: 22,
+  mass: 0.75,
+};
+
+export const SNAPPY_SPRING = {
+  type: 'spring' as const,
+  stiffness: 460,
+  damping: 25,
+  mass: 0.65,
+};
+
 export function AppMotionProvider({ children }: { children: ReactNode }) {
   return (
     <LazyMotion features={domAnimation}>
-      <MotionConfig reducedMotion="user">{children}</MotionConfig>
+      <MotionConfig reducedMotion="user" transition={BOUNCY_SPRING}>
+        {children}
+      </MotionConfig>
     </LazyMotion>
   );
 }
@@ -24,9 +40,9 @@ export function PageTransition({ children }: { children: ReactNode }) {
   return (
     <motion.div
       key={pathname}
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+      initial={{ opacity: 0, y: 14, scale: 0.985 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ type: 'spring', stiffness: 360, damping: 24, mass: 0.75 }}
       className="flex-1 will-change-transform"
     >
       {children}
@@ -45,10 +61,10 @@ export function FadeInUp({
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 14 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.15 }}
-      transition={{ duration: 0.32, delay, ease: [0.22, 1, 0.36, 1] }}
+      initial={{ opacity: 0, y: 18, scale: 0.97 }}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+      viewport={{ once: true, amount: 0.12 }}
+      transition={{ type: 'spring', stiffness: 340, damping: 22, mass: 0.8, delay }}
       className={className}
     >
       {children}
@@ -57,7 +73,7 @@ export function FadeInUp({
 }
 
 /**
- * Smooth spring-animated integer counter (great for live bays, counts, and prices).
+ * Smooth bouncy spring-animated integer counter (great for live bays, counts, and prices).
  */
 export function AnimatedCounter({
   value,
@@ -68,7 +84,7 @@ export function AnimatedCounter({
   format?: (n: number) => string;
   className?: string;
 }) {
-  const spring = useSpring(value, { stiffness: 220, damping: 26, mass: 0.8 });
+  const spring = useSpring(value, { stiffness: 260, damping: 20, mass: 0.7 });
   const display = useTransform(spring, (latest) => {
     const rounded = Math.round(latest);
     return format ? format(rounded) : String(rounded);
@@ -90,7 +106,7 @@ export function SpecularSheen({ className = '' }: { className?: string }) {
       aria-hidden
       className={`pointer-events-none absolute inset-0 overflow-hidden ${className}`}
     >
-      <div className="animate-sheen-sweep absolute -inset-y-10 -left-1/2 w-1/2 rotate-12 bg-gradient-to-r from-transparent via-white/[0.07] to-transparent" />
+      <div className="animate-sheen-sweep absolute -inset-y-10 -left-1/2 w-1/2 rotate-12 bg-gradient-to-r from-transparent via-white/[0.08] to-transparent" />
     </div>
   );
 }
@@ -114,18 +130,23 @@ export const STAGGER_CONTAINER = {
   show: {
     opacity: 1,
     transition: {
-      staggerChildren: 0.045,
-      delayChildren: 0.04,
+      staggerChildren: 0.055,
+      delayChildren: 0.03,
     },
   },
 };
 
 export const STAGGER_ITEM = {
-  hidden: { opacity: 0, y: 12, scale: 0.98 },
+  hidden: { opacity: 0, y: 18, scale: 0.95 },
   show: {
     opacity: 1,
     y: 0,
     scale: 1,
-    transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] as const },
+    transition: {
+      type: 'spring' as const,
+      stiffness: 380,
+      damping: 22,
+      mass: 0.75,
+    },
   },
 };

@@ -575,7 +575,7 @@ export function BookingFlow() {
       <motion.section
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ type: 'spring', stiffness: 320, damping: 22, mass: 0.8 }}
         className="mb-7 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm"
       >
         <div className="grid grid-cols-1 lg:grid-cols-12">
@@ -791,7 +791,7 @@ export function BookingFlow() {
                   {isCurrent && (
                     <motion.span
                       layoutId="booking-step-pill"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      transition={{ type: 'spring', stiffness: 460, damping: 22, mass: 0.7 }}
                       className="absolute inset-0 rounded-xl bg-[#EFF6FF]"
                     />
                   )}
@@ -815,7 +815,7 @@ export function BookingFlow() {
             <motion.div
               initial={false}
               animate={{ width: `${(step / STEPS.length) * 100}%` }}
-              transition={{ type: 'spring', stiffness: 320, damping: 30 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 22, mass: 0.75 }}
               className="h-full rounded-full bg-[#1D4ED8]"
             />
           </div>
@@ -835,7 +835,7 @@ export function BookingFlow() {
             key="step-1"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 24, mass: 0.72 }}
             className="space-y-8"
           >
             {/* Member Cloud Garage OR Optional Member Login Callout */}
@@ -999,7 +999,7 @@ export function BookingFlow() {
                       type="button"
                       whileHover={{ y: -2 }}
                       whileTap={{ scale: 0.985 }}
-                      transition={{ type: 'spring', stiffness: 400, damping: 28 }}
+                      transition={{ type: 'spring', stiffness: 440, damping: 21 }}
                       onClick={() => handleSelectCarType(item.id)}
                       className={`group flex min-h-[116px] items-start gap-4 rounded-2xl border p-5 text-left transition-colors ${isSelected
                         ? 'border-[#1D4ED8] bg-[#EFF6FF] shadow-sm ring-1 ring-[#1D4ED8]'
@@ -1079,7 +1079,7 @@ export function BookingFlow() {
                   <motion.div
                     key={svc.id}
                     whileHover={{ y: -2 }}
-                    transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 21 }}
                     className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 transition-shadow hover:border-blue-200 hover:bg-white hover:shadow-sm"
                   >
                     <div>
@@ -1215,7 +1215,7 @@ export function BookingFlow() {
             key="step-2"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 24, mass: 0.72 }}
             className="space-y-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1382,7 +1382,7 @@ export function BookingFlow() {
             key="step-3"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 24, mass: 0.72 }}
             className="space-y-6"
           >
             <div>
@@ -1509,7 +1509,7 @@ export function BookingFlow() {
             key="step-4"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 24, mass: 0.72 }}
             className="grid grid-cols-1 gap-6 lg:grid-cols-5"
           >
             <form onSubmit={handleConfirmBooking} className="space-y-4 lg:col-span-3">
@@ -1928,7 +1928,7 @@ export function BookingFlow() {
             initial={{ y: 24, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 24, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+            transition={{ type: 'spring', stiffness: 440, damping: 22 }}
             className="fixed inset-x-3 bottom-[74px] z-30 rounded-2xl border border-slate-200/90 bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-md md:hidden"
           >
             <div className="mx-auto flex max-w-4xl items-center gap-3">

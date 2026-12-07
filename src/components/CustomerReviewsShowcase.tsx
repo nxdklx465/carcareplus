@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import { Star } from 'lucide-react';
 import { listBookingReviews } from '@/lib/client-store';
 import type { BookingReview } from '@/types/booking';
+import { STAGGER_CONTAINER, STAGGER_ITEM } from './MotionPrimitives';
 
 export function CustomerReviewsShowcase() {
   const [reviews, setReviews] = useState<BookingReview[]>([]);
@@ -43,11 +45,20 @@ export function CustomerReviewsShowcase() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <motion.div
+          variants={STAGGER_CONTAINER}
+          initial="hidden"
+          whileInView="show"
+          viewport={{ once: true, amount: 0.15 }}
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+        >
           {reviews.map((rev) => (
-            <article
+            <motion.article
               key={rev.id}
-              className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-4"
+              variants={STAGGER_ITEM}
+              whileHover={{ y: -4, scale: 1.015 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+              className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-4 shadow-xs hover:shadow-md"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -65,9 +76,9 @@ export function CustomerReviewsShowcase() {
                   <p className="mt-2 text-sm leading-relaxed text-slate-700">“{rev.comment}”</p>
                 )}
               </div>
-            </article>
+            </motion.article>
           ))}
-        </div>
+        </motion.div>
       </div>
     </section>
   );
