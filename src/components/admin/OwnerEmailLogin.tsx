@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
-  ADMIN_OWNER_EMAIL,
   sendOwnerEmailOtp,
   signInOwnerWithPassword,
   verifyOwnerEmailOtp,
@@ -30,7 +29,7 @@ type LoginMethod = 'email_otp' | 'password';
 
 export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
   const [method, setMethod] = useState<LoginMethod>('email_otp');
-  const [email, setEmail] = useState(ADMIN_OWNER_EMAIL);
+  const [email, setEmail] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [cooldown, setCooldown] = useState(0);
@@ -61,7 +60,7 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
       setOtpSent(true);
       setCooldown(60);
       setInfoMsg(
-        `ส่งอีเมลยืนยันตัวตนไปที่ ${email.trim().toLowerCase()} แล้ว! กดลิงก์ในอีเมล หรือนำรหัสตัวเลขจากอีเมลมากรอกด้านล่างได้เลย`,
+        'ส่งอีเมลยืนยันตัวตนแล้ว! กรุณาเปิดกล่องจดหมายเพื่อกดลิงก์ยืนยัน หรือนำรหัสตัวเลขมากรอกด้านล่าง',
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ส่งอีเมลยืนยันไม่สำเร็จ');
@@ -212,9 +211,10 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
                       id="ownerEmailInput"
                       type="email"
                       required
+                      autoComplete="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="กรอกอีเมลเจ้าของร้าน"
+                      placeholder="name@example.com"
                       className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base font-medium text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8] focus:bg-white"
                     />
                   </div>
@@ -255,7 +255,7 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
                       กรอกรหัสยืนยันจากอีเมล (ถ้าไม่ได้กดลิงก์)
                     </label>
                     <p className="text-xs text-slate-600">
-                      เช็กกล่องจดหมาย (หรือ Junk/Spam) ของ {email.trim().toLowerCase()} แล้วกดลิงก์ยืนยัน
+                      เช็กกล่องจดหมาย (หรือ Junk/Spam) ของคุณ แล้วกดลิงก์ยืนยัน
                       หรือกรอกรหัสตัวเลขที่ได้รับด้านล่าง
                     </p>
                   </div>
@@ -294,8 +294,10 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
                   <input
                     type="email"
                     required
+                    autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
                     className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
                   />
                 </div>

@@ -27,7 +27,7 @@ import {
   stripSecretSettings,
   updateShopSettings,
 } from '@/lib/client-store';
-import { ADMIN_OWNER_EMAIL, updateOwnerPassword } from '@/lib/admin-auth';
+import { updateOwnerPassword } from '@/lib/admin-auth';
 import {
   THAI_WEEKDAYS_FULL,
   formatThaiDate,
@@ -863,9 +863,8 @@ export function ShopSettingsManager({
               ความปลอดภัยบัญชีเจ้าของร้าน (ยืนยันผ่านอีเมล)
             </h2>
             <p className="mt-1 text-base text-slate-600">
-              ล็อกสิทธิ์เข้าจัดการร้านเฉพาะอีเมล{' '}
-              <span className="font-bold text-[#1D4ED8]">{ADMIN_OWNER_EMAIL}</span> เท่านั้น
-              (สามารถตั้งรหัสผ่านเสริมเพื่อใช้ล็อกอินควบคู่กับ OTP อีเมลได้)
+              ล็อกสิทธิ์เข้าจัดการร้านเฉพาะบัญชีอีเมลเจ้าของร้านที่ได้รับอนุญาตเท่านั้น
+              (สามารถตั้งรหัสผ่านเสริมเพื่อใช้ล็อกอินควบคู่กับการยืนยันอีเมลได้)
             </p>
           </div>
         </div>

@@ -30,7 +30,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ADMIN_OWNER_EMAIL,
   getVerifiedOwnerUser,
   signOutOwner,
   subscribeOwnerAuth,
@@ -88,7 +87,6 @@ export function AdminDashboard() {
 
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
-  const [ownerEmail, setOwnerEmail] = useState<string>(ADMIN_OWNER_EMAIL);
   const [supabaseReady, setSupabaseReady] = useState(true);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('bookings');
@@ -121,13 +119,11 @@ export function AdminDashboard() {
     void getVerifiedOwnerUser().then((user) => {
       if (!active) return;
       setAuthenticated(Boolean(user));
-      if (user?.email) setOwnerEmail(user.email);
       setAuthChecked(true);
     });
 
     const unsub = subscribeOwnerAuth((user) => {
       setAuthenticated(Boolean(user));
-      if (user?.email) setOwnerEmail(user.email);
       setAuthChecked(true);
     });
 
@@ -289,7 +285,6 @@ export function AdminDashboard() {
         onSuccess={() => {
           void getVerifiedOwnerUser().then((user) => {
             setAuthenticated(Boolean(user));
-            if (user?.email) setOwnerEmail(user.email);
           });
         }}
       />
@@ -334,7 +329,7 @@ export function AdminDashboard() {
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
               <MailCheck className="h-3.5 w-3.5 text-emerald-600" />
-              <span>ยืนยันอีเมลแล้ว: {ownerEmail}</span>
+              <span>ยืนยันตัวตนเจ้าของร้านแล้ว</span>
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-semibold text-[#1D4ED8] tabular-nums">
               <Radio className="h-3 w-3 animate-pulse" />
