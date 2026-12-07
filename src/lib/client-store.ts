@@ -3,6 +3,8 @@ import type {
   AnalyticsReport,
   AnnouncementTheme,
   Booking,
+  BookingExtraItem,
+  BookingReview,
   BookingSource,
   BookingStatus,
   CarType,
@@ -10,6 +12,7 @@ import type {
   DailyAvailability,
   ExpenseCategory,
   GalleryItem,
+  InspectionPhoto,
   LoyaltyRedemption,
   LoyaltySummary,
   PaymentMethod,
@@ -20,6 +23,9 @@ import type {
   ServicePackage,
   ShopExpense,
   ShopSettings,
+  ShopStaff,
+  SlipVerificationResult,
+  SlipVerifyProvider,
   StoreAnnouncement,
   TimeSlotAvailability,
   TodayLiveSnapshot,
@@ -273,6 +279,16 @@ function normalizeBookingRow(row: Record<string, unknown>): Booking {
     promo_code: String(row.promo_code ?? ''),
     discount_amount: Number(row.discount_amount ?? 0),
     assigned_staff: String(row.assigned_staff ?? ''),
+    extra_items: Array.isArray(row.extra_items)
+      ? (row.extra_items as BookingExtraItem[])
+      : [],
+    inspection_photos: Array.isArray(row.inspection_photos)
+      ? (row.inspection_photos as InspectionPhoto[])
+      : [],
+    slip_verification:
+      row.slip_verification && typeof row.slip_verification === 'object'
+        ? (row.slip_verification as SlipVerificationResult)
+        : null,
     status: String(row.status) as BookingStatus,
     created_at: String(row.created_at ?? new Date().toISOString()),
     updated_at: row.updated_at ? String(row.updated_at) : undefined,
@@ -336,6 +352,15 @@ function normalizeShopSettingsRow(row: Record<string, unknown> | null | undefine
     telegram_enabled: Boolean(row.telegram_enabled ?? false),
     telegram_bot_token: String(row.telegram_bot_token ?? ''),
     telegram_chat_id: String(row.telegram_chat_id ?? ''),
+    slip_verify_enabled: Boolean(row.slip_verify_enabled ?? false),
+    slip_verify_provider:
+      row.slip_verify_provider === 'slipok' ||
+      row.slip_verify_provider === 'easyslip' ||
+      row.slip_verify_provider === 'custom'
+        ? (row.slip_verify_provider as SlipVerifyProvider)
+        : 'local',
+    slip_verify_endpoint: String(row.slip_verify_endpoint ?? ''),
+    slip_verify_api_key: String(row.slip_verify_api_key ?? ''),
     admin_pin: row.admin_pin ? String(row.admin_pin) : null,
     updated_at: row.updated_at ? String(row.updated_at) : undefined,
   };
@@ -346,11 +371,15 @@ export function stripSecretSettings(settings: ShopSettings): PublicShopSettings 
     admin_pin: _pin,
     telegram_bot_token: _tok,
     telegram_chat_id: _chat,
+    slip_verify_api_key: _skey,
+    slip_verify_endpoint: _sep,
     ...publicFields
   } = settings;
   void _pin;
   void _tok;
   void _chat;
+  void _skey;
+  void _sep;
   return publicFields;
 }
 
@@ -589,18 +618,29 @@ export async function deleteService(id: string): Promise<void> {
 // Shop Settings & Admin PIN
 // ============================================================================
 
+const PUBLIC_SHOP_COLUMNS =
+  'id, shop_name, shop_address, shop_phone, google_maps_url, business_hours_text, open_time, close_time, slot_start_time, slot_end_time, slot_interval_minutes, capacity_per_slot, closed_weekdays, loyalty_enabled, loyalty_target, promptpay_enabled, promptpay_id, promptpay_name, updated_at';
+
 export async function getShopSettings(): Promise<ShopSettings> {
   return cachedFetch('shop_settings', async () => {
     if (isSupabaseConfigured()) {
       const supabase = getSupabaseClient();
       const { data, error } = await supabase
         .from('shop_settings')
-        .select('*')
+        .select(PUBLIC_SHOP_COLUMNS)
         .eq('id', 1)
         .maybeSingle();
 
       if (error) {
         if (isMissingTableError(error)) return { ...DEFAULT_SHOP_SETTINGS, admin_pin: null };
+        if (isMissingColumnError(error)) {
+          const fallback = await supabase
+            .from('shop_settings')
+            .select('id, shop_name, shop_address, shop_phone, google_maps_url, business_hours_text, open_time, close_time, slot_start_time, slot_end_time, slot_interval_minutes, capacity_per_slot, closed_weekdays, updated_at')
+            .eq('id', 1)
+            .maybeSingle();
+          return normalizeShopSettingsRow(fallback.data as Record<string, unknown> | null);
+        }
         throw new Error(`ไม่สามารถโหลดการตั้งค่าร้านได้: ${error.message}`);
       }
       return normalizeShopSettingsRow(data as Record<string, unknown> | null);
@@ -612,7 +652,23 @@ export async function getShopSettings(): Promise<ShopSettings> {
 }
 
 export async function getAdminShopSettings(): Promise<ShopSettings> {
-  return getShopSettings();
+  const base = await getShopSettings();
+  if (!isSupabaseConfigured()) return base;
+
+  try {
+    const supabase = getSupabaseClient();
+    const { data: sec } = await supabase
+      .from('shop_secrets')
+      .select('*')
+      .eq('id', 1)
+      .maybeSingle();
+    if (sec) {
+      return normalizeShopSettingsRow({ ...base, ...(sec as Record<string, unknown>) });
+    }
+  } catch {
+    // Fallback if shop_secrets table not yet created
+  }
+  return base;
 }
 
 export async function getPublicShopSettings(): Promise<PublicShopSettings> {
@@ -805,12 +861,54 @@ export async function updateShopSettings(
   if (patch.telegram_chat_id !== undefined) {
     next.telegram_chat_id = patch.telegram_chat_id.trim();
   }
+  if (patch.slip_verify_enabled !== undefined) {
+    next.slip_verify_enabled = Boolean(patch.slip_verify_enabled);
+  }
+  if (patch.slip_verify_provider !== undefined) {
+    next.slip_verify_provider = patch.slip_verify_provider;
+  }
+  if (patch.slip_verify_endpoint !== undefined) {
+    next.slip_verify_endpoint = patch.slip_verify_endpoint.trim();
+  }
+  if (patch.slip_verify_api_key !== undefined) {
+    next.slip_verify_api_key = patch.slip_verify_api_key.trim();
+  }
 
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
-    const { admin_pin: _ignoredPin, updated_at: _ignoredTs, ...upsertPayload } = next;
+    const {
+      admin_pin: _ignoredPin,
+      updated_at: _ignoredTs,
+      slip_verify_enabled: _sve,
+      slip_verify_provider: _svp,
+      slip_verify_endpoint: _svep,
+      slip_verify_api_key: _svak,
+      ...upsertPayload
+    } = next;
     void _ignoredPin;
     void _ignoredTs;
+    void _sve;
+    void _svp;
+    void _svep;
+    void _svak;
+
+    // Persist secrets in owner-only shop_secrets table (non-fatal if table not yet migrated)
+    void supabase
+      .from('shop_secrets')
+      .upsert(
+        {
+          id: 1,
+          telegram_enabled: Boolean(next.telegram_enabled),
+          telegram_bot_token: next.telegram_bot_token ?? '',
+          telegram_chat_id: next.telegram_chat_id ?? '',
+          slip_verify_enabled: Boolean(next.slip_verify_enabled),
+          slip_verify_provider: next.slip_verify_provider ?? 'local',
+          slip_verify_endpoint: next.slip_verify_endpoint ?? '',
+          slip_verify_api_key: next.slip_verify_api_key ?? '',
+        },
+        { onConflict: 'id' },
+      )
+      .then(() => {}, () => {});
 
     const { data, error } = await supabase
       .from('shop_settings')
@@ -1513,9 +1611,9 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       bookingCode: createdBooking.booking_code,
       note: 'ใช้สิทธิ์ล้างรถฟรีตอนจองคิว',
       redeemedBy: cleanName || cleanPhone,
-    }).catch(() => {});
+    }).catch(() => { });
   } else if (appliedPromoCode) {
-    void incrementPromoUsage(appliedPromoCode).catch(() => {});
+    void incrementPromoUsage(appliedPromoCode).catch(() => { });
   }
 
   void recordAuditLog({
@@ -1653,6 +1751,26 @@ export async function cancelBookingByCustomer(
     throw new Error('กรุณายกเลิกล่วงหน้าอย่างน้อย 2 ชั่วโมงก่อนเวลานัด (หรือโทรแจ้งทางร้านโดยตรง)');
   }
 
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('customer_cancel_booking', {
+      p_booking_code: target.booking_code,
+      p_phone: cleanPhone,
+    });
+    if (!error && data) {
+      const updated = normalizeBookingRow(data as Record<string, unknown>);
+      void recordAuditLog({
+        category: 'booking',
+        action: 'booking_cancelled_by_customer',
+        actor: updated.customer_name,
+        targetRef: updated.booking_code,
+        summary: `ลูกค้ายกเลิกคิว ${updated.booking_code} (${updated.customer_name})`,
+        amount: updated.total_price,
+      });
+      return updated;
+    }
+  }
+
   return updateBookingStatus(bookingId, 'cancelled');
 }
 
@@ -1734,6 +1852,10 @@ export async function updateBookingDetails(
     payment_status?: PaymentStatus;
     payment_slip_data?: string;
     paid_at?: string | null;
+    total_price?: number;
+    extra_items?: BookingExtraItem[];
+    inspection_photos?: InspectionPhoto[];
+    slip_verification?: SlipVerificationResult | null;
   },
 ): Promise<Booking> {
   const payload: Record<string, unknown> = {};
@@ -1747,6 +1869,10 @@ export async function updateBookingDetails(
   if (updates.payment_status !== undefined) payload.payment_status = updates.payment_status;
   if (updates.payment_slip_data !== undefined) payload.payment_slip_data = updates.payment_slip_data;
   if (updates.paid_at !== undefined) payload.paid_at = updates.paid_at;
+  if (updates.total_price !== undefined) payload.total_price = Math.max(0, Math.round(updates.total_price));
+  if (updates.extra_items !== undefined) payload.extra_items = updates.extra_items;
+  if (updates.inspection_photos !== undefined) payload.inspection_photos = updates.inspection_photos;
+  if (updates.slip_verification !== undefined) payload.slip_verification = updates.slip_verification;
 
   let updatedBooking: Booking;
 
@@ -1791,6 +1917,10 @@ export async function updateBookingDetails(
         ? { payment_slip_data: updates.payment_slip_data }
         : {}),
       ...(updates.paid_at !== undefined ? { paid_at: updates.paid_at } : {}),
+      ...(updates.total_price !== undefined ? { total_price: Math.max(0, Math.round(updates.total_price)) } : {}),
+      ...(updates.extra_items !== undefined ? { extra_items: updates.extra_items } : {}),
+      ...(updates.inspection_photos !== undefined ? { inspection_photos: updates.inspection_photos } : {}),
+      ...(updates.slip_verification !== undefined ? { slip_verification: updates.slip_verification } : {}),
       updated_at: new Date().toISOString(),
     };
     saveDemoStore(store);
@@ -1845,14 +1975,47 @@ export async function updateBookingDetails(
 export async function submitBookingPaymentSlip(
   bookingId: string,
   slipDataUrl: string,
+  options?: {
+    bookingCode?: string;
+    customerPhone?: string;
+    verification?: SlipVerificationResult | null;
+  },
 ): Promise<Booking> {
-  if (!slipDataUrl.startsWith('data:image/')) {
+  const validSource =
+    slipDataUrl.startsWith('data:image/') ||
+    slipDataUrl.startsWith('https://') ||
+    slipDataUrl.startsWith('http://');
+  if (!validSource) {
     throw new Error('ไฟล์สลิปไม่ถูกต้อง กรุณาเลือกรูปภาพใหม่');
   }
+
+  if (isSupabaseConfigured() && options?.bookingCode && options?.customerPhone) {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase.rpc('customer_submit_slip', {
+      p_booking_code: options.bookingCode,
+      p_phone: normalizePhone(options.customerPhone),
+      p_slip_url: slipDataUrl,
+      p_verification: options.verification ?? null,
+    });
+    if (!error && data) {
+      const updated = normalizeBookingRow(data as Record<string, unknown>);
+      void recordAuditLog({
+        category: 'payment',
+        action: 'payment_slip_uploaded',
+        actor: updated.customer_name,
+        targetRef: updated.booking_code,
+        summary: `ลูกค้าแนบสลิปโอนเงิน • ${updated.customer_name} (PromptPay)`,
+        amount: updated.total_price,
+      });
+      return updated;
+    }
+  }
+
   return updateBookingDetails(bookingId, {
     payment_method: 'promptpay',
     payment_status: 'slip_uploaded',
     payment_slip_data: slipDataUrl,
+    ...(options?.verification !== undefined ? { slip_verification: options.verification } : {}),
   });
 }
 
@@ -2017,6 +2180,20 @@ export async function getAnalyticsReport(
     .sort((a, b) => b.count - a.count)
     .slice(0, 6);
 
+  // Per-staff performance
+  const staffMap = new Map<string, { count: number; revenue: number }>();
+  for (const b of validBookings) {
+    const staffName = b.assigned_staff?.trim();
+    if (!staffName) continue;
+    const entry = staffMap.get(staffName) ?? { count: 0, revenue: 0 };
+    entry.count += 1;
+    entry.revenue += Number(b.total_price ?? 0);
+    staffMap.set(staffName, entry);
+  }
+  const staffStats = Array.from(staffMap.entries())
+    .map(([name, val]) => ({ name, ...val }))
+    .sort((a, b) => b.revenue - a.revenue);
+
   return {
     report: {
       totalBookings: validBookings.length,
@@ -2029,6 +2206,7 @@ export async function getAnalyticsReport(
       dailySeries,
       topServices,
       peakSlots,
+      staffStats,
     },
     bookings,
   };
@@ -2096,10 +2274,29 @@ export async function rescheduleBooking(params: {
     }
   }
 
-  const updated = await updateBookingDetails(bookingId, {
-    booking_date: newDate,
-    time_slot: newTimeSlot,
-  });
+  let updated: Booking;
+  if (isSupabaseConfigured() && !bypassLeadTime) {
+    const sb = getSupabaseClient();
+    const { data, error } = await sb.rpc('customer_reschedule_booking', {
+      p_booking_code: existing.booking_code,
+      p_phone: normalizePhone(existing.customer_phone),
+      p_new_date: newDate,
+      p_new_slot: newTimeSlot,
+    });
+    if (!error && data) {
+      updated = normalizeBookingRow(data as Record<string, unknown>);
+    } else {
+      updated = await updateBookingDetails(bookingId, {
+        booking_date: newDate,
+        time_slot: newTimeSlot,
+      });
+    }
+  } else {
+    updated = await updateBookingDetails(bookingId, {
+      booking_date: newDate,
+      time_slot: newTimeSlot,
+    });
+  }
 
   void recordAuditLog({
     category: 'booking',
@@ -2512,4 +2709,403 @@ export async function deleteShopExpense(id: string): Promise<void> {
     }
   }
   writeLocalExpenses(readLocalExpenses().filter((e) => e.id !== id));
+}
+
+
+// ============================================================================
+// Shop Staff (รายชื่อช่าง / พนักงาน)
+// ============================================================================
+
+const LOCAL_STAFF_KEY = 'lek_carcare_local_staff_v1';
+
+const DEFAULT_STAFF_LIST: ShopStaff[] = [
+  {
+    id: 'staff-lek',
+    name: 'ช่างเล็ก',
+    role: 'หัวหน้าช่าง / ประดับยนต์',
+    phone: '',
+    commission_rate: 15,
+    is_active: true,
+    created_at: new Date().toISOString(),
+  },
+  {
+    id: 'staff-ton',
+    name: 'ช่างต้น',
+    role: 'ช่างล้าง-เคลือบสี',
+    phone: '',
+    commission_rate: 10,
+    is_active: true,
+    created_at: new Date().toISOString(),
+  },
+];
+
+function readLocalStaff(): ShopStaff[] {
+  if (typeof window === 'undefined') return [...DEFAULT_STAFF_LIST];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_STAFF_KEY);
+    if (!raw) return [...DEFAULT_STAFF_LIST];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0
+      ? (parsed as ShopStaff[])
+      : [...DEFAULT_STAFF_LIST];
+  } catch {
+    return [...DEFAULT_STAFF_LIST];
+  }
+}
+
+function writeLocalStaff(list: ShopStaff[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LOCAL_STAFF_KEY, JSON.stringify(list));
+  } catch {
+    // ignore
+  }
+}
+
+export async function listShopStaff(): Promise<ShopStaff[]> {
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseClient();
+    const { data, error } = await sb
+      .from('shop_staff')
+      .select('*')
+      .order('created_at', { ascending: true });
+    if (!error && data) {
+      return (data as Record<string, unknown>[]).map((r) => ({
+        id: String(r.id),
+        name: String(r.name),
+        role: String(r.role ?? 'ช่างล้างรถ'),
+        phone: String(r.phone ?? ''),
+        commission_rate: Number(r.commission_rate ?? 0),
+        is_active: Boolean(r.is_active ?? true),
+        created_at: r.created_at ? String(r.created_at) : undefined,
+      }));
+    }
+    if (error && !isMissingTableError(error)) {
+      throw new Error(`โหลดรายชื่อช่างไม่สำเร็จ: ${error.message}`);
+    }
+  }
+  return readLocalStaff();
+}
+
+export async function upsertShopStaff(input: {
+  id?: string;
+  name: string;
+  role?: string;
+  phone?: string;
+  commission_rate?: number;
+  is_active?: boolean;
+}): Promise<ShopStaff> {
+  const name = input.name.trim();
+  if (!name) throw new Error('กรุณากรอกชื่อช่างหรือพนักงาน');
+  const role = (input.role ?? 'ช่างล้างรถ').trim() || 'ช่างล้างรถ';
+  const phone = normalizePhone(input.phone ?? '');
+  const commission = Math.min(100, Math.max(0, Math.round(Number(input.commission_rate ?? 0))));
+  const isActive = input.is_active ?? true;
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseClient();
+    const payload = {
+      name,
+      role,
+      phone,
+      commission_rate: commission,
+      is_active: isActive,
+    };
+    const query = input.id
+      ? sb.from('shop_staff').update(payload).eq('id', input.id).select().single()
+      : sb.from('shop_staff').insert(payload).select().single();
+    const { data, error } = await query;
+    if (!error && data) {
+      return {
+        id: String(data.id),
+        name: String(data.name),
+        role: String(data.role ?? role),
+        phone: String(data.phone ?? ''),
+        commission_rate: Number(data.commission_rate ?? 0),
+        is_active: Boolean(data.is_active ?? true),
+        created_at: data.created_at ? String(data.created_at) : undefined,
+      };
+    }
+    if (error && !isMissingTableError(error)) {
+      throw new Error(`บันทึกรายชื่อช่างไม่สำเร็จ: ${error.message}`);
+    }
+  }
+
+  const list = readLocalStaff();
+  const idx = input.id
+    ? list.findIndex((s) => s.id === input.id)
+    : list.findIndex((s) => s.name === name);
+  const item: ShopStaff = {
+    id: input.id ?? `staff-${Date.now()}`,
+    name,
+    role,
+    phone,
+    commission_rate: commission,
+    is_active: isActive,
+    created_at: idx >= 0 ? list[idx].created_at : new Date().toISOString(),
+  };
+  if (idx >= 0) list[idx] = item;
+  else list.push(item);
+  writeLocalStaff(list);
+  return item;
+}
+
+export async function deleteShopStaff(id: string): Promise<void> {
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseClient();
+    const { error } = await sb.from('shop_staff').delete().eq('id', id);
+    if (!error) return;
+    if (!isMissingTableError(error)) {
+      throw new Error(`ลบรายชื่อช่างไม่สำเร็จ: ${error.message}`);
+    }
+  }
+  const list = readLocalStaff().filter((s) => s.id !== id);
+  writeLocalStaff(list);
+}
+
+// ============================================================================
+// Customer Reviews & Ratings (รีวิวหลังรับรถ)
+// ============================================================================
+
+const LOCAL_REVIEWS_KEY = 'lek_carcare_local_reviews_v1';
+
+const DEFAULT_REVIEWS: BookingReview[] = [
+  {
+    id: 'rev-demo-1',
+    booking_code: 'CC-DEMO-001',
+    customer_name: 'คุณต้น',
+    car_model: 'Honda Civic สีขาว',
+    service_name: 'ล้างสี - ดูดฝุ่น + เคลือบสี',
+    rating: 5,
+    comment: 'งานละเอียดมากครับ เคลือบสีเงาฉ่ำ รถสะอาดทั้งภายนอกภายใน ตรงเวลาสุดๆ',
+    is_published: true,
+    created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
+  },
+  {
+    id: 'rev-demo-2',
+    booking_code: 'CC-DEMO-002',
+    customer_name: 'คุณเมย์',
+    car_model: 'Honda CR-V',
+    service_name: 'แพ็กเกจดูแลครบวงจร',
+    rating: 5,
+    comment: 'จองคิวออนไลน์สะดวกมาก ไม่ต้องรอนาน ช่างดูแลรถดีมากค่ะ',
+    is_published: true,
+    created_at: new Date(Date.now() - 86400000 * 5).toISOString(),
+  },
+];
+
+function readLocalReviews(): BookingReview[] {
+  if (typeof window === 'undefined') return [...DEFAULT_REVIEWS];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_REVIEWS_KEY);
+    if (!raw) return [...DEFAULT_REVIEWS];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as BookingReview[]) : [...DEFAULT_REVIEWS];
+  } catch {
+    return [...DEFAULT_REVIEWS];
+  }
+}
+
+function writeLocalReviews(list: BookingReview[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LOCAL_REVIEWS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore
+  }
+}
+
+export async function listBookingReviews(options?: {
+  includeHidden?: boolean;
+}): Promise<BookingReview[]> {
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseClient();
+    let query = sb
+      .from('booking_reviews')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(50);
+    if (!options?.includeHidden) {
+      query = query.eq('is_published', true);
+    }
+    const { data, error } = await query;
+    if (!error && data) {
+      return (data as Record<string, unknown>[]).map((r) => ({
+        id: String(r.id),
+        booking_id: r.booking_id ? String(r.booking_id) : null,
+        booking_code: String(r.booking_code),
+        customer_name: String(r.customer_name),
+        customer_phone: String(r.customer_phone ?? ''),
+        car_model: String(r.car_model ?? ''),
+        service_name: String(r.service_name ?? ''),
+        rating: Number(r.rating ?? 5),
+        comment: String(r.comment ?? ''),
+        is_published: Boolean(r.is_published ?? true),
+        created_at: String(r.created_at ?? new Date().toISOString()),
+      }));
+    }
+    if (error && !isMissingTableError(error)) {
+      throw new Error(`โหลดรีวิวไม่สำเร็จ: ${error.message}`);
+    }
+  }
+  const list = readLocalReviews();
+  return options?.includeHidden ? list : list.filter((r) => r.is_published);
+}
+
+export async function submitBookingReview(input: {
+  booking: Booking;
+  rating: number;
+  comment: string;
+}): Promise<BookingReview> {
+  const rating = Math.min(5, Math.max(1, Math.round(input.rating)));
+  const comment = input.comment.trim();
+  if (input.booking.status !== 'completed') {
+    throw new Error('สามารถรีวิวได้หลังจากรับบริการเสร็จสิ้นแล้วเท่านั้น');
+  }
+
+  const payload = {
+    booking_id: input.booking.id,
+    booking_code: input.booking.booking_code,
+    customer_name: input.booking.customer_name,
+    customer_phone: normalizePhone(input.booking.customer_phone),
+    car_model: input.booking.car_model ?? '',
+    service_name: input.booking.service_name,
+    rating,
+    comment,
+    is_published: true,
+  };
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseClient();
+    const { data, error } = await sb
+      .from('booking_reviews')
+      .insert(payload)
+      .select()
+      .single();
+    if (!error && data) {
+      return {
+        id: String(data.id),
+        booking_id: data.booking_id ? String(data.booking_id) : null,
+        booking_code: String(data.booking_code),
+        customer_name: String(data.customer_name),
+        customer_phone: String(data.customer_phone ?? ''),
+        car_model: String(data.car_model ?? ''),
+        service_name: String(data.service_name ?? ''),
+        rating: Number(data.rating ?? 5),
+        comment: String(data.comment ?? ''),
+        is_published: Boolean(data.is_published ?? true),
+        created_at: String(data.created_at ?? new Date().toISOString()),
+      };
+    }
+    if (error) {
+      if (error.code === '23505') {
+        throw new Error('คิวนี้ได้ส่งรีวิวไปแล้ว ขอบคุณมากครับ');
+      }
+      if (!isMissingTableError(error)) {
+        throw new Error(`ส่งรีวิวไม่สำเร็จ: ${error.message}`);
+      }
+    }
+  }
+
+  const list = readLocalReviews();
+  if (list.some((r) => r.booking_code === input.booking.booking_code)) {
+    throw new Error('คิวนี้ได้ส่งรีวิวไปแล้ว ขอบคุณมากครับ');
+  }
+  const created: BookingReview = {
+    id: `rev-${Date.now()}`,
+    ...payload,
+    created_at: new Date().toISOString(),
+  };
+  writeLocalReviews([created, ...list]);
+  return created;
+}
+
+export async function toggleReviewPublished(id: string, isPublished: boolean): Promise<void> {
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseClient();
+    const { error } = await sb
+      .from('booking_reviews')
+      .update({ is_published: isPublished })
+      .eq('id', id);
+    if (!error) return;
+    if (!isMissingTableError(error)) {
+      throw new Error(`อัปเดตสถานะรีวิวไม่สำเร็จ: ${error.message}`);
+    }
+  }
+  const list = readLocalReviews().map((r) =>
+    r.id === id ? { ...r, is_published: isPublished } : r,
+  );
+  writeLocalReviews(list);
+}
+
+export async function deleteBookingReview(id: string): Promise<void> {
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseClient();
+    const { error } = await sb.from('booking_reviews').delete().eq('id', id);
+    if (!error) return;
+    if (!isMissingTableError(error)) {
+      throw new Error(`ลบรีวิวไม่สำเร็จ: ${error.message}`);
+    }
+  }
+  writeLocalReviews(readLocalReviews().filter((r) => r.id !== id));
+}
+
+// ============================================================================
+// Booking On-Site Extra Items & Vehicle Inspection Photos
+// ============================================================================
+
+export async function updateBookingExtraItems(
+  booking: Booking,
+  nextItems: BookingExtraItem[],
+): Promise<Booking> {
+  const prevExtraSum = (booking.extra_items ?? []).reduce((s, i) => s + Number(i.price || 0), 0);
+  const nextExtraSum = nextItems.reduce((s, i) => s + Number(i.price || 0), 0);
+  const basePrice = Math.max(0, Number(booking.total_price ?? 0) - prevExtraSum);
+  const nextTotal = Math.max(0, basePrice + nextExtraSum);
+
+  const updated = await updateBookingDetails(booking.id, {
+    extra_items: nextItems,
+    total_price: nextTotal,
+  });
+
+  void recordAuditLog({
+    category: 'booking',
+    action: 'booking_extra_items_updated',
+    actor: 'เจ้าของร้าน',
+    targetRef: booking.booking_code,
+    summary: `ปรับรายการเสริมหน้างานคิว ${booking.booking_code} (${nextItems.length} รายการ • ยอดรวมใหม่ ฿${nextTotal.toLocaleString('th-TH')})`,
+    amount: nextTotal,
+    details: { extra_items: nextItems },
+  });
+
+  return updated;
+}
+
+export async function addBookingInspectionPhoto(
+  booking: Booking,
+  photo: { stage: 'before' | 'after'; url: string; note?: string },
+): Promise<Booking> {
+  const nextPhotos: InspectionPhoto[] = [
+    ...(booking.inspection_photos ?? []),
+    {
+      id: `insp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      stage: photo.stage,
+      url: photo.url,
+      note: (photo.note ?? '').trim(),
+      created_at: new Date().toISOString(),
+    },
+  ];
+  return updateBookingDetails(booking.id, {
+    inspection_photos: nextPhotos,
+  });
+}
+
+export async function removeBookingInspectionPhoto(
+  booking: Booking,
+  photoId: string,
+): Promise<Booking> {
+  const nextPhotos = (booking.inspection_photos ?? []).filter((p) => p.id !== photoId);
+  return updateBookingDetails(booking.id, {
+    inspection_photos: nextPhotos,
+  });
 }

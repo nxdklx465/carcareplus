@@ -103,13 +103,23 @@ export interface ShopSettings {
   telegram_enabled?: boolean;
   telegram_bot_token?: string;
   telegram_chat_id?: string;
+  slip_verify_enabled?: boolean;
+  slip_verify_provider?: SlipVerifyProvider;
+  slip_verify_endpoint?: string;
+  slip_verify_api_key?: string;
   admin_pin?: string | null;
   updated_at?: string;
 }
 
+export type SlipVerifyProvider = 'local' | 'slipok' | 'easyslip' | 'custom';
+
 export type PublicShopSettings = Omit<
   ShopSettings,
-  'admin_pin' | 'telegram_bot_token' | 'telegram_chat_id'
+  | 'admin_pin'
+  | 'telegram_bot_token'
+  | 'telegram_chat_id'
+  | 'slip_verify_api_key'
+  | 'slip_verify_endpoint'
 >;
 
 export interface StoreAnnouncement {
@@ -135,6 +145,63 @@ export interface GalleryItem {
   image_data: string;
   sort_order: number;
   created_at?: string;
+}
+
+export interface BookingExtraItem {
+  id: string;
+  name: string;
+  price: number;
+}
+
+export interface InspectionPhoto {
+  id: string;
+  stage: 'before' | 'after';
+  url: string;
+  note: string;
+  created_at: string;
+}
+
+export type SlipVerificationStatus =
+  | 'verified'
+  | 'mismatch'
+  | 'duplicate'
+  | 'pending_manual'
+  | 'error';
+
+export interface SlipVerificationResult {
+  status: SlipVerificationStatus;
+  provider: SlipVerifyProvider;
+  checked_at: string;
+  image_hash?: string;
+  detected_amount?: number | null;
+  amount_matched?: boolean;
+  trans_ref?: string;
+  sender_name?: string;
+  message: string;
+}
+
+export interface ShopStaff {
+  id: string;
+  name: string;
+  role: string;
+  phone: string;
+  commission_rate: number;
+  is_active: boolean;
+  created_at?: string;
+}
+
+export interface BookingReview {
+  id: string;
+  booking_id?: string | null;
+  booking_code: string;
+  customer_name: string;
+  customer_phone?: string;
+  car_model?: string;
+  service_name: string;
+  rating: number;
+  comment: string;
+  is_published: boolean;
+  created_at: string;
 }
 
 export interface Booking {
@@ -163,6 +230,9 @@ export interface Booking {
   promo_code?: string;
   discount_amount?: number;
   assigned_staff?: string;
+  extra_items?: BookingExtraItem[];
+  inspection_photos?: InspectionPhoto[];
+  slip_verification?: SlipVerificationResult | null;
   status: BookingStatus;
   created_at: string;
   updated_at?: string;
@@ -337,6 +407,7 @@ export interface AnalyticsReport {
   dailySeries: Array<{ date: string; label: string; revenue: number; count: number }>;
   topServices: Array<{ name: string; count: number; revenue: number }>;
   peakSlots: Array<{ slot: string; count: number }>;
+  staffStats?: Array<{ name: string; count: number; revenue: number }>;
 }
 
 export const BOOKING_STATUS_META: Record<

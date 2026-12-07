@@ -137,6 +137,11 @@ export async function downloadBookingReceiptPng(
   if (booking.assigned_staff) {
     rows.push(['ช่างผู้ดูแล', booking.assigned_staff]);
   }
+  if (booking.extra_items && booking.extra_items.length > 0) {
+    for (const extra of booking.extra_items.slice(0, 3)) {
+      rows.push([`+ ${extra.name}`, `฿${formatCurrency(extra.price)}`]);
+    }
+  }
   if (booking.discount_amount && booking.discount_amount > 0) {
     rows.push([
       `ส่วนลด (${booking.promo_code || 'PROMO'})`,

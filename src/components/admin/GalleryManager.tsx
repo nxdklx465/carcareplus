@@ -16,38 +16,12 @@ import {
   deleteGalleryItem,
   listGalleryItems,
 } from '@/lib/client-store';
+import { uploadMediaImage } from '@/lib/storage';
 import {
   SERVICE_CATEGORY_LABELS,
   type GalleryItem,
   type ServiceCategory,
 } from '@/types/booking';
-
-async function compressImageToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('ไฟล์ที่เลือกไม่ใช่รูปภาพที่รองรับ'));
-      img.onload = () => {
-        const maxWidth = 800;
-        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('ไม่สามารถบีบอัดรูปภาพได้'));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.78));
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 export function GalleryManager() {
   const [items, setItems] = useState<GalleryItem[]>([]);
@@ -84,8 +58,8 @@ export function GalleryManager() {
     if (!file) return;
     setError(null);
     try {
-      const compressed = await compressImageToDataUrl(file);
-      setImageData(compressed);
+      const uploaded = await uploadMediaImage(file, 'gallery', { maxWidth: 960, quality: 0.8 });
+      setImageData(uploaded.url);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'อัปโหลดรูปไม่สำเร็จ');
     }

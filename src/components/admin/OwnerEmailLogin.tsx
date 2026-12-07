@@ -17,6 +17,7 @@ import { useEffect, useState } from 'react';
 import {
   sendOwnerEmailOtp,
   sendOwnerPasswordResetEmail,
+  signInOwnerWithGoogle,
   signInOwnerWithPassword,
   verifyOwnerEmailOtp,
 } from '@/lib/admin-auth';
@@ -117,6 +118,18 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
     }
   };
 
+  const handleGoogleLogin = async () => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setLoading(true);
+    try {
+      await signInOwnerWithGoogle();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'เข้าสู่ระบบด้วย Google ไม่สำเร็จ');
+      setLoading(false);
+    }
+  };
+
   const handleSendResetLink = async () => {
     setErrorMsg(null);
     setInfoMsg(null);
@@ -161,6 +174,40 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
         </div>
 
         <div className="p-6">
+          {/* Google Sign-In Button */}
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void handleGoogleLogin()}
+            className="flex min-h-[52px] w-full items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-base font-bold text-[#0F172A] shadow-xs transition hover:bg-slate-50 disabled:opacity-60"
+          >
+            <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.64v3.01h3.88c2.27-2.09 3.54-5.17 3.54-8.89z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.01c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.11A12 12 0 0 0 12 24z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28V6.61H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.39l3.99-3.11z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.61l3.99 3.11c.95-2.85 3.6-4.97 6.72-4.97z"
+              />
+            </svg>
+            <span>เข้าสู่ระบบเจ้าของร้านด้วย Google</span>
+          </button>
+
+          <div className="my-4 flex items-center gap-3 text-xs font-semibold text-slate-400">
+            <span className="h-px flex-1 bg-slate-200" />
+            <span>หรือเข้าสู่ระบบด้วยอีเมล</span>
+            <span className="h-px flex-1 bg-slate-200" />
+          </div>
+
           {/* Method Toggle */}
           <div className="relative grid grid-cols-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-1.5">
             {(

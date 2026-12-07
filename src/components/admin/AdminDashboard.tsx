@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Ban,
   Banknote,
   BarChart3,
+  BellOff,
   BellRing,
   CalendarClock,
   Camera,
@@ -17,6 +18,7 @@ import {
   Download,
   Droplets,
   Eye,
+  ImagePlus,
   ListChecks,
   Loader2,
   LogOut,
@@ -33,7 +35,12 @@ import {
   Send,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
+  Star,
+  Tag,
+  Trash2,
+  UserCog,
   Users,
   Wrench,
   X,
@@ -44,17 +51,31 @@ import {
   subscribeOwnerAuth,
 } from '@/lib/admin-auth';
 import {
+  addBookingInspectionPhoto,
+  getAdminShopSettings,
   getBookingsByDate,
   getDataMode,
   getPublicShopSettings,
   isSupabaseSchemaReady,
   listClosedDates,
+  listShopStaff,
+  removeBookingInspectionPhoto,
   rescheduleBooking,
   subscribeBookingsRealtime,
   updateBookingDetails,
+  updateBookingExtraItems,
   updateBookingPaymentStatus,
   updateBookingStatus,
 } from '@/lib/client-store';
+import {
+  getWebNotificationPermission,
+  isWebNotificationEnabled,
+  requestWebNotificationPermission,
+  sendWebNotification,
+  setWebNotificationEnabled,
+} from '@/lib/notifications';
+import { verifyPaymentSlip } from '@/lib/slip-verify';
+import { uploadMediaImage } from '@/lib/storage';
 import {
   THAI_WEEKDAYS_FULL,
   addDays,
@@ -77,6 +98,7 @@ import {
   type ClosedDate,
   type PaymentMethod,
   type PaymentStatus,
+  type ShopStaff,
 } from '@/types/booking';
 import { useShop } from '../ShopProvider';
 import { AnalyticsManager } from './AnalyticsManager';
@@ -85,13 +107,17 @@ import { AuditLogManager } from './AuditLogManager';
 import { GalleryManager } from './GalleryManager';
 import { MembersManager } from './MembersManager';
 import { OwnerEmailLogin } from './OwnerEmailLogin';
+import { PromoManager } from './PromoManager';
 import { ServiceManager } from './ServiceManager';
 import { ShopSettingsManager } from './ShopSettingsManager';
+import { StaffReviewsManager } from './StaffReviewsManager';
 import { WalkInBookingModal } from './WalkInBookingModal';
 
 type AdminTab =
   | 'bookings'
   | 'analytics'
+  | 'promos'
+  | 'staff_reviews'
   | 'members'
   | 'logs'
   | 'announcement'
@@ -137,14 +163,31 @@ export function AdminDashboard() {
     estimatedRevenue: 0,
   });
   const [closedDates, setClosedDates] = useState<ClosedDate[]>([]);
+  const [staffList, setStaffList] = useState<ShopStaff[]>([]);
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [updatingBookingId, setUpdatingBookingId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [showWalkInModal, setShowWalkInModal] = useState(false);
   const [previewSlipBooking, setPreviewSlipBooking] = useState<Booking | null>(null);
 
+  // On-site extra items & inspection photo drafts
+  const [extraNameDrafts, setExtraNameDrafts] = useState<Record<string, string>>({});
+  const [extraPriceDrafts, setExtraPriceDrafts] = useState<Record<string, string>>({});
+  const [inspNoteDrafts, setInspNoteDrafts] = useState<Record<string, string>>({});
+  const [uploadingInspKey, setUploadingInspKey] = useState<string | null>(null);
+  const [verifyingSlipId, setVerifyingSlipId] = useState<string | null>(null);
+
+  // Web Notification state for Admin
+  const [webNotifyOn, setWebNotifyOn] = useState(false);
+  const knownBookingsRef = useRef<Map<string, string>>(new Map());
+  const initializedNotifyRef = useRef(false);
+
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setWebNotifyOn(isWebNotificationEnabled());
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -169,11 +212,41 @@ export function AdminDashboard() {
     };
   }, []);
 
-  const fetchBookings = useCallback(async (dateStr: string) => {
+  const fetchBookings = useCallback(async (dateStr: string, triggerWebAlerts = false) => {
     setLoadingBookings(true);
     setErrorMsg(null);
     try {
       const result = await getBookingsByDate(dateStr);
+      if (triggerWebAlerts && initializedNotifyRef.current) {
+        for (const b of result.bookings) {
+          const prevSig = knownBookingsRef.current.get(b.id);
+          const nextSig = `${b.status}|${b.payment_status ?? 'unpaid'}`;
+          if (!prevSig) {
+            void sendWebNotification({
+              title: `🚗 คิวใหม่เข้ามา! (${b.booking_code})`,
+              body: `${b.customer_name} • ${b.service_name} รอบ ${b.time_slot} น. (฿${formatCurrency(b.total_price)})`,
+              tag: `admin-new-${b.id}`,
+              url: '/admin/',
+              tone: 'alert',
+            });
+          } else if (prevSig !== nextSig && b.payment_status === 'slip_uploaded') {
+            void sendWebNotification({
+              title: `💳 ลูกค้าแนบสลิปแล้ว (${b.booking_code})`,
+              body: `${b.customer_name} แนบสลิปยอด ฿${formatCurrency(b.total_price)} รอตรวจสอบ`,
+              tag: `admin-slip-${b.id}`,
+              url: '/admin/',
+              tone: 'alert',
+            });
+          }
+        }
+      }
+      const nextMap = new Map<string, string>();
+      for (const b of result.bookings) {
+        nextMap.set(b.id, `${b.status}|${b.payment_status ?? 'unpaid'}`);
+      }
+      knownBookingsRef.current = nextMap;
+      initializedNotifyRef.current = true;
+
       setBookings(result.bookings);
       setSummary(result.summary);
     } catch (err) {
@@ -185,12 +258,14 @@ export function AdminDashboard() {
 
   const fetchMetaSettings = useCallback(async () => {
     try {
-      const [settings, closedList] = await Promise.all([
+      const [settings, closedList, staffData] = await Promise.all([
         getPublicShopSettings(),
         listClosedDates(),
+        listShopStaff().catch(() => [] as ShopStaff[]),
       ]);
       setShopLocal(settings);
       setClosedDates(closedList);
+      setStaffList(staffData);
     } catch {
       // Ignore silent sync error
     }
@@ -206,7 +281,7 @@ export function AdminDashboard() {
   useEffect(() => {
     if (!authenticated) return;
     const unsubscribe = subscribeBookingsRealtime(() => {
-      void fetchBookings(selectedDate);
+      void fetchBookings(selectedDate, true);
       setLastLiveSync(
         new Date().toLocaleTimeString('th-TH', {
           hour: '2-digit',
@@ -322,6 +397,156 @@ export function AdminDashboard() {
     }
   };
 
+  const handleToggleWebNotify = async () => {
+    if (webNotifyOn) {
+      setWebNotificationEnabled(false);
+      setWebNotifyOn(false);
+      setNoticeMsg('ปิดการแจ้งเตือนผ่านเว็บชั่วคราวแล้ว');
+      return;
+    }
+    const perm = getWebNotificationPermission();
+    if (perm === 'unsupported') {
+      setErrorMsg('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนผ่านเว็บ');
+      return;
+    }
+    const result = perm === 'granted' ? 'granted' : await requestWebNotificationPermission();
+    if (result === 'granted') {
+      setWebNotificationEnabled(true);
+      setWebNotifyOn(true);
+      setNoticeMsg('เปิดแจ้งเตือนคิวใหม่และสลิปโอนเงินผ่านเว็บเรียบร้อยแล้ว');
+      void sendWebNotification({
+        title: `🔔 เปิดแจ้งเตือนสำเร็จ — ${shopSettings.shop_name}`,
+        body: 'เมื่อมีคิวใหม่หรือลูกค้าแนบสลิป เว็บจะแจ้งเตือนพร้อมเสียงทันที',
+        tag: 'admin-notify-test',
+        url: '/admin/',
+      });
+    } else {
+      setErrorMsg('เบราว์เซอร์บล็อกการแจ้งเตือน กรุณาอนุญาตการแจ้งเตือนในตั้งค่าเบราว์เซอร์');
+    }
+  };
+
+  const handleAddExtraItem = async (booking: Booking) => {
+    const name = (extraNameDrafts[booking.id] ?? '').trim();
+    const price = Math.round(Number(extraPriceDrafts[booking.id] ?? 0));
+    if (!name || price <= 0) {
+      setErrorMsg('กรุณากรอกชื่อรายการเสริมและราคาให้ถูกต้อง');
+      return;
+    }
+    setUpdatingBookingId(booking.id);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const nextItems = [
+        ...(booking.extra_items ?? []),
+        { id: `ex-${Date.now()}`, name, price },
+      ];
+      await updateBookingExtraItems(booking, nextItems);
+      setExtraNameDrafts((p) => ({ ...p, [booking.id]: '' }));
+      setExtraPriceDrafts((p) => ({ ...p, [booking.id]: '' }));
+      setNoticeMsg(`เพิ่มรายการ "${name}" (+฿${formatCurrency(price)}) ลงในบิลเรียบร้อย`);
+      await fetchBookings(selectedDate);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'เพิ่มรายการเสริมไม่สำเร็จ');
+    } finally {
+      setUpdatingBookingId(null);
+    }
+  };
+
+  const handleRemoveExtraItem = async (booking: Booking, itemId: string) => {
+    setUpdatingBookingId(booking.id);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const nextItems = (booking.extra_items ?? []).filter((i) => i.id !== itemId);
+      await updateBookingExtraItems(booking, nextItems);
+      setNoticeMsg('ลบรายการเสริมและคำนวณยอดใหม่แล้ว');
+      await fetchBookings(selectedDate);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ลบรายการเสริมไม่สำเร็จ');
+    } finally {
+      setUpdatingBookingId(null);
+    }
+  };
+
+  const handleUploadInspectionPhoto = async (
+    booking: Booking,
+    stage: 'before' | 'after',
+    file: File | undefined,
+  ) => {
+    if (!file) return;
+    const key = `${booking.id}-${stage}`;
+    setUploadingInspKey(key);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const uploaded = await uploadMediaImage(file, 'inspections', {
+        maxWidth: 1080,
+        quality: 0.78,
+        prefix: `${booking.booking_code}-${stage}`,
+      });
+      await addBookingInspectionPhoto(booking, {
+        stage,
+        url: uploaded.url,
+        note: inspNoteDrafts[booking.id] ?? '',
+      });
+      setInspNoteDrafts((p) => ({ ...p, [booking.id]: '' }));
+      setNoticeMsg(
+        `บันทึกรูปตรวจสภาพรถ (${stage === 'before' ? 'ก่อนล้าง' : 'หลังล้าง'}) เรียบร้อย`,
+      );
+      await fetchBookings(selectedDate);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'อัปโหลดรูปตรวจสภาพไม่สำเร็จ');
+    } finally {
+      setUploadingInspKey(null);
+    }
+  };
+
+  const handleDeleteInspectionPhoto = async (booking: Booking, photoId: string) => {
+    setUpdatingBookingId(booking.id);
+    try {
+      await removeBookingInspectionPhoto(booking, photoId);
+      await fetchBookings(selectedDate);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ลบรูปตรวจสภาพไม่สำเร็จ');
+    } finally {
+      setUpdatingBookingId(null);
+    }
+  };
+
+  const handleAutoVerifySlip = async (booking: Booking) => {
+    if (!booking.payment_slip_data) return;
+    setVerifyingSlipId(booking.id);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const adminSettings = await getAdminShopSettings();
+      const existingHashes = bookings
+        .filter((b) => b.id !== booking.id && b.slip_verification?.image_hash)
+        .map((b) => b.slip_verification!.image_hash!);
+
+      const result = await verifyPaymentSlip({
+        slipSource: booking.payment_slip_data,
+        expectedAmount: booking.total_price,
+        bookingCode: booking.booking_code,
+        existingSlipHashes: existingHashes,
+        config: {
+          enabled: Boolean(adminSettings.slip_verify_enabled),
+          provider: adminSettings.slip_verify_provider ?? 'local',
+          endpoint: adminSettings.slip_verify_endpoint,
+          apiKey: adminSettings.slip_verify_api_key,
+        },
+      });
+
+      await updateBookingDetails(booking.id, { slip_verification: result });
+      setNoticeMsg(result.message);
+      await fetchBookings(selectedDate);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ตรวจสลิปไม่สำเร็จ');
+    } finally {
+      setVerifyingSlipId(null);
+    }
+  };
+
   const handleAdminReschedule = async (booking: Booking) => {
     if (!rescheduleDate || !rescheduleSlot) {
       setErrorMsg('กรุณาเลือกวันและเวลาใหม่');
@@ -410,6 +635,8 @@ export function AdminDashboard() {
   const tabs: Array<{ id: AdminTab; label: string; icon: typeof ListChecks }> = [
     { id: 'bookings', label: 'รายการคิว', icon: ListChecks },
     { id: 'analytics', label: 'รายงานยอดขาย', icon: BarChart3 },
+    { id: 'promos', label: 'โค้ดส่วนลด', icon: Tag },
+    { id: 'staff_reviews', label: 'ช่าง & รีวิว', icon: Star },
     { id: 'members', label: 'สมาชิก/รหัสผ่าน', icon: Users },
     { id: 'logs', label: 'Log กันโกง', icon: ShieldAlert },
     { id: 'announcement', label: 'ประกาศหน้าร้าน', icon: Megaphone },
@@ -478,6 +705,18 @@ export function AdminDashboard() {
 
           <button
             type="button"
+            onClick={() => void handleToggleWebNotify()}
+            className={`inline-flex min-h-[48px] items-center gap-2 rounded-2xl border px-3.5 py-2 text-sm font-bold transition ${webNotifyOn
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+              : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A] hover:bg-slate-100'
+              }`}
+          >
+            {webNotifyOn ? <BellRing className="h-4 w-4 text-emerald-600" /> : <BellOff className="h-4 w-4 text-slate-500" />}
+            <span className="hidden sm:inline">{webNotifyOn ? 'แจ้งเตือนเปิดอยู่' : 'เปิดแจ้งเตือนเว็บ'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => void handleLogout()}
             className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2 text-base font-semibold text-rose-700 hover:bg-rose-50"
           >
@@ -510,8 +749,8 @@ export function AdminDashboard() {
         </div>
       )}
 
-      {/* 8 Big Thumb-Friendly Navigation Tabs */}
-      <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      {/* Navigation Tabs */}
+      <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -690,11 +929,10 @@ export function AdminDashboard() {
                   key={pill.id}
                   type="button"
                   onClick={() => setStatusFilter(pill.id)}
-                  className={`min-h-[44px] rounded-xl border px-4 py-2 text-sm font-bold transition-colors tabular-nums ${
-                    statusFilter === pill.id
-                      ? 'border-[#0F172A] bg-[#0F172A] text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                  }`}
+                  className={`min-h-[44px] rounded-xl border px-4 py-2 text-sm font-bold transition-colors tabular-nums ${statusFilter === pill.id
+                    ? 'border-[#0F172A] bg-[#0F172A] text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
                 >
                   {pill.label}
                 </button>
@@ -705,11 +943,10 @@ export function AdminDashboard() {
               <button
                 type="button"
                 onClick={() => setBookingViewMode('list')}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
-                  bookingViewMode === 'list'
-                    ? 'bg-[#1D4ED8] text-white'
-                    : 'text-slate-600 hover:text-[#0F172A]'
-                }`}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${bookingViewMode === 'list'
+                  ? 'bg-[#1D4ED8] text-white'
+                  : 'text-slate-600 hover:text-[#0F172A]'
+                  }`}
               >
                 <ListChecks className="h-4 w-4" />
                 <span>รายการ</span>
@@ -717,11 +954,10 @@ export function AdminDashboard() {
               <button
                 type="button"
                 onClick={() => setBookingViewMode('timeline')}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
-                  bookingViewMode === 'timeline'
-                    ? 'bg-[#1D4ED8] text-white'
-                    : 'text-slate-600 hover:text-[#0F172A]'
-                }`}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${bookingViewMode === 'timeline'
+                  ? 'bg-[#1D4ED8] text-white'
+                  : 'text-slate-600 hover:text-[#0F172A]'
+                  }`}
               >
                 <Columns3 className="h-4 w-4" />
                 <span>ตารางช่องบริการ</span>
@@ -1134,16 +1370,45 @@ export function AdminDashboard() {
                             </div>
 
                             {booking.payment_slip_data && (
-                              <button
-                                type="button"
-                                onClick={() => setPreviewSlipBooking(booking)}
-                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 py-1 text-xs font-bold text-[#1D4ED8] hover:bg-blue-50"
-                              >
-                                <Eye className="h-3.5 w-3.5" />
-                                <span>ดูรูปสลิปโอนเงิน</span>
-                              </button>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={verifyingSlipId === booking.id}
+                                  onClick={() => void handleAutoVerifySlip(booking)}
+                                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                                >
+                                  {verifyingSlipId === booking.id ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <ShieldCheck className="h-3.5 w-3.5" />
+                                  )}
+                                  <span>ตรวจสลิปอัตโนมัติ</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewSlipBooking(booking)}
+                                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 py-1 text-xs font-bold text-[#1D4ED8] hover:bg-blue-50"
+                                >
+                                  <Eye className="h-3.5 w-3.5" />
+                                  <span>ดูรูปสลิปโอนเงิน</span>
+                                </button>
+                              </div>
                             )}
                           </div>
+
+                          {booking.slip_verification && (
+                            <div
+                              className={`mt-2 rounded-xl border px-3 py-2 text-xs font-semibold ${booking.slip_verification.status === 'verified'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                : booking.slip_verification.status === 'duplicate' ||
+                                  booking.slip_verification.status === 'mismatch'
+                                  ? 'border-rose-200 bg-rose-50 text-rose-800'
+                                  : 'border-amber-200 bg-amber-50 text-amber-800'
+                                }`}
+                            >
+                              {booking.slip_verification.message}
+                            </div>
+                          )}
 
                           <div className="mt-2 flex flex-wrap gap-2">
                             {booking.payment_status === 'paid' ? (
@@ -1213,6 +1478,203 @@ export function AdminDashboard() {
                               </>
                             )}
                           </div>
+                        </div>
+
+                        {/* Staff Assignment */}
+                        <div className="border-t border-slate-200/80 pt-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
+                              <UserCog className="h-4 w-4 text-[#1D4ED8]" />
+                              ช่างผู้ดูแล:
+                            </span>
+                            <select
+                              value={staffDrafts[booking.id] ?? booking.assigned_staff ?? ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setStaffDrafts((prev) => ({ ...prev, [booking.id]: val }));
+                                void handleStaffSave(booking.id, val);
+                              }}
+                              disabled={isBusy}
+                              className="min-h-[38px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
+                            >
+                              <option value="">-- ยังไม่ระบุช่าง --</option>
+                              {staffList.map((st) => (
+                                <option key={st.id} value={st.name}>
+                                  {st.name} ({st.role})
+                                </option>
+                              ))}
+                              {booking.assigned_staff &&
+                                !staffList.some((st) => st.name === booking.assigned_staff) && (
+                                  <option value={booking.assigned_staff}>
+                                    {booking.assigned_staff}
+                                  </option>
+                                )}
+                            </select>
+                          </div>
+                        </div>
+
+                        {/* On-site Extra Items / Accessories */}
+                        <div className="border-t border-slate-200/80 pt-3">
+                          <p className="text-sm font-bold text-[#0F172A]">
+                            รายการเสริม / อะไหล่หน้างาน ({booking.extra_items?.length ?? 0})
+                          </p>
+                          {booking.extra_items && booking.extra_items.length > 0 && (
+                            <div className="mt-2 space-y-1.5">
+                              {booking.extra_items.map((item) => (
+                                <div
+                                  key={item.id}
+                                  className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                                >
+                                  <span className="font-semibold text-[#0F172A]">+ {item.name}</span>
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-bold text-[#1D4ED8] tabular-nums">
+                                      ฿{formatCurrency(item.price)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => void handleRemoveExtraItem(booking, item.id)}
+                                      className="text-rose-500 hover:text-rose-700"
+                                      title="ลบรายการ"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                            <input
+                              type="text"
+                              value={extraNameDrafts[booking.id] ?? ''}
+                              onChange={(e) =>
+                                setExtraNameDrafts((p) => ({ ...p, [booking.id]: e.target.value }))
+                              }
+                              placeholder="เช่น ใบปัดน้ำฝน / หลอดไฟ LED / เคลือบกระจกเพิ่ม"
+                              className="min-h-[40px] flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs text-[#0F172A]"
+                            />
+                            <input
+                              type="number"
+                              min={1}
+                              value={extraPriceDrafts[booking.id] ?? ''}
+                              onChange={(e) =>
+                                setExtraPriceDrafts((p) => ({ ...p, [booking.id]: e.target.value }))
+                              }
+                              placeholder="ราคา (฿)"
+                              className="min-h-[40px] w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-[#0F172A] sm:w-28"
+                            />
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleAddExtraItem(booking)}
+                              className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl bg-[#0F172A] px-3.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              <span>เพิ่มในบิล</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Pre-Wash & Post-Wash Inspection Photos */}
+                        <div className="border-t border-slate-200/80 pt-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
+                              <Camera className="h-4 w-4 text-[#1D4ED8]" />
+                              รูปตรวจสภาพรถ ก่อน-หลัง ({booking.inspection_photos?.length ?? 0})
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100">
+                                {uploadingInspKey === `${booking.id}-before` ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <ImagePlus className="h-3.5 w-3.5" />
+                                )}
+                                <span>+ รูปก่อนล้าง</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    void handleUploadInspectionPhoto(
+                                      booking,
+                                      'before',
+                                      e.target.files?.[0],
+                                    );
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                              <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100">
+                                {uploadingInspKey === `${booking.id}-after` ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <ImagePlus className="h-3.5 w-3.5" />
+                                )}
+                                <span>+ รูปหลังล้าง</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    void handleUploadInspectionPhoto(
+                                      booking,
+                                      'after',
+                                      e.target.files?.[0],
+                                    );
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                            </div>
+                          </div>
+
+                          <input
+                            type="text"
+                            value={inspNoteDrafts[booking.id] ?? ''}
+                            onChange={(e) =>
+                              setInspNoteDrafts((p) => ({ ...p, [booking.id]: e.target.value }))
+                            }
+                            placeholder="หมายเหตุสภาพรถก่อนอัปโหลดรูป (เช่น มีรอยขีดข่วนกันชนหน้าซ้าย)"
+                            className="mt-2 min-h-[38px] w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-[#0F172A]"
+                          />
+
+                          {booking.inspection_photos && booking.inspection_photos.length > 0 && (
+                            <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                              {booking.inspection_photos.map((photo) => (
+                                <div
+                                  key={photo.id}
+                                  className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white"
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={photo.url}
+                                    alt={photo.note || photo.stage}
+                                    className="h-24 w-full object-cover"
+                                  />
+                                  <span
+                                    className={`absolute left-1.5 top-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-white ${photo.stage === 'before' ? 'bg-amber-600' : 'bg-emerald-600'
+                                      }`}
+                                  >
+                                    {photo.stage === 'before' ? 'ก่อนล้าง' : 'หลังล้าง'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteInspectionPhoto(booking, photo.id)}
+                                    className="absolute right-1.5 top-1.5 rounded-md bg-black/60 p-1 text-white hover:bg-rose-600"
+                                    title="ลบรูป"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                  {photo.note && (
+                                    <p className="truncate px-1.5 py-1 text-[10px] text-slate-600">
+                                      {photo.note}
+                                    </p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}
@@ -1296,6 +1758,20 @@ export function AdminDashboard() {
       {activeTab === 'analytics' && (
         <div className="mt-5">
           <AnalyticsManager />
+        </div>
+      )}
+
+      {/* TAB: PROMO CODES */}
+      {activeTab === 'promos' && (
+        <div className="mt-5">
+          <PromoManager />
+        </div>
+      )}
+
+      {/* TAB: STAFF & CUSTOMER REVIEWS */}
+      {activeTab === 'staff_reviews' && (
+        <div className="mt-5">
+          <StaffReviewsManager />
         </div>
       )}
 

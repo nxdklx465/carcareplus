@@ -13,10 +13,10 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { formatCurrency } from '@/lib/date-utils';
 import {
-  compressSlipImage,
   formatPromptPayDisplay,
   generatePromptPayQrDataUrl,
 } from '@/lib/promptpay';
+import { uploadMediaImage } from '@/lib/storage';
 
 interface PromptPayPanelProps {
   promptpayId: string;
@@ -61,8 +61,8 @@ export function PromptPayPanel({
     if (!file) return;
     setCompressing(true);
     try {
-      const compressed = await compressSlipImage(file);
-      onSlipChange(compressed);
+      const uploaded = await uploadMediaImage(file, 'slips', { maxWidth: 920, quality: 0.76 });
+      onSlipChange(uploaded.url);
     } catch (err) {
       if (onError) {
         onError(err instanceof Error ? err.message : 'อัปโหลดรูปสลิปไม่สำเร็จ');

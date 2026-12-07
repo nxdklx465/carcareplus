@@ -136,7 +136,10 @@ ALTER TABLE public.bookings
   ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS promo_code TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS discount_amount INTEGER NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS assigned_staff TEXT NOT NULL DEFAULT '';
+  ADD COLUMN IF NOT EXISTS assigned_staff TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS extra_items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS inspection_photos JSONB NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS slip_verification JSONB;
 
 -- เปิดใช้งาน Supabase Realtime สำหรับตาราง bookings (อัปเดตสถานะสดแบบ Real-time)
 DO $$
@@ -291,21 +294,13 @@ CREATE POLICY "Allow owner update bookings"
   ON public.bookings FOR UPDATE TO authenticated
   USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
 
-CREATE POLICY "Allow customer cancel pending bookings"
-  ON public.bookings FOR UPDATE TO anon, authenticated
-  USING (status = 'pending') WITH CHECK (status = 'cancelled');
-
+-- ยกเลิก policy เดิมที่เปิดให้ anon แก้ไขแถว bookings โดยตรง (เปลี่ยนไปใช้ RPC ด้านล่างแทน)
+DROP POLICY IF EXISTS "Allow customer cancel pending bookings" ON public.bookings;
 DROP POLICY IF EXISTS "Allow customer submit payment slip" ON public.bookings;
-CREATE POLICY "Allow customer submit payment slip"
-  ON public.bookings FOR UPDATE TO anon, authenticated
-  USING (status IN ('pending', 'washing') AND payment_status IN ('unpaid', 'rejected'))
-  WITH CHECK (payment_method = 'promptpay' AND payment_status = 'slip_uploaded');
-
 DROP POLICY IF EXISTS "Allow customer reschedule pending bookings" ON public.bookings;
-CREATE POLICY "Allow customer reschedule pending bookings"
-  ON public.bookings FOR UPDATE TO anon, authenticated
-  USING (status = 'pending')
-  WITH CHECK (status = 'pending');
+
+-- ป้องกัน anon อ่านคอลัมน์ลับจาก shop_settings
+REVOKE SELECT (admin_pin, telegram_bot_token, telegram_chat_id) ON public.shop_settings FROM anon;
 
 -- ============================================================================
 -- ข้อมูลตั้งต้น (ร้านเล็กคาร์แคร์และประดับยนต์ - ปิดทุกวันจันทร์)
@@ -642,3 +637,296 @@ DROP POLICY IF EXISTS "Allow owner manage shop_expenses" ON public.shop_expenses
 CREATE POLICY "Allow owner manage shop_expenses"
   ON public.shop_expenses FOR ALL TO authenticated
   USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
+
+
+-- ============================================================================
+-- 10) ตารางความลับร้าน (shop_secrets - อ่าน/แก้ได้เฉพาะเจ้าของร้านเท่านั้น)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.shop_secrets (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  telegram_enabled BOOLEAN NOT NULL DEFAULT false,
+  telegram_bot_token TEXT NOT NULL DEFAULT '',
+  telegram_chat_id TEXT NOT NULL DEFAULT '',
+  slip_verify_enabled BOOLEAN NOT NULL DEFAULT false,
+  slip_verify_provider TEXT NOT NULL DEFAULT 'local' CHECK (slip_verify_provider IN ('local', 'slipok', 'easyslip', 'custom')),
+  slip_verify_endpoint TEXT NOT NULL DEFAULT '',
+  slip_verify_api_key TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+DROP TRIGGER IF EXISTS trg_shop_secrets_updated_at ON public.shop_secrets;
+CREATE TRIGGER trg_shop_secrets_updated_at
+  BEFORE UPDATE ON public.shop_secrets
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+ALTER TABLE public.shop_secrets ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow owner manage shop_secrets" ON public.shop_secrets;
+CREATE POLICY "Allow owner manage shop_secrets"
+  ON public.shop_secrets FOR ALL TO authenticated
+  USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
+
+INSERT INTO public.shop_secrets (id, telegram_enabled, telegram_bot_token, telegram_chat_id)
+SELECT 1, COALESCE(telegram_enabled, false), COALESCE(telegram_bot_token, ''), COALESCE(telegram_chat_id, '')
+FROM public.shop_settings
+WHERE id = 1
+ON CONFLICT (id) DO NOTHING;
+
+-- ============================================================================
+-- 11) Secure RPC สำหรับลูกค้า (ยกเลิกคิว / เลื่อนนัด / แนบสลิป อย่างปลอดภัย)
+-- ============================================================================
+CREATE OR REPLACE FUNCTION public.customer_cancel_booking(
+  p_booking_code TEXT,
+  p_phone TEXT
+)
+RETURNS public.bookings
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+  v_row public.bookings;
+BEGIN
+  SELECT * INTO v_row
+  FROM public.bookings
+  WHERE upper(booking_code) = upper(trim(p_booking_code))
+    AND regexp_replace(customer_phone, '[^0-9]', '', 'g') = v_clean_phone
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ไม่พบรายการจองหรือเบอร์โทรไม่ตรงกับคิวนี้';
+  END IF;
+
+  IF v_row.status <> 'pending' THEN
+    RAISE EXCEPTION 'สามารถยกเลิกได้เฉพาะคิวที่อยู่ในสถานะรอรับบริการเท่านั้น';
+  END IF;
+
+  UPDATE public.bookings
+  SET status = 'cancelled', updated_at = NOW()
+  WHERE id = v_row.id
+  RETURNING * INTO v_row;
+
+  RETURN v_row;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.customer_reschedule_booking(
+  p_booking_code TEXT,
+  p_phone TEXT,
+  p_new_date DATE,
+  p_new_slot TEXT
+)
+RETURNS public.bookings
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+  v_row public.bookings;
+  v_cap INTEGER := 2;
+  v_booked INTEGER := 0;
+  v_is_closed BOOLEAN := false;
+BEGIN
+  SELECT * INTO v_row
+  FROM public.bookings
+  WHERE upper(booking_code) = upper(trim(p_booking_code))
+    AND regexp_replace(customer_phone, '[^0-9]', '', 'g') = v_clean_phone
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ไม่พบรายการจองหรือเบอร์โทรไม่ตรงกับคิวนี้';
+  END IF;
+
+  IF v_row.status <> 'pending' THEN
+    RAISE EXCEPTION 'สามารถเลื่อนนัดได้เฉพาะคิวที่ยังรอรับบริการเท่านั้น';
+  END IF;
+
+  SELECT EXISTS(SELECT 1 FROM public.closed_dates WHERE closed_date = p_new_date) INTO v_is_closed;
+  IF v_is_closed THEN
+    RAISE EXCEPTION 'วันที่เลือกเป็นวันหยุดร้าน กรุณาเลือกวันอื่น';
+  END IF;
+
+  SELECT COALESCE(capacity_per_slot, 2) INTO v_cap FROM public.shop_settings WHERE id = 1;
+  SELECT COUNT(*) INTO v_booked
+  FROM public.bookings
+  WHERE booking_date = p_new_date
+    AND time_slot = p_new_slot
+    AND status <> 'cancelled'
+    AND id <> v_row.id;
+
+  IF v_booked >= v_cap THEN
+    RAISE EXCEPTION 'รอบเวลา % น. เต็มแล้ว กรุณาเลือกรอบเวลาอื่น', p_new_slot;
+  END IF;
+
+  UPDATE public.bookings
+  SET booking_date = p_new_date,
+      time_slot = p_new_slot,
+      updated_at = NOW()
+  WHERE id = v_row.id
+  RETURNING * INTO v_row;
+
+  RETURN v_row;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.customer_submit_slip(
+  p_booking_code TEXT,
+  p_phone TEXT,
+  p_slip_url TEXT,
+  p_verification JSONB DEFAULT NULL
+)
+RETURNS public.bookings
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+  v_row public.bookings;
+BEGIN
+  SELECT * INTO v_row
+  FROM public.bookings
+  WHERE upper(booking_code) = upper(trim(p_booking_code))
+    AND regexp_replace(customer_phone, '[^0-9]', '', 'g') = v_clean_phone
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ไม่พบรายการจองหรือเบอร์โทรไม่ตรงกับคิวนี้';
+  END IF;
+
+  IF v_row.status NOT IN ('pending', 'washing') THEN
+    RAISE EXCEPTION 'ไม่สามารถแนบสลิปสำหรับคิวในสถานะนี้ได้';
+  END IF;
+
+  IF v_row.payment_status NOT IN ('unpaid', 'rejected') THEN
+    RAISE EXCEPTION 'รายการนี้ได้แนบสลิปหรือชำระเงินแล้ว';
+  END IF;
+
+  UPDATE public.bookings
+  SET payment_method = 'promptpay',
+      payment_status = 'slip_uploaded',
+      payment_slip_data = coalesce(p_slip_url, ''),
+      slip_verification = COALESCE(p_verification, slip_verification),
+      updated_at = NOW()
+  WHERE id = v_row.id
+  RETURNING * INTO v_row;
+
+  RETURN v_row;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.customer_cancel_booking(TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.customer_reschedule_booking(TEXT, TEXT, DATE, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.customer_submit_slip(TEXT, TEXT, TEXT, JSONB) TO anon, authenticated;
+
+-- ============================================================================
+-- 12) ตารางรายชื่อช่าง / พนักงาน (shop_staff)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.shop_staff (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL DEFAULT 'ช่างล้างรถ',
+  phone TEXT NOT NULL DEFAULT '',
+  commission_rate INTEGER NOT NULL DEFAULT 0 CHECK (commission_rate >= 0 AND commission_rate <= 100),
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.shop_staff ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow read shop_staff" ON public.shop_staff;
+CREATE POLICY "Allow read shop_staff"
+  ON public.shop_staff FOR SELECT TO anon, authenticated USING (is_active = true OR public.is_shop_owner());
+
+DROP POLICY IF EXISTS "Allow owner manage shop_staff" ON public.shop_staff;
+CREATE POLICY "Allow owner manage shop_staff"
+  ON public.shop_staff FOR ALL TO authenticated
+  USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
+
+INSERT INTO public.shop_staff (name, role, commission_rate, is_active)
+VALUES
+  ('ช่างเล็ก', 'หัวหน้าช่าง / ประดับยนต์', 15, true),
+  ('ช่างต้น', 'ช่างล้าง-เคลือบสี', 10, true)
+ON CONFLICT (name) DO NOTHING;
+
+-- ============================================================================
+-- 13) ตารางรีวิวและให้คะแนนจากลูกค้า (booking_reviews)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.booking_reviews (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  booking_id UUID REFERENCES public.bookings(id) ON DELETE SET NULL,
+  booking_code TEXT NOT NULL UNIQUE,
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL DEFAULT '',
+  car_model TEXT NOT NULL DEFAULT '',
+  service_name TEXT NOT NULL DEFAULT '',
+  rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
+  comment TEXT NOT NULL DEFAULT '',
+  is_published BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_booking_reviews_created ON public.booking_reviews (created_at DESC);
+
+ALTER TABLE public.booking_reviews ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow public read published reviews" ON public.booking_reviews;
+CREATE POLICY "Allow public read published reviews"
+  ON public.booking_reviews FOR SELECT TO anon, authenticated
+  USING (is_published = true OR public.is_shop_owner());
+
+DROP POLICY IF EXISTS "Allow customer insert review" ON public.booking_reviews;
+CREATE POLICY "Allow customer insert review"
+  ON public.booking_reviews FOR INSERT TO anon, authenticated
+  WITH CHECK (rating >= 1 AND rating <= 5);
+
+DROP POLICY IF EXISTS "Allow owner manage reviews" ON public.booking_reviews;
+CREATE POLICY "Allow owner manage reviews"
+  ON public.booking_reviews FOR UPDATE TO authenticated
+  USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
+
+DROP POLICY IF EXISTS "Allow owner delete reviews" ON public.booking_reviews;
+CREATE POLICY "Allow owner delete reviews"
+  ON public.booking_reviews FOR DELETE TO authenticated
+  USING (public.is_shop_owner());
+
+-- ============================================================================
+-- 14) Supabase Storage Bucket สำหรับรูปสลิป แกลเลอรี และรูปตรวจสภาพรถ
+-- ============================================================================
+DO $$
+BEGIN
+  INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+  VALUES (
+    'carcare-media',
+    'carcare-media',
+    true,
+    5242880,
+    ARRAY['image/jpeg', 'image/png', 'image/webp']
+  )
+  ON CONFLICT (id) DO NOTHING;
+EXCEPTION
+  WHEN undefined_table THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  DROP POLICY IF EXISTS "Public read carcare-media" ON storage.objects;
+  CREATE POLICY "Public read carcare-media"
+    ON storage.objects FOR SELECT TO anon, authenticated
+    USING (bucket_id = 'carcare-media');
+
+  DROP POLICY IF EXISTS "Customer upload slips to carcare-media" ON storage.objects;
+  CREATE POLICY "Customer upload slips to carcare-media"
+    ON storage.objects FOR INSERT TO anon, authenticated
+    WITH CHECK (bucket_id = 'carcare-media' AND (storage.foldername(name))[1] = 'slips');
+
+  DROP POLICY IF EXISTS "Owner manage carcare-media" ON storage.objects;
+  CREATE POLICY "Owner manage carcare-media"
+    ON storage.objects FOR ALL TO authenticated
+    USING (bucket_id = 'carcare-media' AND public.is_shop_owner())
+    WITH CHECK (bucket_id = 'carcare-media' AND public.is_shop_owner());
+EXCEPTION
+  WHEN undefined_table THEN NULL;
+END $$;

@@ -1080,3 +1080,177 @@ export async function adminDeleteMember(
     summary: `ลบบัญชีสมาชิก ${memberLabel}`,
   });
 }
+
+
+// ============================================================================
+// Google OAuth Login for Members (ฟรี 100% ผ่าน Supabase Auth)
+// ============================================================================
+
+export function getMemberLoginRedirectUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/+$/, '');
+  return `${window.location.origin}${basePath}/login/`;
+}
+
+export async function signInMemberWithGoogle(): Promise<void> {
+  if (!isSupabaseConfigured()) {
+    throw new Error('ระบบยังไม่ได้เชื่อมต่อ Supabase Auth จึงไม่สามารถใช้ Google Login ได้');
+  }
+  const sb = getSupabaseClient();
+  const { error } = await sb.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo: getMemberLoginRedirectUrl(),
+      queryParams: {
+        prompt: 'select_account',
+      },
+    },
+  });
+  if (error) {
+    throw new Error(`เข้าสู่ระบบด้วย Google ไม่สำเร็จ: ${error.message}`);
+  }
+}
+
+export type GoogleSessionResolution =
+  | { status: 'none' }
+  | { status: 'signed_in'; member: MemberAccount }
+  | { status: 'needs_phone'; email: string; fullName: string };
+
+export async function resolveGoogleMemberSession(): Promise<GoogleSessionResolution> {
+  if (!isSupabaseConfigured() || typeof window === 'undefined') {
+    return { status: 'none' };
+  }
+  const sb = getSupabaseClient();
+  const { data, error } = await sb.auth.getSession();
+  if (error || !data.session?.user) {
+    return { status: 'none' };
+  }
+
+  const user = data.session.user;
+  const provider = String(user.app_metadata?.provider ?? '');
+  const providers = Array.isArray(user.app_metadata?.providers)
+    ? (user.app_metadata.providers as string[])
+    : [];
+  const isGoogle = provider === 'google' || providers.includes('google');
+  if (!isGoogle || !user.email) {
+    return { status: 'none' };
+  }
+
+  const cleanEmail = user.email.trim().toLowerCase();
+  const displayName = String(
+    user.user_metadata?.full_name ??
+      user.user_metadata?.name ??
+      cleanEmail.split('@')[0] ??
+      'สมาชิกใหม่',
+  ).trim();
+
+  // Look up existing member by email
+  const { data: existing, error: findErr } = await sb
+    .from('member_accounts')
+    .select('*')
+    .ilike('email', cleanEmail)
+    .maybeSingle();
+
+  if (!findErr && existing) {
+    const member = toPublicMember(existing as Record<string, unknown>);
+    if (!member.email_verified) {
+      await sb.from('member_accounts').update({ email_verified: true }).eq('id', member.id);
+      member.email_verified = true;
+    }
+    setMemberSession(member);
+    return { status: 'signed_in', member };
+  }
+
+  return {
+    status: 'needs_phone',
+    email: cleanEmail,
+    fullName: displayName,
+  };
+}
+
+export function subscribeGoogleMemberAuth(
+  onResolve: (res: GoogleSessionResolution) => void,
+): () => void {
+  if (!isSupabaseConfigured() || typeof window === 'undefined') return () => {};
+  const sb = getSupabaseClient();
+  const {
+    data: { subscription },
+  } = sb.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+      void resolveGoogleMemberSession().then(onResolve).catch(() => {});
+    }
+  });
+  return () => subscription.unsubscribe();
+}
+
+export async function completeGoogleMemberRegistration(input: {
+  email: string;
+  fullName: string;
+  phone: string;
+}): Promise<MemberAccount> {
+  const cleanPhone = normalizePhone(input.phone);
+  if (!isValidThaiPhone(cleanPhone)) {
+    throw new Error('กรุณากรอกเบอร์โทรศัพท์มือถือ 10 หลักให้ถูกต้อง');
+  }
+  const cleanEmail = input.email.trim().toLowerCase();
+  const cleanName = input.fullName.trim() || 'สมาชิกใหม่';
+
+  const sb = getSupabaseClient();
+  if (sb && isSupabaseConfigured()) {
+    // If phone already exists, link verified Google email to that member account
+    const { data: byPhone } = await sb
+      .from('member_accounts')
+      .select('*')
+      .eq('phone', cleanPhone)
+      .maybeSingle();
+
+    if (byPhone) {
+      const { data: updated, error: updErr } = await sb
+        .from('member_accounts')
+        .update({
+          email: cleanEmail,
+          email_verified: true,
+          full_name: byPhone.full_name || cleanName,
+        })
+        .eq('id', byPhone.id)
+        .select()
+        .single();
+      if (updErr) throw new Error(`เชื่อมต่อบัญชีไม่สำเร็จ: ${updErr.message}`);
+      const member = toPublicMember(updated as Record<string, unknown>);
+      setMemberSession(member);
+      return member;
+    }
+
+    const randomPass = hashMemberPassword(cleanPhone, `google-${Date.now()}-${Math.random()}`);
+    const avatarColor = AVATAR_COLORS[cleanPhone.charCodeAt(cleanPhone.length - 1) % AVATAR_COLORS.length];
+    const { data: created, error: insErr } = await sb
+      .from('member_accounts')
+      .insert({
+        full_name: cleanName,
+        phone: cleanPhone,
+        email: cleanEmail,
+        email_verified: true,
+        password_hash: randomPass,
+        avatar_color: avatarColor,
+      })
+      .select()
+      .single();
+
+    if (insErr) {
+      throw new Error(`สร้างบัญชีสมาชิกไม่สำเร็จ: ${insErr.message}`);
+    }
+
+    const member = toPublicMember(created as Record<string, unknown>);
+    setMemberSession(member);
+    void recordAuditLog({
+      category: 'member',
+      action: 'member_registered_google',
+      actor: member.full_name,
+      targetRef: member.phone,
+      summary: `สมัครสมาชิกด้วย Google: ${member.full_name} (${member.email})`,
+    });
+    return member;
+  }
+
+  throw new Error('ระบบยังไม่ได้เชื่อมต่อ Supabase');
+}

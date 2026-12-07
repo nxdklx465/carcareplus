@@ -13,6 +13,7 @@ import {
   BellRing,
   Calendar,
   CalendarClock,
+  Camera,
   CarFront,
   Check,
   CheckCircle2,
@@ -29,6 +30,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Star,
   Wrench,
   XCircle,
 } from 'lucide-react';
@@ -37,10 +39,21 @@ import {
   findBookingsByPhoneOrCode,
   getDailyAvailability,
   getLoyaltySummaryByPhone,
+  listBookingReviews,
   rescheduleBooking,
   submitBookingPaymentSlip,
+  submitBookingReview,
   subscribeBookingsRealtime,
 } from '@/lib/client-store';
+import {
+  checkAndNotifyUpcomingBookings,
+  getWebNotificationPermission,
+  isWebNotificationEnabled,
+  requestWebNotificationPermission,
+  sendWebNotification,
+  setWebNotificationEnabled,
+} from '@/lib/notifications';
+import { verifyPaymentSlip } from '@/lib/slip-verify';
 import { listSavedVehicles } from '@/lib/saved-vehicles';
 import {
   canCustomerCancelBooking,
@@ -110,67 +123,97 @@ export function StatusChecker() {
 
   // Browser notification state
   const [notifEnabled, setNotifEnabled] = useState(false);
-  const prevStatusRef = useRef<Record<string, Booking['status']>>({});
+  const prevSnapshotRef = useRef<
+    Record<string, { status: Booking['status']; payment_status: string; admin_note: string }>
+  >({});
+
+  // Customer review state
+  const [reviewedCodes, setReviewedCodes] = useState<Set<string>>(new Set());
+  const [reviewRatingDrafts, setReviewRatingDrafts] = useState<Record<string, number>>({});
+  const [reviewCommentDrafts, setReviewCommentDrafts] = useState<Record<string, string>>({});
+  const [submittingReviewCode, setSubmittingReviewCode] = useState<string | null>(null);
 
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      setNotifEnabled(Notification.permission === 'granted');
-    }
+    setNotifEnabled(isWebNotificationEnabled());
+    void listBookingReviews({ includeHidden: true })
+      .then((list) => {
+        setReviewedCodes(new Set(list.map((r) => r.booking_code)));
+      })
+      .catch(() => { });
   }, []);
 
   const handleToggleBrowserNotif = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      setErrorMsg('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน');
+    const perm = getWebNotificationPermission();
+    if (perm === 'unsupported') {
+      setErrorMsg('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนผ่านเว็บ');
       return;
     }
-    if (Notification.permission === 'granted') {
-      setNotifEnabled((v) => !v);
+    if (notifEnabled) {
+      setWebNotificationEnabled(false);
+      setNotifEnabled(false);
+      setNoticeMsg('ปิดการแจ้งเตือนผ่านเว็บชั่วคราวแล้ว');
       return;
     }
-    if (Notification.permission === 'denied') {
+    if (perm === 'denied') {
       setErrorMsg('คุณปิดสิทธิ์การแจ้งเตือนไว้ กรุณาเปิดอนุญาตการแจ้งเตือนในตั้งค่าเบราว์เซอร์');
       return;
     }
-    const perm = await Notification.requestPermission();
-    if (perm === 'granted') {
+    const nextPerm = perm === 'granted' ? 'granted' : await requestWebNotificationPermission();
+    if (nextPerm === 'granted') {
+      setWebNotificationEnabled(true);
       setNotifEnabled(true);
-      setNoticeMsg('เปิดการแจ้งเตือนสำเร็จ! เมื่อรถกำลังล้างหรือล้างเสร็จ ระบบจะเด้งแจ้งเตือนทันที');
+      setNoticeMsg('เปิดแจ้งเตือนผ่านเว็บสำเร็จ! เว็บจะเด้งแจ้งเตือนเมื่อถึงเวลานัด, กำลังล้าง, หรือล้างเสร็จครับ');
+      void sendWebNotification({
+        title: `🔔 เปิดแจ้งเตือนสำเร็จ — ${shop.shop_name}`,
+        body: 'ระบบจะแจ้งเตือนคุณผ่านเว็บทันทีเมื่อสถานะรถเปลี่ยนแปลงหรือใกล้ถึงเวลานัด',
+        tag: 'customer-notify-test',
+        url: '/status/',
+      });
     } else {
       setErrorMsg('ยังไม่ได้รับอนุญาตให้แจ้งเตือน');
     }
   };
 
   const notifyStatusTransition = useCallback(
-    async (booking: Booking) => {
-      if (!notifEnabled || typeof window === 'undefined' || !('Notification' in window)) return;
-      if (Notification.permission !== 'granted') return;
+    async (booking: Booking, reason: 'status' | 'payment' | 'note') => {
+      if (!notifEnabled) return;
 
-      const title =
-        booking.status === 'completed'
-          ? `รถเสร็จพร้อมรับแล้ว! (${booking.booking_code})`
-          : `กำลังดูแลรถของคุณ (${booking.booking_code})`;
-      const body = `${booking.service_name}${booking.bay_number ? ` • ช่อง ${booking.bay_number}` : ''} — ${shop.shop_name}`;
+      let title = `อัปเดตคิว ${booking.booking_code}`;
+      let body = `${booking.service_name} — ${shop.shop_name}`;
+      let tone: 'soft' | 'alert' = 'soft';
 
-      try {
-        if ('serviceWorker' in navigator) {
-          const reg = await navigator.serviceWorker.getRegistration();
-          if (reg) {
-            await reg.showNotification(title, {
-              body,
-              icon: '/carcareplus/icon-192.png',
-              badge: '/carcareplus/icon-192.png',
-              tag: `booking-${booking.id}`,
-            });
-            return;
-          }
-        }
-        new Notification(title, { body });
-      } catch {
-        // Ignore notification errors
+      if (reason === 'status') {
+        title =
+          booking.status === 'completed'
+            ? `✅ รถเสร็จพร้อมรับแล้ว! (${booking.booking_code})`
+            : `🚿 กำลังดูแลรถของคุณ (${booking.booking_code})`;
+        body = `${booking.service_name}${booking.bay_number ? ` • ช่อง ${booking.bay_number}` : ''} — ${shop.shop_name}`;
+        tone = booking.status === 'completed' ? 'alert' : 'soft';
+      } else if (reason === 'payment') {
+        title =
+          booking.payment_status === 'paid'
+            ? `💳 ยืนยันรับชำระเงินแล้ว (${booking.booking_code})`
+            : `⚠️ สลิปไม่ผ่านการตรวจสอบ (${booking.booking_code})`;
+        body =
+          booking.payment_status === 'paid'
+            ? `ทางร้านยืนยันยอดชำระ ฿${formatCurrency(booking.total_price)} เรียบร้อยแล้ว`
+            : 'กรุณาตรวจสอบและแนบสลิปโอนเงินใหม่อีกครั้ง';
+        tone = 'alert';
+      } else if (reason === 'note' && booking.admin_note) {
+        title = `💬 ข้อความจากร้าน (${booking.booking_code})`;
+        body = booking.admin_note;
       }
+
+      await sendWebNotification({
+        title,
+        body,
+        tag: `booking-${booking.id}-${reason}`,
+        url: `/status/?code=${encodeURIComponent(booking.booking_code)}`,
+        tone,
+      });
     },
     [notifEnabled, shop.shop_name],
   );
@@ -200,19 +243,34 @@ export function StatusChecker() {
         isCode ? { code: trimmed.toUpperCase() } : { phone: phoneLookup },
       );
 
-      if (silent && Object.keys(prevStatusRef.current).length > 0) {
+      if (silent && Object.keys(prevSnapshotRef.current).length > 0) {
         for (const item of results) {
-          const prev = prevStatusRef.current[item.id];
-          if (prev && prev !== item.status && (item.status === 'washing' || item.status === 'completed')) {
-            void notifyStatusTransition(item);
+          const prev = prevSnapshotRef.current[item.id];
+          if (!prev) continue;
+          if (prev.status !== item.status && (item.status === 'washing' || item.status === 'completed')) {
+            void notifyStatusTransition(item, 'status');
+          } else if (
+            prev.payment_status !== (item.payment_status ?? 'unpaid') &&
+            (item.payment_status === 'paid' || item.payment_status === 'rejected')
+          ) {
+            void notifyStatusTransition(item, 'payment');
+          } else if (prev.admin_note !== (item.admin_note ?? '') && item.admin_note) {
+            void notifyStatusTransition(item, 'note');
           }
         }
       }
-      const nextMap: Record<string, Booking['status']> = {};
+      const nextMap: Record<
+        string,
+        { status: Booking['status']; payment_status: string; admin_note: string }
+      > = {};
       for (const item of results) {
-        nextMap[item.id] = item.status;
+        nextMap[item.id] = {
+          status: item.status,
+          payment_status: item.payment_status ?? 'unpaid',
+          admin_note: item.admin_note ?? '',
+        };
       }
-      prevStatusRef.current = nextMap;
+      prevSnapshotRef.current = nextMap;
 
       setBookings(results);
       setActiveQuery(trimmed);
@@ -257,9 +315,15 @@ export function StatusChecker() {
     });
 
     const hasActive = bookings.some((b) => b.status === 'pending' || b.status === 'washing');
+    if (hasActive && notifEnabled) {
+      void checkAndNotifyUpcomingBookings(bookings, shop.shop_name);
+    }
     const timer = hasActive
       ? setInterval(() => {
         void runSearch(activeQuery, true);
+        if (notifEnabled) {
+          void checkAndNotifyUpcomingBookings(bookings, shop.shop_name);
+        }
       }, 25000)
       : null;
 
@@ -267,7 +331,7 @@ export function StatusChecker() {
       unsubscribe();
       if (timer) clearInterval(timer);
     };
-  }, [searched, activeQuery, bookings, runSearch]);
+  }, [searched, activeQuery, bookings, runSearch, notifEnabled, shop.shop_name]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -301,7 +365,16 @@ export function StatusChecker() {
     setErrorMsg(null);
     setNoticeMsg(null);
     try {
-      await submitBookingPaymentSlip(booking.id, slip);
+      const verification = await verifyPaymentSlip({
+        slipSource: slip,
+        expectedAmount: booking.total_price,
+        bookingCode: booking.booking_code,
+      });
+      await submitBookingPaymentSlip(booking.id, slip, {
+        bookingCode: booking.booking_code,
+        customerPhone: booking.customer_phone,
+        verification,
+      });
       setPayOpenId(null);
       setNoticeMsg(`ส่งสลิปโอนเงินสำหรับคิว ${booking.booking_code} เรียบร้อยแล้ว รอทางร้านตรวจสอบครับ`);
       await runSearch(activeQuery || queryInput, true);
@@ -309,6 +382,23 @@ export function StatusChecker() {
       setErrorMsg(err instanceof Error ? err.message : 'ส่งสลิปไม่สำเร็จ');
     } finally {
       setUploadingSlipId(null);
+    }
+  };
+
+  const handleSubmitReview = async (booking: Booking) => {
+    const rating = reviewRatingDrafts[booking.booking_code] ?? 5;
+    const comment = reviewCommentDrafts[booking.booking_code] ?? '';
+    setSubmittingReviewCode(booking.booking_code);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      await submitBookingReview({ booking, rating, comment });
+      setReviewedCodes((prev) => new Set(prev).add(booking.booking_code));
+      setNoticeMsg('ขอบคุณสำหรับรีวิวและคะแนนครับ! ความเห็นของคุณช่วยให้เราบริการได้ดียิ่งขึ้น');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ส่งรีวิวไม่สำเร็จ');
+    } finally {
+      setSubmittingReviewCode(null);
     }
   };
 
@@ -552,11 +642,10 @@ export function StatusChecker() {
               <button
                 type="button"
                 onClick={() => void handleToggleBrowserNotif()}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-bold transition-colors ${
-                  notifEnabled
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                    : 'border-blue-200 bg-blue-50 text-[#1D4ED8] hover:bg-blue-100'
-                }`}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-bold transition-colors ${notifEnabled
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-blue-200 bg-blue-50 text-[#1D4ED8] hover:bg-blue-100'
+                  }`}
               >
                 <Bell className="h-3.5 w-3.5" />
                 <span>{notifEnabled ? 'แจ้งเตือนเมื่อรถเสร็จ: เปิดอยู่' : 'เปิดแจ้งเตือนเมื่อรถเสร็จ'}</span>
@@ -924,6 +1013,137 @@ export function StatusChecker() {
                           {savingReschedule ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
                           <span>ยืนยันเลื่อนคิว</span>
                         </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* On-site Extra Items breakdown */}
+                {booking.extra_items && booking.extra_items.length > 0 && (
+                  <div className="mt-4 rounded-2xl border border-blue-200/80 bg-[#EFF6FF]/60 p-3.5">
+                    <p className="text-xs font-bold text-[#0F172A]">
+                      รายการเสริม / อะไหล่เพิ่มเติมหน้างาน
+                    </p>
+                    <div className="mt-2 space-y-1">
+                      {booking.extra_items.map((ex) => (
+                        <div key={ex.id} className="flex items-center justify-between text-xs">
+                          <span className="text-slate-700">+ {ex.name}</span>
+                          <span className="font-bold text-[#1D4ED8] tabular-nums">
+                            ฿{formatCurrency(ex.price)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Vehicle Inspection Photos (Before / After) */}
+                {booking.inspection_photos && booking.inspection_photos.length > 0 && (
+                  <div className="mt-4 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5">
+                    <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F172A]">
+                      <Camera className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                      รูปตรวจสภาพรถ ก่อน-หลังรับบริการ ({booking.inspection_photos.length})
+                    </p>
+                    <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {booking.inspection_photos.map((photo) => (
+                        <a
+                          key={photo.id}
+                          href={photo.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={photo.url}
+                            alt={photo.note || photo.stage}
+                            className="h-28 w-full object-cover transition group-hover:scale-105"
+                          />
+                          <span
+                            className={`absolute left-1.5 top-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-white ${photo.stage === 'before' ? 'bg-amber-600' : 'bg-emerald-600'
+                              }`}
+                          >
+                            {photo.stage === 'before' ? 'ก่อนล้าง' : 'หลังล้าง'}
+                          </span>
+                          {photo.note && (
+                            <p className="truncate px-2 py-1 text-[11px] text-slate-600">
+                              {photo.note}
+                            </p>
+                          )}
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Customer Review Form for Completed Bookings */}
+                {booking.status === 'completed' && (
+                  <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+                    {reviewedCodes.has(booking.booking_code) ? (
+                      <div className="flex items-center gap-2 text-xs font-bold text-emerald-700">
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                        <span>ขอบคุณที่ร่วมรีวิวและให้คะแนนบริการของเราครับ</span>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-sm font-bold text-[#0F172A]">
+                            ให้คะแนนความพึงพอใจบริการครั้งนี้
+                          </p>
+                          <div className="flex items-center gap-1">
+                            {[1, 2, 3, 4, 5].map((star) => {
+                              const current = reviewRatingDrafts[booking.booking_code] ?? 5;
+                              return (
+                                <button
+                                  key={star}
+                                  type="button"
+                                  onClick={() =>
+                                    setReviewRatingDrafts((prev) => ({
+                                      ...prev,
+                                      [booking.booking_code]: star,
+                                    }))
+                                  }
+                                  className="p-0.5 transition hover:scale-110"
+                                  aria-label={`ให้ ${star} ดาว`}
+                                >
+                                  <Star
+                                    className={`h-6 w-6 ${star <= current
+                                      ? 'fill-amber-400 text-amber-400'
+                                      : 'text-slate-300'
+                                      }`}
+                                  />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <input
+                            type="text"
+                            value={reviewCommentDrafts[booking.booking_code] ?? ''}
+                            onChange={(e) =>
+                              setReviewCommentDrafts((prev) => ({
+                                ...prev,
+                                [booking.booking_code]: e.target.value,
+                              }))
+                            }
+                            placeholder="เขียนรีวิวสั้นๆ เช่น ล้างสะอาด เคลือบเงา ตรงเวลา..."
+                            className="min-h-[42px] flex-1 rounded-xl border border-amber-200 bg-white px-3 text-xs text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            disabled={submittingReviewCode === booking.booking_code}
+                            onClick={() => void handleSubmitReview(booking)}
+                            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#0F172A] px-4 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                          >
+                            {submittingReviewCode === booking.booking_code ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                            )}
+                            <span>ส่งรีวิว</span>
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>

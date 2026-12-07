@@ -27,10 +27,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
+  completeGoogleMemberRegistration,
   completeMemberRegistrationWithOtp,
   loginMember,
   registerMemberDeferredVerification,
+  resolveGoogleMemberSession,
   sendMemberRegistrationOtp,
+  signInMemberWithGoogle,
+  subscribeGoogleMemberAuth,
 } from '@/lib/member-store';
 import { CAR_TYPES, type CarType } from '@/types/booking';
 import { SpecularSheen } from '../MotionPrimitives';
@@ -70,6 +74,80 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Google OAuth onboarding (for first-time Google users needing a phone number)
+  const [googlePending, setGooglePending] = useState<{ email: string; fullName: string } | null>(null);
+  const [googleName, setGoogleName] = useState('');
+  const [googlePhone, setGooglePhone] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    let handled = false;
+
+    if (typeof window !== 'undefined') {
+      const qs = new URLSearchParams(window.location.search);
+      const hs = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const errDesc = qs.get('error_description') || hs.get('error_description');
+      if (errDesc) {
+        setErrorMsg(`เข้าสู่ระบบด้วย Google ไม่สำเร็จ: ${errDesc}`);
+      }
+    }
+
+    const handleResolution = (res: Awaited<ReturnType<typeof resolveGoogleMemberSession>>) => {
+      if (!active || handled) return;
+      if (res.status === 'signed_in') {
+        handled = true;
+        setSuccessMsg(`เข้าสู่ระบบด้วย Google สำเร็จ! ยินดีต้อนรับ ${res.member.full_name}`);
+        setTimeout(() => router.push(redirectTo), 350);
+      } else if (res.status === 'needs_phone') {
+        handled = true;
+        setGooglePending({ email: res.email, fullName: res.fullName });
+        setGoogleName(res.fullName);
+      }
+    };
+
+    void resolveGoogleMemberSession().then(handleResolution).catch(() => {});
+    const unsub = subscribeGoogleMemberAuth(handleResolution);
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [redirectTo, router]);
+
+  const handleGoogleLogin = async () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setSubmitting(true);
+    try {
+      await signInMemberWithGoogle();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'เข้าสู่ระบบด้วย Google ไม่สำเร็จ');
+      setSubmitting(false);
+    }
+  };
+
+  const handleCompleteGoogleSignup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!googlePending) return;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setSubmitting(true);
+    try {
+      const member = await completeGoogleMemberRegistration({
+        email: googlePending.email,
+        fullName: googleName,
+        phone: googlePhone,
+      });
+      setGooglePending(null);
+      setSuccessMsg(`เชื่อมต่อบัญชี Google เรียบร้อย! ยินดีต้อนรับ ${member.full_name}`);
+      setTimeout(() => router.push(redirectTo), 350);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'เชื่อมต่อบัญชีไม่สำเร็จ');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     if (otpCooldown <= 0) return;
@@ -236,6 +314,96 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
         </div>
 
         <div className="p-5 sm:p-6">
+          {/* First-time Google User: Link Phone Number */}
+          {googlePending ? (
+            <form onSubmit={handleCompleteGoogleSignup} className="space-y-4">
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+                <p className="text-sm font-bold text-emerald-900">
+                  ยืนยันบัญชี Google สำเร็จแล้ว ({googlePending.email})
+                </p>
+                <p className="mt-1 text-xs text-emerald-700">
+                  กรอกเบอร์โทรศัพท์อีกเพียงขั้นตอนเดียว เพื่อใช้เช็กคิวและสะสมแต้มล้างรถฟรีครับ
+                </p>
+              </div>
+
+              {errorMsg && (
+                <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-semibold text-rose-800">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-sm font-bold text-[#0F172A]">ชื่อ-นามสกุล</label>
+                <input
+                  type="text"
+                  required
+                  value={googleName}
+                  onChange={(e) => setGoogleName(e.target.value)}
+                  className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-bold text-[#0F172A]">
+                  เบอร์โทรศัพท์มือถือ (10 หลัก) *
+                </label>
+                <input
+                  type="tel"
+                  required
+                  inputMode="numeric"
+                  value={googlePhone}
+                  onChange={(e) => setGooglePhone(e.target.value)}
+                  placeholder="เช่น 0812345678"
+                  className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-base font-bold tabular-nums text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 text-base font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+              >
+                {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : <CheckCircle2 className="h-5 w-5" />}
+                <span>บันทึกและเข้าสู่ระบบ</span>
+              </button>
+            </form>
+          ) : (
+            <>
+          {/* Google Login Quick Button */}
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => void handleGoogleLogin()}
+            className="mb-4 flex min-h-[50px] w-full items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-[#0F172A] shadow-xs transition hover:bg-slate-50 disabled:opacity-60"
+          >
+            <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.64v3.01h3.88c2.27-2.09 3.54-5.17 3.54-8.89z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.01c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.11A12 12 0 0 0 12 24z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28V6.61H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.39l3.99-3.11z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.61l3.99 3.11c.95-2.85 3.6-4.97 6.72-4.97z"
+              />
+            </svg>
+            <span>เข้าสู่ระบบ / สมัครสมาชิกด้วย Google (ฟรี ไม่ต้องรอ OTP)</span>
+          </button>
+
+          <div className="mb-4 flex items-center gap-3 text-xs font-semibold text-slate-400">
+            <span className="h-px flex-1 bg-slate-200" />
+            <span>หรือใช้เบอร์โทร / อีเมล</span>
+            <span className="h-px flex-1 bg-slate-200" />
+          </div>
+
           {/* Animated Mode Switcher */}
           <div className="relative grid grid-cols-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-1">
             {(
@@ -646,6 +814,8 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
+            </>
+          )}
         </div>
       </motion.div>
     </div>

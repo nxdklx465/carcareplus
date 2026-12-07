@@ -266,6 +266,25 @@ export async function sendOwnerPasswordResetEmail(emailInput: string): Promise<v
   }
 }
 
+export async function signInOwnerWithGoogle(): Promise<void> {
+  if (!isSupabaseConfigured()) {
+    throw new Error('ระบบยังไม่ได้เชื่อมต่อ Supabase Auth จึงไม่สามารถเข้าสู่ระบบด้วย Google ได้');
+  }
+  const sb = getSupabaseClient();
+  const { error } = await sb.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo: getAdminRedirectUrl(),
+      queryParams: {
+        prompt: 'select_account',
+      },
+    },
+  });
+  if (error) {
+    throw new Error(`เข้าสู่ระบบด้วย Google ไม่สำเร็จ: ${error.message}`);
+  }
+}
+
 export async function signOutOwner(): Promise<void> {
   if (!isSupabaseConfigured()) return;
   const sb = getSupabaseClient();

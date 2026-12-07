@@ -43,7 +43,7 @@ import {
 } from '@/lib/date-utils';
 import { downloadShopQrPosterPng, getPublicBookingUrl } from '@/lib/qr-poster';
 import { testTelegramConnection } from '@/lib/telegram';
-import type { ClosedDate, PromoCode, PublicShopSettings } from '@/types/booking';
+import type { ClosedDate, PromoCode, PublicShopSettings, SlipVerifyProvider } from '@/types/booking';
 import { ThaiCalendar } from '../booking/ThaiCalendar';
 
 interface ShopSettingsManagerProps {
@@ -90,6 +90,11 @@ export function ShopSettingsManager({
   const [telegramEnabled, setTelegramEnabled] = useState(false);
   const [telegramToken, setTelegramToken] = useState('');
   const [telegramChatId, setTelegramChatId] = useState('');
+
+  const [slipVerifyEnabled, setSlipVerifyEnabled] = useState(false);
+  const [slipVerifyProvider, setSlipVerifyProvider] = useState<SlipVerifyProvider>('local');
+  const [slipVerifyEndpoint, setSlipVerifyEndpoint] = useState('');
+  const [slipVerifyApiKey, setSlipVerifyApiKey] = useState('');
 
   const [closedDates, setClosedDates] = useState<ClosedDate[]>([]);
   const [newClosedDate, setNewClosedDate] = useState<string>(() => getTodayBangkok());
@@ -145,6 +150,10 @@ export function ShopSettingsManager({
       setTelegramEnabled(Boolean(s.telegram_enabled));
       setTelegramToken(s.telegram_bot_token ?? '');
       setTelegramChatId(s.telegram_chat_id ?? '');
+      setSlipVerifyEnabled(Boolean(s.slip_verify_enabled));
+      setSlipVerifyProvider(s.slip_verify_provider ?? 'local');
+      setSlipVerifyEndpoint(s.slip_verify_endpoint ?? '');
+      setSlipVerifyApiKey(s.slip_verify_api_key ?? '');
       setClosedDates(closedList);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'โหลดการตั้งค่าร้านไม่สำเร็จ');
@@ -224,6 +233,10 @@ export function ShopSettingsManager({
         telegram_enabled: telegramEnabled,
         telegram_bot_token: telegramToken,
         telegram_chat_id: telegramChatId,
+        slip_verify_enabled: slipVerifyEnabled,
+        slip_verify_provider: slipVerifyProvider,
+        slip_verify_endpoint: slipVerifyEndpoint,
+        slip_verify_api_key: slipVerifyApiKey,
       });
 
       onSettingsUpdated(updated);
@@ -940,6 +953,70 @@ export function ShopSettingsManager({
             </div>
           </div>
 
+          <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 space-y-3">
+            <label className="flex cursor-pointer items-center justify-between gap-3">
+              <div>
+                <p className="text-base font-bold text-[#0F172A]">ระบบตรวจสลิปอัตโนมัติ (กันสลิปซ้ำ / SlipOK / EasySlip)</p>
+                <p className="text-xs text-slate-500">
+                  โหมด Local ตรวจจับสลิปซ้ำอัตโนมัติฟรี หรือเชื่อมต่อ API ของ SlipOK / EasySlip เพื่อตรวจยอดเงินจริง
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={slipVerifyEnabled}
+                onChange={(e) => setSlipVerifyEnabled(e.target.checked)}
+                className="h-5 w-5 accent-[#1D4ED8]"
+              />
+            </label>
+
+            {slipVerifyEnabled && (
+              <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-600">ผู้ให้บริการตรวจสลิป</label>
+                  <select
+                    value={slipVerifyProvider}
+                    onChange={(e) => setSlipVerifyProvider(e.target.value as SlipVerifyProvider)}
+                    className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-[#0F172A]"
+                  >
+                    <option value="local">Local (ตรวจสลิปซ้ำฟรี)</option>
+                    <option value="slipok">SlipOK API</option>
+                    <option value="easyslip">EasySlip API</option>
+                    <option value="custom">Custom Endpoint</option>
+                  </select>
+                </div>
+
+                {slipVerifyProvider !== 'local' && (
+                  <>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-600">API Endpoint URL</label>
+                      <input
+                        type="url"
+                        value={slipVerifyEndpoint}
+                        onChange={(e) => setSlipVerifyEndpoint(e.target.value)}
+                        placeholder={
+                          slipVerifyProvider === 'slipok'
+                            ? 'https://api.slipok.com/api/line/apikey/...'
+                            : 'https://developer.easyslip.com/api/v1/verify'
+                        }
+                        className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-[#0F172A]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-slate-600">API Key / Secret</label>
+                      <input
+                        type="password"
+                        value={slipVerifyApiKey}
+                        onChange={(e) => setSlipVerifyApiKey(e.target.value)}
+                        placeholder="กรอก API Key (เก็บใน shop_secrets)"
+                        className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-[#0F172A]"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             disabled={savingLoyaltyTelegram}
@@ -951,7 +1028,7 @@ export function ShopSettingsManager({
             ) : (
               <Save className="h-5 w-5" />
             )}
-            <span>บันทึกการตั้งค่า PromptPay</span>
+            <span>บันทึกการตั้งค่า PromptPay และตรวจสลิป</span>
           </button>
         </div>
       </section>

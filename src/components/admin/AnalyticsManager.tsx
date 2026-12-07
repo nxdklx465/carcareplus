@@ -19,6 +19,7 @@ import {
   deleteShopExpense,
   getAnalyticsReport,
   listShopExpenses,
+  listShopStaff,
 } from '@/lib/client-store';
 import { downloadBookingsCsv } from '@/lib/csv-export';
 import { formatCurrency, formatThaiDate, getTodayBangkok } from '@/lib/date-utils';
@@ -28,6 +29,7 @@ import {
   type Booking,
   type ExpenseCategory,
   type ShopExpense,
+  type ShopStaff,
 } from '@/types/booking';
 
 type PresetPeriod = 'today' | '7d' | 'month' | 'all';
@@ -44,6 +46,7 @@ export function AnalyticsManager() {
   const [report, setReport] = useState<AnalyticsReport | null>(null);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [expenses, setExpenses] = useState<ShopExpense[]>([]);
+  const [staffList, setStaffList] = useState<ShopStaff[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -58,13 +61,15 @@ export function AnalyticsManager() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [res, expList] = await Promise.all([
+      const [res, expList, staffData] = await Promise.all([
         getAnalyticsReport(selected),
         listShopExpenses(selected).catch(() => [] as ShopExpense[]),
+        listShopStaff().catch(() => [] as ShopStaff[]),
       ]);
       setReport(res.report);
       setBookings(res.bookings);
       setExpenses(expList);
+      setStaffList(staffData);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'โหลดรายงานยอดขายไม่สำเร็จ');
     } finally {
@@ -201,9 +206,8 @@ export function AnalyticsManager() {
                 กำไรสุทธิ
               </p>
               <p
-                className={`mt-1 text-2xl font-bold sm:text-3xl tabular-nums ${
-                  netProfit >= 0 ? 'text-[#1D4ED8]' : 'text-rose-700'
-                }`}
+                className={`mt-1 text-2xl font-bold sm:text-3xl tabular-nums ${netProfit >= 0 ? 'text-[#1D4ED8]' : 'text-rose-700'
+                  }`}
               >
                 {netProfit < 0 ? '-' : ''}฿{formatCurrency(Math.abs(netProfit))}
               </p>
@@ -434,6 +438,54 @@ export function AnalyticsManager() {
               </div>
             )}
           </section>
+
+          {/* Per-staff performance & commission */}
+          {report.staffStats && report.staffStats.length > 0 && (
+            <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6">
+              <div className="mb-4 flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-[#1D4ED8]">
+                  <Users className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-[#0F172A]">สรุปผลงานและค่าคอมฯ รายช่าง</h3>
+                  <p className="text-xs text-slate-500">
+                    คำนวณจากคิวที่มีการระบุช่างผู้ดูแลในช่วงเวลาที่เลือก
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {report.staffStats.map((st) => {
+                  const profile = staffList.find((s) => s.name === st.name);
+                  const rate = profile?.commission_rate ?? 0;
+                  const estCommission = Math.round((st.revenue * rate) / 100);
+                  return (
+                    <div
+                      key={st.name}
+                      className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4"
+                    >
+                      <div className="flex items-center justify-between">
+                        <p className="text-base font-bold text-[#0F172A]">{st.name}</p>
+                        <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-[#1D4ED8]">
+                          {st.count} คิว
+                        </span>
+                      </div>
+                      <p className="mt-2 text-sm text-slate-600">
+                        ยอดรวมงาน:{' '}
+                        <strong className="text-[#0F172A] tabular-nums">
+                          ฿{formatCurrency(st.revenue)}
+                        </strong>
+                      </p>
+                      {rate > 0 && (
+                        <p className="mt-0.5 text-xs font-semibold text-emerald-700 tabular-nums">
+                          ค่าคอมฯ ({rate}%): ฿{formatCurrency(estCommission)}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </>
       )}
     </div>
