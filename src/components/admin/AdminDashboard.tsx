@@ -14,6 +14,7 @@ import {
   ListChecks,
   Loader2,
   LogOut,
+  MailCheck,
   Megaphone,
   MessageSquareText,
   Phone,
@@ -29,11 +30,15 @@ import {
   X,
 } from 'lucide-react';
 import {
-  clearAdminSession,
+  ADMIN_OWNER_EMAIL,
+  getVerifiedOwnerUser,
+  signOutOwner,
+  subscribeOwnerAuth,
+} from '@/lib/admin-auth';
+import {
   getBookingsByDate,
   getDataMode,
   getPublicShopSettings,
-  isAdminSessionValid,
   isSupabaseSchemaReady,
   listClosedDates,
   subscribeBookingsRealtime,
@@ -62,7 +67,7 @@ import { useShop } from '../ShopProvider';
 import { AnalyticsManager } from './AnalyticsManager';
 import { AnnouncementManager } from './AnnouncementManager';
 import { GalleryManager } from './GalleryManager';
-import { PinLogin } from './PinLogin';
+import { OwnerEmailLogin } from './OwnerEmailLogin';
 import { ServiceManager } from './ServiceManager';
 import { ShopSettingsManager } from './ShopSettingsManager';
 import { WalkInBookingModal } from './WalkInBookingModal';
@@ -83,6 +88,7 @@ export function AdminDashboard() {
 
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+  const [ownerEmail, setOwnerEmail] = useState<string>(ADMIN_OWNER_EMAIL);
   const [supabaseReady, setSupabaseReady] = useState(true);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('bookings');
@@ -111,9 +117,28 @@ export function AdminDashboard() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    setAuthenticated(isAdminSessionValid());
-    setAuthChecked(true);
-    void isSupabaseSchemaReady().then(setSupabaseReady);
+    let active = true;
+    void getVerifiedOwnerUser().then((user) => {
+      if (!active) return;
+      setAuthenticated(Boolean(user));
+      if (user?.email) setOwnerEmail(user.email);
+      setAuthChecked(true);
+    });
+
+    const unsub = subscribeOwnerAuth((user) => {
+      setAuthenticated(Boolean(user));
+      if (user?.email) setOwnerEmail(user.email);
+      setAuthChecked(true);
+    });
+
+    void isSupabaseSchemaReady().then((ready) => {
+      if (active) setSupabaseReady(ready);
+    });
+
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const fetchBookings = useCallback(async (dateStr: string) => {
@@ -221,8 +246,8 @@ export function AdminDashboard() {
     }
   };
 
-  const handleLogout = () => {
-    clearAdminSession();
+  const handleLogout = async () => {
+    await signOutOwner();
     setAuthenticated(false);
   };
 
@@ -259,9 +284,14 @@ export function AdminDashboard() {
 
   if (!authenticated) {
     return (
-      <PinLogin
+      <OwnerEmailLogin
         shopName={shopSettings.shop_name}
-        onSuccess={() => setAuthenticated(true)}
+        onSuccess={() => {
+          void getVerifiedOwnerUser().then((user) => {
+            setAuthenticated(Boolean(user));
+            if (user?.email) setOwnerEmail(user.email);
+          });
+        }}
       />
     );
   }
@@ -302,6 +332,10 @@ export function AdminDashboard() {
                   : 'รอสร้างตาราง database.sql'
                 : 'โหมดทดสอบ (Local)'}
             </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+              <MailCheck className="h-3.5 w-3.5 text-emerald-600" />
+              <span>ยืนยันอีเมลแล้ว: {ownerEmail}</span>
+            </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-semibold text-[#1D4ED8] tabular-nums">
               <Radio className="h-3 w-3 animate-pulse" />
               <span>อัปเดตคิวสด{lastLiveSync ? ` • ${lastLiveSync}` : ''}</span>
@@ -337,7 +371,7 @@ export function AdminDashboard() {
 
           <button
             type="button"
-            onClick={handleLogout}
+            onClick={() => void handleLogout()}
             className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2 text-base font-semibold text-rose-700 hover:bg-rose-50"
           >
             <LogOut className="h-5 w-5" />

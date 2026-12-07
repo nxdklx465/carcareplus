@@ -1,0 +1,346 @@
+'use client';
+
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Mail,
+  MailCheck,
+  Send,
+  ShieldCheck,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  ADMIN_OWNER_EMAIL,
+  sendOwnerEmailOtp,
+  signInOwnerWithPassword,
+  verifyOwnerEmailOtp,
+} from '@/lib/admin-auth';
+
+interface OwnerEmailLoginProps {
+  shopName: string;
+  onSuccess: () => void;
+}
+
+type LoginMethod = 'email_otp' | 'password';
+
+export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
+  const [method, setMethod] = useState<LoginMethod>('email_otp');
+  const [email, setEmail] = useState(ADMIN_OWNER_EMAIL);
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setInterval(() => {
+      setCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldown]);
+
+  const handleSendOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setLoading(true);
+
+    try {
+      await sendOwnerEmailOtp(email);
+      setOtpSent(true);
+      setCooldown(60);
+      setInfoMsg(
+        `ส่งอีเมลยืนยันตัวตนไปที่ ${email.trim().toLowerCase()} แล้ว! กดลิงก์ในอีเมล หรือนำรหัสตัวเลขจากอีเมลมากรอกด้านล่างได้เลย`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ส่งอีเมลยืนยันไม่สำเร็จ');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setLoading(true);
+
+    try {
+      await verifyOwnerEmailOtp(email, otpCode);
+      onSuccess();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ยืนยันรหัสไม่สำเร็จ');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePasswordLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setLoading(true);
+
+    try {
+      await signInOwnerWithPassword(email, password);
+      onSuccess();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'เข้าสู่ระบบไม่สำเร็จ');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-md px-4 py-8 sm:py-12">
+      <motion.div
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+        className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm"
+      >
+        {/* Dark Security Header */}
+        <div className="bg-[#0F172A] px-6 py-6 text-white">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-[#1D4ED8] p-3 text-white">
+              <ShieldCheck className="h-7 w-7" />
+            </div>
+            <div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                Email Verification Required
+              </span>
+              <h1 className="mt-1 text-xl font-bold tracking-tight">เข้าสู่ระบบเจ้าของร้าน</h1>
+              <p className="text-xs text-slate-300">{shopName}</p>
+            </div>
+          </div>
+
+          <p className="mt-4 rounded-2xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs leading-relaxed text-slate-300">
+            ระบบล็อกสิทธิ์เฉพาะอีเมลเจ้าของร้านที่ได้รับอนุญาตเท่านั้น และต้องยืนยันตัวตนผ่านกล่องจดหมายจริง
+          </p>
+        </div>
+
+        <div className="p-6">
+          {/* Method Toggle */}
+          <div className="relative grid grid-cols-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-1">
+            {(
+              [
+                { id: 'email_otp', label: 'ยืนยันทางอีเมล', icon: MailCheck },
+                { id: 'password', label: 'รหัสผ่าน', icon: KeyRound },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = method === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setMethod(tab.id);
+                    setErrorMsg(null);
+                    setInfoMsg(null);
+                  }}
+                  className={`relative z-10 flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-sm font-bold transition-colors ${
+                    active ? 'text-[#0F172A]' : 'text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="admin-auth-method-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 -z-10 rounded-xl bg-white shadow-sm"
+                    />
+                  )}
+                  <Icon className={`h-4 w-4 ${active ? 'text-[#1D4ED8]' : ''}`} />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <AnimatePresence mode="wait">
+            {errorMsg && (
+              <motion.div
+                key="admin-err"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                className="mt-4 flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                <span>{errorMsg}</span>
+              </motion.div>
+            )}
+
+            {infoMsg && (
+              <motion.div
+                key="admin-info"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                className="mt-4 flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800"
+              >
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <span>{infoMsg}</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {method === 'email_otp' ? (
+            <div className="mt-5 space-y-5">
+              <form onSubmit={handleSendOtp} className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="ownerEmailInput"
+                    className="mb-1.5 block text-sm font-bold text-[#0F172A]"
+                  >
+                    อีเมลเจ้าของร้าน
+                  </label>
+                  <div className="relative">
+                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="ownerEmailInput"
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="กรอกอีเมลเจ้าของร้าน"
+                      className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base font-medium text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8] focus:bg-white"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading || cooldown > 0}
+                  className="inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-6 py-3 text-base font-bold text-white shadow-sm transition-colors hover:bg-[#1E40AF] disabled:opacity-60"
+                >
+                  {loading ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : (
+                    <Send className="h-5 w-5" />
+                  )}
+                  <span>
+                    {cooldown > 0
+                      ? `ส่งอีเมลอีกครั้งได้ใน ${cooldown} วินาที`
+                      : otpSent
+                        ? 'ส่งอีเมลยืนยันอีกครั้ง'
+                        : 'ส่งลิงก์ / รหัสยืนยันเข้าอีเมล'}
+                  </span>
+                </button>
+              </form>
+
+              {otpSent && (
+                <motion.form
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  onSubmit={handleVerifyOtp}
+                  className="space-y-3 rounded-2xl border border-blue-200 bg-[#EFF6FF]/60 p-4"
+                >
+                  <div>
+                    <label
+                      htmlFor="ownerOtpCode"
+                      className="mb-1 block text-sm font-bold text-[#0F172A]"
+                    >
+                      กรอกรหัสยืนยันจากอีเมล (ถ้าไม่ได้กดลิงก์)
+                    </label>
+                    <p className="text-xs text-slate-600">
+                      เช็กกล่องจดหมาย (หรือ Junk/Spam) ของ {email.trim().toLowerCase()} แล้วกดลิงก์ยืนยัน
+                      หรือกรอกรหัสตัวเลขที่ได้รับด้านล่าง
+                    </p>
+                  </div>
+                  <input
+                    id="ownerOtpCode"
+                    type="text"
+                    inputMode="numeric"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                    placeholder="กรอกรหัส 6–8 หลักจากอีเมล"
+                    className="min-h-[52px] w-full rounded-xl border border-blue-200 bg-white px-4 text-center text-xl font-bold tracking-[0.25em] text-[#0F172A] outline-none focus:border-[#1D4ED8] tabular-nums"
+                  />
+                  <button
+                    type="submit"
+                    disabled={loading || otpCode.trim().length < 6}
+                    className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-5 py-2.5 text-base font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {loading ? (
+                      <Loader2 className="h-5 w-5 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="h-5 w-5" />
+                    )}
+                    <span>ยืนยันรหัสเพื่อเข้าจัดการร้าน</span>
+                  </button>
+                </motion.form>
+              )}
+            </div>
+          ) : (
+            <form onSubmit={handlePasswordLogin} className="mt-5 space-y-4">
+              <div>
+                <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                  อีเมลเจ้าของร้าน
+                </label>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                  รหัสผ่านเจ้าของร้าน
+                </label>
+                <div className="relative">
+                  <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="กรอกรหัสผ่านที่ตั้งไว้"
+                    className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-12 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                    className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                <p className="mt-1.5 text-xs text-slate-500">
+                  * ครั้งแรกให้เข้าด้วยแท็บ &quot;ยืนยันทางอีเมล&quot; ก่อน จากนั้นสามารถตั้งรหัสผ่านได้ในหน้า ตั้งค่าร้าน
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#0F172A] px-6 py-3 text-base font-bold text-white hover:bg-slate-800 disabled:opacity-60"
+              >
+                {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <ShieldCheck className="h-5 w-5" />}
+                <span>เข้าสู่ระบบด้วยรหัสผ่าน</span>
+              </button>
+            </form>
+          )}
+        </div>
+      </motion.div>
+    </div>
+  );
+}

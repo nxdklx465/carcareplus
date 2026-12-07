@@ -21,13 +21,13 @@ import {
 } from 'lucide-react';
 import {
   addClosedDate,
-  changeAdminPin,
   getAdminShopSettings,
   listClosedDates,
   removeClosedDate,
   stripSecretSettings,
   updateShopSettings,
 } from '@/lib/client-store';
+import { ADMIN_OWNER_EMAIL, updateOwnerPassword } from '@/lib/admin-auth';
 import {
   THAI_WEEKDAYS_FULL,
   formatThaiDate,
@@ -84,9 +84,8 @@ export function ShopSettingsManager({
   const [newClosedDate, setNewClosedDate] = useState<string>(() => getTodayBangkok());
   const [newClosedReason, setNewClosedReason] = useState('วันหยุดร้าน');
 
-  const [currentPin, setCurrentPin] = useState('');
-  const [newPin, setNewPin] = useState('');
-  const [confirmPin, setConfirmPin] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   const [savingInfo, setSavingInfo] = useState(false);
   const [savingSlots, setSavingSlots] = useState(false);
@@ -94,7 +93,7 @@ export function ShopSettingsManager({
   const [testingTelegram, setTestingTelegram] = useState(false);
   const [downloadingPoster, setDownloadingPoster] = useState(false);
   const [savingClosedDate, setSavingClosedDate] = useState(false);
-  const [savingPin, setSavingPin] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
 
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -264,27 +263,30 @@ export function ShopSettingsManager({
     }
   };
 
-  const handleChangePin = async (e: React.FormEvent) => {
+  const handleUpdateOwnerPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setNotice(null);
     setError(null);
 
-    if (newPin.trim() !== confirmPin.trim()) {
-      setError('รหัส PIN ใหม่และยืนยันรหัส PIN ไม่ตรงกัน');
+    if (newPassword.trim().length < 6) {
+      setError('รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 6 ตัวอักษร');
+      return;
+    }
+    if (newPassword.trim() !== confirmPassword.trim()) {
+      setError('รหัสผ่านใหม่และยืนยันรหัสผ่านไม่ตรงกัน');
       return;
     }
 
-    setSavingPin(true);
+    setSavingPassword(true);
     try {
-      await changeAdminPin(currentPin.trim(), newPin.trim());
-      setCurrentPin('');
-      setNewPin('');
-      setConfirmPin('');
-      setNotice('เปลี่ยนรหัส PIN ใหม่เรียบร้อยแล้ว (ใช้รหัสใหม่เข้าสู่ระบบในครั้งถัดไป)');
+      await updateOwnerPassword(newPassword.trim());
+      setNewPassword('');
+      setConfirmPassword('');
+      setNotice('ตั้งรหัสผ่านเจ้าของร้านเรียบร้อยแล้ว สามารถใช้ควบคู่กับการยืนยันอีเมลได้');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'เปลี่ยนรหัส PIN ไม่สำเร็จ');
+      setError(err instanceof Error ? err.message : 'ตั้งรหัสผ่านไม่สำเร็จ');
     } finally {
-      setSavingPin(false);
+      setSavingPassword(false);
     }
   };
 
@@ -847,9 +849,9 @@ export function ShopSettingsManager({
         </div>
       </section>
 
-      {/* 5. Change Admin PIN */}
+      {/* 5. Owner Account Email Security & Optional Password */}
       <form
-        onSubmit={handleChangePin}
+        onSubmit={handleUpdateOwnerPassword}
         className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6"
       >
         <div className="flex items-start gap-3">
@@ -857,67 +859,60 @@ export function ShopSettingsManager({
             <KeyRound className="h-6 w-6" />
           </div>
           <div>
-            <h2 className="text-xl font-bold text-[#0F172A]">เปลี่ยนรหัส PIN เข้าระบบเจ้าของร้าน</h2>
+            <h2 className="text-xl font-bold text-[#0F172A]">
+              ความปลอดภัยบัญชีเจ้าของร้าน (ยืนยันผ่านอีเมล)
+            </h2>
             <p className="mt-1 text-base text-slate-600">
-              ตั้งรหัสตัวเลข 4–10 หลักที่จำง่ายสำหรับคนที่บ้าน
+              ล็อกสิทธิ์เข้าจัดการร้านเฉพาะอีเมล{' '}
+              <span className="font-bold text-[#1D4ED8]">{ADMIN_OWNER_EMAIL}</span> เท่านั้น
+              (สามารถตั้งรหัสผ่านเสริมเพื่อใช้ล็อกอินควบคู่กับ OTP อีเมลได้)
             </p>
           </div>
         </div>
 
-        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-base font-bold text-[#0F172A]">
-              รหัส PIN ปัจจุบัน
+              ตั้ง / เปลี่ยนรหัสผ่านเจ้าของร้าน (อย่างน้อย 6 ตัว)
             </label>
             <input
               type="password"
-              inputMode="numeric"
               required
-              value={currentPin}
-              onChange={(e) => setCurrentPin(e.target.value)}
-              placeholder="กรอกรหัสเดิม"
-              className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-lg font-bold tracking-widest text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+              minLength={6}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="กรอกรหัสผ่านใหม่"
+              className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
             />
           </div>
 
           <div>
             <label className="mb-1.5 block text-base font-bold text-[#0F172A]">
-              รหัส PIN ใหม่ (4–10 หลัก)
+              ยืนยันรหัสผ่านใหม่
             </label>
             <input
               type="password"
-              inputMode="numeric"
               required
-              value={newPin}
-              onChange={(e) => setNewPin(e.target.value)}
-              placeholder="เช่น 246810"
-              className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-lg font-bold tracking-widest text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-base font-bold text-[#0F172A]">
-              ยืนยันรหัส PIN ใหม่
-            </label>
-            <input
-              type="password"
-              inputMode="numeric"
-              required
-              value={confirmPin}
-              onChange={(e) => setConfirmPin(e.target.value)}
-              placeholder="กรอกซ้ำอีกครั้ง"
-              className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-lg font-bold tracking-widest text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+              minLength={6}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="กรอกรหัสผ่านซ้ำอีกครั้ง"
+              className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
             />
           </div>
         </div>
 
         <button
           type="submit"
-          disabled={savingPin}
+          disabled={savingPassword}
           className="mt-5 inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#0F172A] px-6 py-3 text-lg font-bold text-white hover:bg-slate-800 disabled:opacity-60 sm:w-auto"
         >
-          {savingPin ? <Loader2 className="h-5 w-5 animate-spin" /> : <KeyRound className="h-5 w-5" />}
-          <span>บันทึกรหัส PIN ใหม่</span>
+          {savingPassword ? (
+            <Loader2 className="h-5 w-5 animate-spin" />
+          ) : (
+            <KeyRound className="h-5 w-5" />
+          )}
+          <span>บันทึกรหัสผ่านเจ้าของร้าน</span>
         </button>
       </form>
     </div>

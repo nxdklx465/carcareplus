@@ -192,16 +192,26 @@ CREATE POLICY "Allow public read services"
   ON public.services FOR SELECT TO anon, authenticated USING (true);
 
 DROP POLICY IF EXISTS "Allow app insert services" ON public.services;
+-- ฟังก์ชันตรวจสิทธิ์เจ้าของร้าน (ล็อกเฉพาะอีเมล supin.nak1@gmail.com ที่ยืนยันผ่าน Supabase Auth แล้ว)
+CREATE OR REPLACE FUNCTION public.is_shop_owner()
+RETURNS BOOLEAN
+LANGUAGE SQL
+STABLE
+AS $$
+  SELECT lower(coalesce(auth.jwt() ->> 'email', '')) = 'supin.nak1@gmail.com'
+    AND (auth.jwt() ->> 'role') = 'authenticated';
+$$;
+
 CREATE POLICY "Allow app insert services"
-  ON public.services FOR INSERT TO anon, authenticated WITH CHECK (true);
+  ON public.services FOR INSERT TO authenticated WITH CHECK (public.is_shop_owner());
 
 DROP POLICY IF EXISTS "Allow app update services" ON public.services;
 CREATE POLICY "Allow app update services"
-  ON public.services FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+  ON public.services FOR UPDATE TO authenticated USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
 
 DROP POLICY IF EXISTS "Allow app delete services" ON public.services;
 CREATE POLICY "Allow app delete services"
-  ON public.services FOR DELETE TO anon, authenticated USING (true);
+  ON public.services FOR DELETE TO authenticated USING (public.is_shop_owner());
 
 -- Shop Settings
 DROP POLICY IF EXISTS "Allow app read shop_settings" ON public.shop_settings;
@@ -210,11 +220,11 @@ CREATE POLICY "Allow app read shop_settings"
 
 DROP POLICY IF EXISTS "Allow app update shop_settings" ON public.shop_settings;
 CREATE POLICY "Allow app update shop_settings"
-  ON public.shop_settings FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+  ON public.shop_settings FOR UPDATE TO authenticated USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
 
 DROP POLICY IF EXISTS "Allow app insert shop_settings" ON public.shop_settings;
 CREATE POLICY "Allow app insert shop_settings"
-  ON public.shop_settings FOR INSERT TO anon, authenticated WITH CHECK (true);
+  ON public.shop_settings FOR INSERT TO authenticated WITH CHECK (public.is_shop_owner());
 
 -- Announcements
 DROP POLICY IF EXISTS "Allow app read announcements" ON public.announcements;
@@ -223,11 +233,11 @@ CREATE POLICY "Allow app read announcements"
 
 DROP POLICY IF EXISTS "Allow app insert announcements" ON public.announcements;
 CREATE POLICY "Allow app insert announcements"
-  ON public.announcements FOR INSERT TO anon, authenticated WITH CHECK (true);
+  ON public.announcements FOR INSERT TO authenticated WITH CHECK (public.is_shop_owner());
 
 DROP POLICY IF EXISTS "Allow app update announcements" ON public.announcements;
 CREATE POLICY "Allow app update announcements"
-  ON public.announcements FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+  ON public.announcements FOR UPDATE TO authenticated USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
 
 -- Closed Dates
 DROP POLICY IF EXISTS "Allow app read closed_dates" ON public.closed_dates;
@@ -236,11 +246,11 @@ CREATE POLICY "Allow app read closed_dates"
 
 DROP POLICY IF EXISTS "Allow app insert closed_dates" ON public.closed_dates;
 CREATE POLICY "Allow app insert closed_dates"
-  ON public.closed_dates FOR INSERT TO anon, authenticated WITH CHECK (true);
+  ON public.closed_dates FOR INSERT TO authenticated WITH CHECK (public.is_shop_owner());
 
 DROP POLICY IF EXISTS "Allow app delete closed_dates" ON public.closed_dates;
 CREATE POLICY "Allow app delete closed_dates"
-  ON public.closed_dates FOR DELETE TO anon, authenticated USING (true);
+  ON public.closed_dates FOR DELETE TO authenticated USING (public.is_shop_owner());
 
 -- Gallery Items
 DROP POLICY IF EXISTS "Allow app read gallery_items" ON public.gallery_items;
@@ -249,13 +259,13 @@ CREATE POLICY "Allow app read gallery_items"
 
 DROP POLICY IF EXISTS "Allow app insert gallery_items" ON public.gallery_items;
 CREATE POLICY "Allow app insert gallery_items"
-  ON public.gallery_items FOR INSERT TO anon, authenticated WITH CHECK (true);
+  ON public.gallery_items FOR INSERT TO authenticated WITH CHECK (public.is_shop_owner());
 
 DROP POLICY IF EXISTS "Allow app delete gallery_items" ON public.gallery_items;
 CREATE POLICY "Allow app delete gallery_items"
-  ON public.gallery_items FOR DELETE TO anon, authenticated USING (true);
+  ON public.gallery_items FOR DELETE TO authenticated USING (public.is_shop_owner());
 
--- Bookings
+-- Bookings (ลูกค้าจองใหม่/ดูคิว/ยกเลิกคิวรอของตัวเองได้ แต่แก้สถานะ/ช่องบริการ/โน้ตร้านได้เฉพาะเจ้าของร้าน)
 DROP POLICY IF EXISTS "Allow app read bookings" ON public.bookings;
 CREATE POLICY "Allow app read bookings"
   ON public.bookings FOR SELECT TO anon, authenticated USING (true);
@@ -265,8 +275,15 @@ CREATE POLICY "Allow app insert bookings"
   ON public.bookings FOR INSERT TO anon, authenticated WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Allow app update bookings" ON public.bookings;
-CREATE POLICY "Allow app update bookings"
-  ON public.bookings FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Allow owner update bookings" ON public.bookings;
+DROP POLICY IF EXISTS "Allow customer cancel pending bookings" ON public.bookings;
+CREATE POLICY "Allow owner update bookings"
+  ON public.bookings FOR UPDATE TO authenticated
+  USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
+
+CREATE POLICY "Allow customer cancel pending bookings"
+  ON public.bookings FOR UPDATE TO anon, authenticated
+  USING (status = 'pending') WITH CHECK (status = 'cancelled');
 
 -- ============================================================================
 -- ข้อมูลตั้งต้น (ร้านเล็กคาร์แคร์และประดับยนต์ - ปิดทุกวันจันทร์)
