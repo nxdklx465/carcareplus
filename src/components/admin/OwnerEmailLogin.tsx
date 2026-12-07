@@ -16,6 +16,7 @@ import {
 import { useEffect, useState } from 'react';
 import {
   sendOwnerEmailOtp,
+  sendOwnerPasswordResetEmail,
   signInOwnerWithPassword,
   verifyOwnerEmailOtp,
 } from '@/lib/admin-auth';
@@ -111,6 +112,21 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
       onSuccess();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'เข้าสู่ระบบไม่สำเร็จ');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSendResetLink = async () => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setLoading(true);
+    try {
+      await sendOwnerPasswordResetEmail(email);
+      setCooldown(60);
+      setInfoMsg('ส่งลิงก์ตั้งรหัสผ่านใหม่เข้าอีเมลแล้ว กรุณาเปิดกล่องจดหมายเพื่อกดลิงก์ครับ');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ส่งลิงก์ตั้งรหัสผ่านไม่สำเร็จ');
     } finally {
       setLoading(false);
     }
@@ -353,6 +369,17 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
               >
                 {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <ShieldCheck className="h-5 w-5" />}
                 <span>เข้าสู่ระบบด้วยรหัสผ่าน</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={loading || cooldown > 0 || !email.trim()}
+                onClick={() => void handleSendResetLink()}
+                className="inline-flex min-h-[42px] w-full items-center justify-center rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 py-2 text-xs font-bold text-[#1D4ED8] hover:bg-blue-50 disabled:opacity-50"
+              >
+                {cooldown > 0
+                  ? `ส่งลิงก์ตั้งรหัสผ่านอีกครั้งได้ใน ${cooldown} วิ`
+                  : 'ลืมรหัสผ่าน / ส่งลิงก์ตั้งรหัสผ่านเข้าอีเมล'}
               </button>
             </form>
           )}

@@ -240,6 +240,26 @@ export async function updateOwnerPassword(newPassword: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+export async function sendOwnerPasswordResetEmail(emailInput: string): Promise<void> {
+  if (!isSupabaseConfigured()) {
+    throw new Error('ระบบยังไม่ได้เชื่อมต่อ Supabase Auth');
+  }
+  const email = emailInput.trim().toLowerCase();
+  if (!isAllowedOwnerEmail(email)) {
+    throw new Error('อีเมลนี้ไม่ได้รับอนุญาตให้เข้าจัดการร้าน');
+  }
+  const sb = getSupabaseClient();
+  const { error } = await sb.auth.resetPasswordForEmail(email, {
+    redirectTo: getAdminRedirectUrl(),
+  });
+  if (error) {
+    if (error.message.toLowerCase().includes('rate limit')) {
+      throw new Error('ส่งอีเมลบ่อยเกินไป กรุณารอสักครู่ (ประมาณ 1 ชม.) หรือตั้งรหัสผ่านผ่านหน้า Supabase Users');
+    }
+    throw new Error(error.message);
+  }
+}
+
 export async function signOutOwner(): Promise<void> {
   if (!isSupabaseConfigured()) return;
   const sb = getSupabaseClient();
