@@ -5,6 +5,7 @@ import {
   AlertCircle,
   Ban,
   BarChart3,
+  BellRing,
   Camera,
   CheckCircle2,
   ChevronLeft,
@@ -17,10 +18,15 @@ import {
   MessageSquareText,
   Phone,
   Plus,
+  Radio,
   RefreshCw,
   RotateCcw,
+  Search,
+  Send,
   Settings,
   Sparkles,
+  Wrench,
+  X,
 } from 'lucide-react';
 import {
   clearAdminSession,
@@ -30,6 +36,8 @@ import {
   isAdminSessionValid,
   isSupabaseSchemaReady,
   listClosedDates,
+  subscribeBookingsRealtime,
+  updateBookingDetails,
   updateBookingStatus,
 } from '@/lib/client-store';
 import {
@@ -62,6 +70,12 @@ import { WalkInBookingModal } from './WalkInBookingModal';
 type AdminTab = 'bookings' | 'analytics' | 'announcement' | 'services' | 'gallery' | 'settings';
 type StatusFilter = 'all' | BookingStatus;
 
+const ADMIN_NOTE_PRESETS = [
+  'กำลังเริ่มล้างรถให้ครับ',
+  'อีกประมาณ 15 นาทีเสร็จครับ',
+  'รถเสร็จเรียบร้อย จอดรอหน้าร้านครับ',
+];
+
 export function AdminDashboard() {
   const { shop: shopSettings, setShopLocal } = useShop();
   const dataMode = getDataMode();
@@ -74,6 +88,9 @@ export function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<AdminTab>('bookings');
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayBangkok());
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [adminNoteDrafts, setAdminNoteDrafts] = useState<Record<string, string>>({});
+  const [lastLiveSync, setLastLiveSync] = useState<string | null>(null);
 
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [summary, setSummary] = useState<AdminBookingsSummary>({
@@ -133,6 +150,22 @@ export function AdminDashboard() {
     }
   }, [authenticated, selectedDate, fetchBookings, fetchMetaSettings]);
 
+  useEffect(() => {
+    if (!authenticated) return;
+    const unsubscribe = subscribeBookingsRealtime(() => {
+      void fetchBookings(selectedDate);
+      setLastLiveSync(
+        new Date().toLocaleTimeString('th-TH', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false,
+        }),
+      );
+    });
+    return () => unsubscribe();
+  }, [authenticated, selectedDate, fetchBookings]);
+
   const handleStatusUpdate = async (bookingId: string, nextStatus: BookingStatus) => {
     setUpdatingBookingId(bookingId);
     setErrorMsg(null);
@@ -150,15 +183,70 @@ export function AdminDashboard() {
     }
   };
 
+  const handleBayUpdate = async (bookingId: string, bayNumber: number | null) => {
+    setUpdatingBookingId(bookingId);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      await updateBookingDetails(bookingId, { bay_number: bayNumber });
+      setNoticeMsg(
+        bayNumber ? `กำหนดเข้าช่องบริการที่ ${bayNumber} เรียบร้อย` : 'ยกเลิกการระบุช่องบริการแล้ว',
+      );
+      await fetchBookings(selectedDate);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'บันทึกช่องบริการไม่สำเร็จ');
+    } finally {
+      setUpdatingBookingId(null);
+    }
+  };
+
+  const handleAdminNoteSave = async (bookingId: string, noteText: string) => {
+    const cleaned = noteText.trim();
+    setUpdatingBookingId(bookingId);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      await updateBookingDetails(bookingId, { admin_note: cleaned });
+      setAdminNoteDrafts((prev) => ({ ...prev, [bookingId]: cleaned }));
+      setNoticeMsg(
+        cleaned
+          ? `ส่งข้อความถึงลูกค้าแล้ว: "${cleaned}"`
+          : 'ลบข้อความแจ้งลูกค้าเรียบร้อย',
+      );
+      await fetchBookings(selectedDate);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ส่งข้อความถึงลูกค้าไม่สำเร็จ');
+    } finally {
+      setUpdatingBookingId(null);
+    }
+  };
+
   const handleLogout = () => {
     clearAdminSession();
     setAuthenticated(false);
   };
 
   const filteredBookings = useMemo(() => {
-    if (statusFilter === 'all') return bookings;
-    return bookings.filter((b) => b.status === statusFilter);
-  }, [bookings, statusFilter]);
+    const q = searchQuery.trim().toLowerCase();
+    const digitsQ = q.replace(/\D/g, '');
+    return bookings.filter((b) => {
+      if (statusFilter !== 'all' && b.status !== statusFilter) return false;
+      if (!q) return true;
+      const haystack = [
+        b.customer_name,
+        b.customer_phone,
+        b.license_plate,
+        b.car_model,
+        b.booking_code,
+        b.service_name,
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (haystack.includes(q)) return true;
+      if (digitsQ && b.customer_phone.replace(/\D/g, '').includes(digitsQ)) return true;
+      return false;
+    });
+  }, [bookings, statusFilter, searchQuery]);
 
   if (!authChecked) {
     return (
@@ -213,6 +301,10 @@ export function AdminDashboard() {
                   ? 'เชื่อมต่อ Supabase แล้ว'
                   : 'รอสร้างตาราง database.sql'
                 : 'โหมดทดสอบ (Local)'}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-semibold text-[#1D4ED8] tabular-nums">
+              <Radio className="h-3 w-3 animate-pulse" />
+              <span>อัปเดตคิวสด{lastLiveSync ? ` • ${lastLiveSync}` : ''}</span>
             </span>
           </div>
           <p className="mt-1 text-base text-slate-600">
@@ -420,6 +512,28 @@ export function AdminDashboard() {
             </div>
           </div>
 
+          {/* Instant Search Bar */}
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="ค้นหาชื่อลูกค้า, เบอร์โทร, ทะเบียนรถ, รุ่นรถ หรือรหัสคิว..."
+              className="min-h-[52px] w-full rounded-2xl border border-slate-200 bg-white pl-12 pr-12 text-base text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="ล้างคำค้นหา"
+                className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            )}
+          </div>
+
           {/* Status Filter Pills */}
           <div className="flex flex-wrap gap-2">
             {(
@@ -517,9 +631,20 @@ export function AdminDashboard() {
 
                     <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-100 bg-[#F8FAFC] px-4 py-3 text-base text-slate-700">
                       <span className="font-semibold">{CAR_TYPE_LABELS[booking.car_type]}</span>
+                      {booking.car_model && (
+                        <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-0.5 text-sm font-semibold text-slate-700">
+                          {booking.car_model}
+                        </span>
+                      )}
                       {booking.license_plate && (
                         <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-0.5 text-sm font-bold text-[#0F172A]">
                           ทะเบียน: {booking.license_plate}
+                        </span>
+                      )}
+                      {booking.bay_number && (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 py-0.5 text-sm font-bold text-white tabular-nums">
+                          <Wrench className="h-3.5 w-3.5 text-blue-300" />
+                          ช่อง {booking.bay_number}
                         </span>
                       )}
                       <a
@@ -535,6 +660,108 @@ export function AdminDashboard() {
                       <div className="mt-3 flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-sm font-medium text-amber-950">
                         <MessageSquareText className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                         <span>หมายเหตุจากลูกค้า: {booking.customer_note}</span>
+                      </div>
+                    )}
+
+                    {/* 1-Tap Bay Assignment & Message to Customer */}
+                    {booking.status !== 'cancelled' && (
+                      <div className="mt-3 space-y-3 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5">
+                        {/* Bay picker */}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
+                            <Wrench className="h-4 w-4 text-[#1D4ED8]" />
+                            ช่องบริการ:
+                          </span>
+                          {Array.from(
+                            { length: Math.max(1, shopSettings.capacity_per_slot || 2) },
+                            (_, idx) => idx + 1,
+                          ).map((bayNo) => {
+                            const activeBay = booking.bay_number === bayNo;
+                            return (
+                              <button
+                                key={bayNo}
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleBayUpdate(booking.id, bayNo)}
+                                className={`min-h-[42px] rounded-xl border px-3.5 py-1.5 text-sm font-bold transition-colors tabular-nums ${
+                                  activeBay
+                                    ? 'border-[#0F172A] bg-[#0F172A] text-white'
+                                    : 'border-slate-200 bg-white text-[#0F172A] hover:border-[#1D4ED8]'
+                                }`}
+                              >
+                                ช่อง {bayNo}
+                              </button>
+                            );
+                          })}
+                          {booking.bay_number && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleBayUpdate(booking.id, null)}
+                              className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100"
+                            >
+                              ล้างช่อง
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Admin Note to Customer */}
+                        <div className="border-t border-slate-200/80 pt-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
+                              <BellRing className="h-4 w-4 text-[#1D4ED8]" />
+                              ข้อความแจ้งลูกค้า (ขึ้นโชว์หน้าเช็กสถานะทันที)
+                            </span>
+                            {booking.admin_note?.trim() && (
+                              <span className="text-xs font-semibold text-emerald-700">
+                                แสดงอยู่: &quot;{booking.admin_note}&quot;
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {ADMIN_NOTE_PRESETS.map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleAdminNoteSave(booking.id, preset)}
+                                className="min-h-[38px] rounded-xl border border-blue-200 bg-white px-3 py-1 text-xs font-semibold text-[#1D4ED8] hover:bg-blue-50 disabled:opacity-50"
+                              >
+                                {preset}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                            <input
+                              type="text"
+                              value={adminNoteDrafts[booking.id] ?? booking.admin_note ?? ''}
+                              onChange={(e) =>
+                                setAdminNoteDrafts((prev) => ({
+                                  ...prev,
+                                  [booking.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="พิมพ์ข้อความแจ้งลูกค้า เช่น รถเสร็จแล้วครับ รับรถได้เลย..."
+                              className="min-h-[46px] flex-1 rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-[#0F172A] outline-none focus:border-[#1D4ED8]"
+                            />
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleAdminNoteSave(
+                                  booking.id,
+                                  adminNoteDrafts[booking.id] ?? booking.admin_note ?? '',
+                                )
+                              }
+                              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#0F172A] px-4 py-2 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                            >
+                              <Send className="h-4 w-4" />
+                              <span>ส่งข้อความ</span>
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     )}
 

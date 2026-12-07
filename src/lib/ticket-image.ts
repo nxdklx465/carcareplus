@@ -130,7 +130,10 @@ export async function downloadBookingTicketPng(
     { label: 'วันที่รับบริการ', value: formatThaiDate(booking.booking_date, 'long') },
     { label: 'เวลาที่จอง', value: `${booking.time_slot} น. (ใช้เวลา ~${booking.duration_minutes} นาที)` },
     { label: 'บริการที่เลือก', value: booking.service_name },
-    { label: 'ประเภทรถ', value: CAR_TYPE_LABELS[booking.car_type] },
+    {
+      label: 'ประเภทรถ',
+      value: `${CAR_TYPE_LABELS[booking.car_type]}${booking.car_model ? ` • ${booking.car_model}` : ''}`,
+    },
     { label: 'ชื่อผู้จอง', value: booking.customer_name },
     { label: 'เบอร์โทรศัพท์', value: formatPhoneDisplay(booking.customer_phone) },
     { label: 'ทะเบียนรถ', value: booking.license_plate || '-' },

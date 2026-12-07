@@ -42,6 +42,7 @@ export function WalkInBookingModal({
   const [timeSlot, setTimeSlot] = useState<string>('08:30');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [carModel, setCarModel] = useState('');
   const [licensePlate, setLicensePlate] = useState('');
   const [customerNote, setCustomerNote] = useState('');
   const [customPrice, setCustomPrice] = useState<string>('');
@@ -119,6 +120,7 @@ export function WalkInBookingModal({
         timeSlot,
         customerName: customerName.trim(),
         customerPhone: cleanPhone,
+        carModel: carModel.trim(),
         licensePlate: licensePlate.trim(),
         customerNote: customerNote.trim(),
         bookingSource: 'walkin',
@@ -290,6 +292,19 @@ export function WalkInBookingModal({
               </div>
 
               <div>
+                <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                  ยี่ห้อ / รุ่น / สีรถ
+                </label>
+                <input
+                  type="text"
+                  value={carModel}
+                  onChange={(e) => setCarModel(e.target.value)}
+                  placeholder="เช่น Honda Civic สีขาว"
+                  className="min-h-[50px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
                 <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
                   ราคาสุทธิ (เว้นว่าง = ฿{formatCurrency(computedPrice)})
                 </label>

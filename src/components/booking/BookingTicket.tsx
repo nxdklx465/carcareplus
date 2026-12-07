@@ -137,6 +137,7 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
               </dt>
               <dd className="text-right font-semibold text-[#0F172A]">
                 {CAR_TYPE_LABELS[booking.car_type]}
+                {booking.car_model ? ` • ${booking.car_model}` : ''}
                 {booking.license_plate ? ` (${booking.license_plate})` : ''}
               </dd>
             </div>

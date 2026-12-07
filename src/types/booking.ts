@@ -128,6 +128,7 @@ export interface Booking {
   customer_name: string;
   customer_phone: string;
   license_plate: string;
+  car_model?: string;
   car_type: CarType;
   service_id: string | null;
   service_ids?: string[];
@@ -136,11 +137,34 @@ export interface Booking {
   duration_minutes: number;
   booking_date: string;
   time_slot: string;
+  bay_number?: number | null;
   customer_note?: string;
+  admin_note?: string;
   booking_source?: BookingSource;
   status: BookingStatus;
   created_at: string;
   updated_at?: string;
+}
+
+export interface SavedVehicle {
+  id: string;
+  nickname: string;
+  phone: string;
+  car_type: CarType;
+  car_model: string;
+  license_plate: string;
+  updated_at: string;
+}
+
+export interface TodayLiveSnapshot {
+  todayDate: string;
+  isClosed: boolean;
+  closedReason: string | null;
+  capacityPerSlot: number;
+  washingCount: number;
+  pendingCount: number;
+  availableSlotsCount: number;
+  nextAvailableSlot: string | null;
 }
 
 export type SlotStatus = 'available' | 'full' | 'closed' | 'past';

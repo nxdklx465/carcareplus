@@ -7,6 +7,7 @@ import {
   AlertCircle,
   Award,
   Ban,
+  BellRing,
   Calendar,
   CarFront,
   Check,
@@ -19,16 +20,20 @@ import {
   Navigation,
   Phone,
   PhoneCall,
+  Radio,
   RefreshCw,
   Search,
   Sparkles,
+  Wrench,
   XCircle,
 } from 'lucide-react';
 import {
   cancelBookingByCustomer,
   findBookingsByPhoneOrCode,
   getLoyaltySummaryByPhone,
+  subscribeBookingsRealtime,
 } from '@/lib/client-store';
+import { listSavedVehicles } from '@/lib/saved-vehicles';
 import {
   canCustomerCancelBooking,
   formatCurrency,
@@ -42,6 +47,7 @@ import {
   CAR_TYPE_LABELS,
   type Booking,
   type LoyaltySummary,
+  type SavedVehicle,
 } from '@/types/booking';
 import { useShop } from '../ShopProvider';
 
@@ -65,14 +71,21 @@ export function StatusChecker() {
   const initialCode = searchParams.get('code') ?? '';
 
   const [queryInput, setQueryInput] = useState(initialPhone || initialCode);
+  const [activeQuery, setActiveQuery] = useState(initialPhone || initialCode);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loyalty, setLoyalty] = useState<LoyaltySummary | null>(null);
+  const [savedVehicles, setSavedVehicles] = useState<SavedVehicle[]>([]);
   const [searched, setSearched] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [liveUpdatedAt, setLiveUpdatedAt] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSavedVehicles(listSavedVehicles());
+  }, []);
 
   const runSearch = useCallback(async (rawValue: string, silent = false) => {
     const trimmed = rawValue.trim();
@@ -95,7 +108,16 @@ export function StatusChecker() {
         isCode ? { code: trimmed.toUpperCase() } : { phone: phoneLookup },
       );
       setBookings(results);
+      setActiveQuery(trimmed);
       setSearched(true);
+      setLiveUpdatedAt(
+        new Date().toLocaleTimeString('th-TH', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false,
+        }),
+      );
 
       const resolvedPhone = phoneLookup || results[0]?.customer_phone;
       if (resolvedPhone) {
@@ -118,14 +140,24 @@ export function StatusChecker() {
   }, [initialPhone, initialCode, runSearch]);
 
   useEffect(() => {
-    const hasActive = bookings.some((b) => b.status === 'pending' || b.status === 'washing');
-    if (!hasActive || !queryInput.trim()) return;
+    if (!searched || !activeQuery.trim()) return;
 
-    const timer = setInterval(() => {
-      void runSearch(queryInput, true);
-    }, 20000);
-    return () => clearInterval(timer);
-  }, [bookings, queryInput, runSearch]);
+    const unsubscribe = subscribeBookingsRealtime(() => {
+      void runSearch(activeQuery, true);
+    });
+
+    const hasActive = bookings.some((b) => b.status === 'pending' || b.status === 'washing');
+    const timer = hasActive
+      ? setInterval(() => {
+          void runSearch(activeQuery, true);
+        }, 25000)
+      : null;
+
+    return () => {
+      unsubscribe();
+      if (timer) clearInterval(timer);
+    };
+  }, [searched, activeQuery, bookings, runSearch]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -195,6 +227,27 @@ export function StatusChecker() {
             <span>ตรวจสอบสถานะ</span>
           </button>
         </div>
+
+        {savedVehicles.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+            <span className="font-semibold text-slate-500">รถของคุณในเครื่องนี้:</span>
+            {savedVehicles.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => {
+                  setQueryInput(v.phone);
+                  void runSearch(v.phone);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-[#EFF6FF] px-2.5 py-1 font-semibold text-[#1D4ED8] hover:bg-blue-100 tabular-nums"
+              >
+                <CarFront className="h-3.5 w-3.5" />
+                <span>{v.license_plate || v.car_model || v.nickname}</span>
+                <span className="text-blue-600/80">({formatPhoneDisplay(v.phone)})</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
           <span>ทดลองค้นหาด้วยเบอร์ตัวอย่าง:</span>
@@ -304,13 +357,19 @@ export function StatusChecker() {
 
       {bookings.length > 0 && (
         <div className="mt-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-semibold text-slate-600">
-              พบรายการจอง {bookings.length} รายการ
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-semibold text-slate-600">
+                พบรายการจอง {bookings.length} รายการ
+              </p>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 tabular-nums">
+                <Radio className="h-3 w-3 animate-pulse text-emerald-600" />
+                <span>อัปเดตสด (Real-time){liveUpdatedAt ? ` • ${liveUpdatedAt}` : ''}</span>
+              </span>
+            </div>
             <button
               type="button"
-              onClick={() => void runSearch(queryInput)}
+              onClick={() => void runSearch(activeQuery || queryInput)}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <RefreshCw className="h-3.5 w-3.5" />
@@ -342,12 +401,20 @@ export function StatusChecker() {
                     </h2>
                   </div>
 
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold ${meta.badgeClass}`}
-                  >
-                    <span className={`h-2 w-2 rounded-full ${meta.dotClass}`} />
-                    {meta.label}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {booking.bay_number && booking.status !== 'cancelled' && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-[#0F172A] px-3 py-1.5 text-xs font-bold text-white tabular-nums">
+                        <Wrench className="h-3.5 w-3.5 text-blue-300" />
+                        <span>ช่องบริการที่ {booking.bay_number}</span>
+                      </span>
+                    )}
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold ${meta.badgeClass}`}
+                    >
+                      <span className={`h-2 w-2 rounded-full ${meta.dotClass}`} />
+                      {meta.label}
+                    </span>
+                  </div>
                 </div>
 
                 {booking.status === 'cancelled' ? (
@@ -407,6 +474,7 @@ export function StatusChecker() {
                     <CarFront className="h-4 w-4 text-slate-400" />
                     <span>
                       {CAR_TYPE_LABELS[booking.car_type]}
+                      {booking.car_model ? ` • ${booking.car_model}` : ''}
                       {booking.license_plate ? ` • ${booking.license_plate}` : ''}
                     </span>
                   </div>
@@ -419,10 +487,20 @@ export function StatusChecker() {
                   </div>
                 </dl>
 
+                {booking.admin_note?.trim() && (
+                  <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-blue-200 bg-[#EFF6FF] px-3.5 py-3 text-sm text-[#0F172A]">
+                    <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                    <div>
+                      <p className="text-xs font-bold text-[#1D4ED8]">ข้อความแจ้งจากทางร้าน</p>
+                      <p className="mt-0.5 font-medium text-[#0F172A]">{booking.admin_note}</p>
+                    </div>
+                  </div>
+                )}
+
                 {booking.customer_note?.trim() && (
                   <p className="mt-3 flex items-start gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
                     <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-                    <span>หมายเหตุ: {booking.customer_note}</span>
+                    <span>หมายเหตุจากคุณ: {booking.customer_note}</span>
                   </p>
                 )}
 

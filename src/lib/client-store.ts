@@ -16,6 +16,7 @@ import type {
   ShopSettings,
   StoreAnnouncement,
   TimeSlotAvailability,
+  TodayLiveSnapshot,
 } from '@/types/booking';
 import { getServicePrice, isValidAnnouncementTheme } from '@/types/booking';
 import {
@@ -25,6 +26,7 @@ import {
   generateBookingCode,
   generateTimeSlots,
   getDateRangeBangkok,
+  getTodayBangkok,
   getWeekdayIndex,
   isPastDateBangkok,
   isPastSlotBangkok,
@@ -112,6 +114,7 @@ function saveDemoStore(state: DemoStoreState): void {
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state));
+      window.dispatchEvent(new Event('lek-carcare-bookings-change'));
     } catch {
       // Ignore quota errors
     }
@@ -200,6 +203,7 @@ function normalizeBookingRow(row: Record<string, unknown>): Booking {
     customer_name: String(row.customer_name),
     customer_phone: String(row.customer_phone),
     license_plate: String(row.license_plate ?? ''),
+    car_model: String(row.car_model ?? ''),
     car_type: String(row.car_type) as CarType,
     service_id: row.service_id ? String(row.service_id) : null,
     service_ids,
@@ -208,7 +212,10 @@ function normalizeBookingRow(row: Record<string, unknown>): Booking {
     duration_minutes: Number(row.duration_minutes ?? 45),
     booking_date: String(row.booking_date),
     time_slot: String(row.time_slot),
+    bay_number:
+      row.bay_number !== null && row.bay_number !== undefined ? Number(row.bay_number) : null,
     customer_note: String(row.customer_note ?? ''),
+    admin_note: String(row.admin_note ?? ''),
     booking_source: row.booking_source === 'walkin' ? 'walkin' : 'online',
     status: String(row.status) as BookingStatus,
     created_at: String(row.created_at ?? new Date().toISOString()),
@@ -1131,6 +1138,7 @@ export interface CreateBookingInput {
   customerName: string;
   customerPhone: string;
   licensePlate?: string;
+  carModel?: string;
   carType: CarType;
   serviceId?: string;
   serviceIds?: string[];
@@ -1221,6 +1229,7 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
   const cleanPhone = normalizePhone(input.customerPhone);
   const cleanName = input.customerName.trim();
   const cleanPlate = (input.licensePlate ?? '').trim();
+  const cleanCarModel = (input.carModel ?? '').trim();
   const cleanNote = (input.customerNote ?? '').trim();
   const bookingSource: BookingSource = input.bookingSource === 'walkin' ? 'walkin' : 'online';
   const bookingCode = generateBookingCode(input.bookingDate);
@@ -1234,6 +1243,7 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       customer_name: cleanName,
       customer_phone: cleanPhone,
       license_plate: cleanPlate,
+      car_model: cleanCarModel,
       car_type: input.carType,
       service_id: selectedServices[0].id,
       service_ids: requestedIds,
@@ -1256,11 +1266,13 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
     if (error) {
       if (isMissingColumnError(error)) {
         const {
+          car_model: _cm,
           service_ids: _sids,
           customer_note: _cn,
           booking_source: _bs,
           ...legacyRow
         } = fullRow;
+        void _cm;
         void _sids;
         void _cn;
         void _bs;
@@ -1285,6 +1297,7 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       customer_name: cleanName,
       customer_phone: cleanPhone,
       license_plate: cleanPlate,
+      car_model: cleanCarModel,
       car_type: input.carType,
       service_id: selectedServices[0].id,
       service_ids: requestedIds,
@@ -1293,7 +1306,9 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       duration_minutes: totalDuration,
       booking_date: input.bookingDate,
       time_slot: input.timeSlot,
+      bay_number: null,
       customer_note: cleanNote,
+      admin_note: '',
       booking_source: bookingSource,
       status: 'pending',
       created_at: nowIso,
@@ -1480,19 +1495,34 @@ export async function getBookingsByDate(date: string): Promise<{
   };
 }
 
-export async function updateBookingStatus(id: string, status: BookingStatus): Promise<Booking> {
+export async function updateBookingDetails(
+  id: string,
+  updates: {
+    status?: BookingStatus;
+    bay_number?: number | null;
+    admin_note?: string;
+  },
+): Promise<Booking> {
+  const payload: Record<string, unknown> = {};
+  if (updates.status !== undefined) payload.status = updates.status;
+  if (updates.bay_number !== undefined) payload.bay_number = updates.bay_number;
+  if (updates.admin_note !== undefined) payload.admin_note = updates.admin_note.trim();
+
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('bookings')
-      .update({ status })
+      .update(payload)
       .eq('id', id)
       .select()
       .maybeSingle();
 
     if (error) {
+      if (isMissingColumnError(error)) {
+        throw new Error(MISSING_SCHEMA_MESSAGE);
+      }
       if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
-      throw new Error(`อัปเดตสถานะไม่สำเร็จ: ${error.message}`);
+      throw new Error(`อัปเดตรายการไม่สำเร็จ: ${error.message}`);
     }
     if (!data) {
       throw new Error('ไม่พบรายการจองที่ต้องการแก้ไข');
@@ -1508,11 +1538,62 @@ export async function updateBookingStatus(id: string, status: BookingStatus): Pr
 
   store.bookings[idx] = {
     ...store.bookings[idx],
-    status,
+    ...(updates.status !== undefined ? { status: updates.status } : {}),
+    ...(updates.bay_number !== undefined ? { bay_number: updates.bay_number } : {}),
+    ...(updates.admin_note !== undefined ? { admin_note: updates.admin_note.trim() } : {}),
     updated_at: new Date().toISOString(),
   };
   saveDemoStore(store);
   return store.bookings[idx];
+}
+
+export async function updateBookingStatus(id: string, status: BookingStatus): Promise<Booking> {
+  return updateBookingDetails(id, { status });
+}
+
+export function subscribeBookingsRealtime(onChange: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  if (!isSupabaseConfigured()) {
+    const handler = () => onChange();
+    window.addEventListener('lek-carcare-bookings-change', handler);
+    return () => window.removeEventListener('lek-carcare-bookings-change', handler);
+  }
+
+  const supabase = getSupabaseClient();
+  const channelName = `lek-bookings-rt-${Math.random().toString(36).slice(2, 8)}`;
+  const channel = supabase
+    .channel(channelName)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'bookings' },
+      () => onChange(),
+    )
+    .subscribe();
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}
+
+export async function getTodayLiveSnapshot(): Promise<TodayLiveSnapshot> {
+  const todayDate = getTodayBangkok();
+  const [availability, todayData] = await Promise.all([
+    getDailyAvailability(todayDate),
+    getBookingsByDate(todayDate),
+  ]);
+
+  const availableSlots = availability.slots.filter((s) => s.status === 'available');
+  return {
+    todayDate,
+    isClosed: availability.isClosed,
+    closedReason: availability.closedReason,
+    capacityPerSlot: availability.capacityPerSlot,
+    washingCount: todayData.summary.washing,
+    pendingCount: todayData.summary.pending,
+    availableSlotsCount: availableSlots.length,
+    nextAvailableSlot: availableSlots[0]?.time ?? null,
+  };
 }
 
 // ============================================================================

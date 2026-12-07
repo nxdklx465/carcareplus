@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS public.bookings (
   customer_name TEXT NOT NULL,
   customer_phone TEXT NOT NULL,
   license_plate TEXT NOT NULL DEFAULT '',
+  car_model TEXT NOT NULL DEFAULT '',
   car_type TEXT NOT NULL CHECK (car_type IN ('eco', 'sedan', 'suv', 'pickup_van')),
   service_id TEXT REFERENCES public.services(id) ON UPDATE CASCADE ON DELETE SET NULL,
   service_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -109,7 +110,9 @@ CREATE TABLE IF NOT EXISTS public.bookings (
   duration_minutes INTEGER NOT NULL DEFAULT 45 CHECK (duration_minutes > 0),
   booking_date DATE NOT NULL,
   time_slot TEXT NOT NULL,
+  bay_number INTEGER,
   customer_note TEXT NOT NULL DEFAULT '',
+  admin_note TEXT NOT NULL DEFAULT '',
   booking_source TEXT NOT NULL DEFAULT 'online' CHECK (booking_source IN ('online', 'walkin')),
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'washing', 'completed', 'cancelled')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -118,9 +121,21 @@ CREATE TABLE IF NOT EXISTS public.bookings (
 
 ALTER TABLE public.bookings ALTER COLUMN service_id DROP NOT NULL;
 ALTER TABLE public.bookings
+  ADD COLUMN IF NOT EXISTS car_model TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS bay_number INTEGER,
   ADD COLUMN IF NOT EXISTS service_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
   ADD COLUMN IF NOT EXISTS customer_note TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS admin_note TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS booking_source TEXT NOT NULL DEFAULT 'online';
+
+-- เปิดใช้งาน Supabase Realtime สำหรับตาราง bookings (อัปเดตสถานะสดแบบ Real-time)
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.bookings;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+  WHEN undefined_object THEN NULL;
+END $$;
 
 ALTER TABLE public.bookings DROP CONSTRAINT IF EXISTS bookings_service_id_fkey;
 ALTER TABLE public.bookings
