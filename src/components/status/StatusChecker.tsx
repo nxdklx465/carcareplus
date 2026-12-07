@@ -210,7 +210,7 @@ export function StatusChecker() {
       await sendWebNotification({
         title,
         body,
-        tag: `booking-${booking.id}-${reason}`,
+        tag: `booking-${booking.id}-${reason}-${booking.status}-${booking.payment_status ?? 'unpaid'}`,
         url: `/status/?code=${encodeURIComponent(booking.booking_code)}`,
         tone,
       });

@@ -50,6 +50,7 @@ interface CustomerNotifItem {
 }
 
 const READ_IDS_KEY = 'lek_carcare_notif_read_ids_v1';
+const LAST_TOAST_EMITTED = new Map<string, number>();
 
 function readReadIds(): Set<string> {
   if (typeof window === 'undefined') return new Set();
@@ -256,14 +257,16 @@ export function CustomerNotificationBell() {
 
         if (allowAlerts && initializedRef.current) {
           const newlyArrived = derived.filter((item) => !knownIdsRef.current.has(item.id));
-          if (newlyArrived.length > 0) {
-            const top = newlyArrived[0];
-            showIgToast(top);
+          for (const item of newlyArrived.slice(0, 3)) {
+            const lastAt = LAST_TOAST_EMITTED.get(item.id) ?? 0;
+            if (Date.now() - lastAt < 4000) continue;
+            LAST_TOAST_EMITTED.set(item.id, Date.now());
+            showIgToast(item);
             void sendWebNotification({
-              title: `${top.title} — ${shop.shop_name}`,
-              body: top.body,
-              tag: top.id,
-              url: top.href,
+              title: `${item.title} — ${shop.shop_name}`,
+              body: item.body,
+              tag: item.id,
+              url: item.href,
               playSound: false, // already played chime via showIgToast
             });
           }
@@ -298,11 +301,21 @@ export function CustomerNotificationBell() {
     });
     const timer = setInterval(() => {
       void syncNotifications(trackedPhone, true);
-    }, 15000);
+    }, 10000);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void syncNotifications(trackedPhone, true);
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
 
     return () => {
       unsub();
       clearInterval(timer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
   }, [trackedPhone, syncNotifications]);
 

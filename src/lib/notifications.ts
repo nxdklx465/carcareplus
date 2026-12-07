@@ -93,6 +93,8 @@ export async function sendWebNotification(params: {
   const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/+$/, '');
   const icon = `${basePath}/icon-192.png`;
   const targetUrl = params.url ?? `${basePath}/status/`;
+  // Unique tag per event so Android/Chrome always shows a fresh heads-up popup & vibrates every time
+  const uniqueTag = `${params.tag ?? 'lek-alert'}-${Date.now()}`;
 
   try {
     if ('serviceWorker' in navigator) {
@@ -102,7 +104,7 @@ export async function sendWebNotification(params: {
           body: params.body,
           icon,
           badge: icon,
-          tag: params.tag,
+          tag: uniqueTag,
           data: { url: targetUrl },
         });
         return true;
@@ -112,7 +114,7 @@ export async function sendWebNotification(params: {
     const n = new Notification(params.title, {
       body: params.body,
       icon,
-      tag: params.tag,
+      tag: uniqueTag,
     });
     n.onclick = () => {
       window.focus();
