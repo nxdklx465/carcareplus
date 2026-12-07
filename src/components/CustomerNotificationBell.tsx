@@ -298,7 +298,7 @@ export function CustomerNotificationBell() {
     });
     const timer = setInterval(() => {
       void syncNotifications(trackedPhone, true);
-    }, 30000);
+    }, 15000);
 
     return () => {
       unsub();

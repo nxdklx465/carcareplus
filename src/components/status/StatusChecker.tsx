@@ -436,6 +436,8 @@ export function StatusChecker() {
     try {
       await rescheduleBooking({
         bookingId: booking.id,
+        bookingCode: booking.booking_code,
+        customerPhone: booking.customer_phone,
         newDate: rescheduleDate,
         newTimeSlot: rescheduleSlot,
         actor: `${booking.customer_name} (${booking.customer_phone})`,

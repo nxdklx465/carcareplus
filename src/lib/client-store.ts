@@ -1273,20 +1273,25 @@ export async function getDailyAvailability(
 
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
-      .from('bookings')
-      .select('time_slot, duration_minutes')
-      .eq('booking_date', date)
-      .neq('status', 'cancelled');
-
-    if (error) {
-      if (isMissingTableError(error)) {
-        bookedRows = [];
-      } else {
-        throw new Error(`ไม่สามารถตรวจสอบคิวว่างได้: ${error.message}`);
-      }
+    const rpcRes = await supabase.rpc('get_slot_occupancy', { p_date: date });
+    if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+      bookedRows = rpcRes.data as Array<{ time_slot: string; duration_minutes?: number }>;
     } else {
-      bookedRows = (data ?? []) as Array<{ time_slot: string; duration_minutes?: number }>;
+      const { data, error } = await supabase
+        .from('bookings')
+        .select('time_slot, duration_minutes')
+        .eq('booking_date', date)
+        .neq('status', 'cancelled');
+
+      if (error) {
+        if (isMissingTableError(error)) {
+          bookedRows = [];
+        } else {
+          throw new Error(`ไม่สามารถตรวจสอบคิวว่างได้: ${error.message}`);
+        }
+      } else {
+        bookedRows = (data ?? []) as Array<{ time_slot: string; duration_minutes?: number }>;
+      }
     }
   } else {
     const store = loadDemoStore();
@@ -1519,14 +1524,12 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       status: 'pending',
     };
 
-    const { data, error } = await supabase
+    const { error: insertErr } = await supabase
       .from('bookings')
-      .insert(fullRow)
-      .select()
-      .single();
+      .insert(fullRow);
 
-    if (error) {
-      if (isMissingColumnError(error)) {
+    if (insertErr) {
+      if (isMissingColumnError(insertErr)) {
         const {
           car_model: _cm,
           service_ids: _sids,
@@ -1550,22 +1553,51 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
         void _pc;
         void _da;
         void _as;
-        const retry = await supabase.from('bookings').insert(legacyRow).select().single();
+        const retry = await supabase.from('bookings').insert(legacyRow);
         if (retry.error) {
           throw new Error(`ไม่สามารถบันทึกการจองได้: ${retry.error.message}`);
         }
-        createdBooking = {
-          ...normalizeBookingRow(retry.data as Record<string, unknown>),
-          payment_method: paymentMethod,
-          payment_status: paymentStatus,
-          payment_slip_data: paymentSlipData,
-        };
       } else {
-        if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
-        throw new Error(`ไม่สามารถบันทึกการจองได้: ${error.message}`);
+        if (isMissingTableError(insertErr)) throw new Error(MISSING_SCHEMA_MESSAGE);
+        throw new Error(`ไม่สามารถบันทึกการจองได้: ${insertErr.message}`);
       }
+    }
+
+    const fetched = await findBookingsByPhoneOrCode({ code: bookingCode }).catch(() => [] as Booking[]);
+    if (fetched.length > 0) {
+      createdBooking = fetched[0];
     } else {
-      createdBooking = normalizeBookingRow(data as Record<string, unknown>);
+      const nowIso = new Date().toISOString();
+      createdBooking = {
+        id: createUuid(),
+        booking_code: bookingCode,
+        customer_name: cleanName,
+        customer_phone: cleanPhone,
+        license_plate: cleanPlate,
+        car_model: cleanCarModel,
+        car_type: input.carType,
+        service_id: selectedServices[0].id,
+        service_ids: requestedIds,
+        service_name: combinedServiceName,
+        total_price: totalPrice,
+        duration_minutes: totalDuration,
+        booking_date: input.bookingDate,
+        time_slot: input.timeSlot,
+        bay_number: null,
+        customer_note: cleanNote,
+        admin_note: '',
+        booking_source: bookingSource,
+        payment_method: paymentMethod,
+        payment_status: paymentStatus,
+        payment_slip_data: paymentSlipData,
+        paid_at: null,
+        promo_code: appliedPromoCode,
+        discount_amount: discountAmount,
+        assigned_staff: '',
+        status: 'pending',
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
     }
   } else {
     const store = loadDemoStore();
@@ -1666,6 +1698,14 @@ export async function findBookingsByPhoneOrCode(params: {
 
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
+    const rpcRes = await supabase.rpc('lookup_customer_bookings', {
+      p_phone: cleanPhone || null,
+      p_code: cleanCode || null,
+    });
+    if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+      return (rpcRes.data as Record<string, unknown>[]).map((r) => normalizeBookingRow(r));
+    }
+
     let query = supabase
       .from('bookings')
       .select('*')
@@ -2062,10 +2102,31 @@ export function subscribeBookingsRealtime(onChange: () => void): () => void {
 
 export async function getTodayLiveSnapshot(): Promise<TodayLiveSnapshot> {
   const todayDate = getTodayBangkok();
-  const [availability, todayData] = await Promise.all([
-    getDailyAvailability(todayDate),
-    getBookingsByDate(todayDate),
-  ]);
+  const availability = await getDailyAvailability(todayDate);
+
+  let washingCount = 0;
+  let pendingCount = 0;
+
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseClient();
+    const rpcRes = await supabase.rpc('get_slot_occupancy', { p_date: todayDate });
+    if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+      for (const row of rpcRes.data as Array<{ status?: string }>) {
+        if (row.status === 'washing') washingCount += 1;
+        else if (row.status === 'pending') pendingCount += 1;
+      }
+    } else {
+      const todayData = await getBookingsByDate(todayDate).catch(() => null);
+      if (todayData) {
+        washingCount = todayData.summary.washing;
+        pendingCount = todayData.summary.pending;
+      }
+    }
+  } else {
+    const todayData = await getBookingsByDate(todayDate);
+    washingCount = todayData.summary.washing;
+    pendingCount = todayData.summary.pending;
+  }
 
   const availableSlots = availability.slots.filter((s) => s.status === 'available');
   return {
@@ -2073,8 +2134,8 @@ export async function getTodayLiveSnapshot(): Promise<TodayLiveSnapshot> {
     isClosed: availability.isClosed,
     closedReason: availability.closedReason,
     capacityPerSlot: availability.capacityPerSlot,
-    washingCount: todayData.summary.washing,
-    pendingCount: todayData.summary.pending,
+    washingCount,
+    pendingCount,
     availableSlotsCount: availableSlots.length,
     nextAvailableSlot: availableSlots[0]?.time ?? null,
   };
@@ -2218,12 +2279,22 @@ export async function getAnalyticsReport(
 
 export async function rescheduleBooking(params: {
   bookingId: string;
+  bookingCode?: string;
+  customerPhone?: string;
   newDate: string;
   newTimeSlot: string;
   actor?: string;
   bypassLeadTime?: boolean;
 }): Promise<Booking> {
-  const { bookingId, newDate, newTimeSlot, actor = 'เจ้าของร้าน', bypassLeadTime = false } = params;
+  const {
+    bookingId,
+    bookingCode,
+    customerPhone,
+    newDate,
+    newTimeSlot,
+    actor = 'เจ้าของร้าน',
+    bypassLeadTime = false,
+  } = params;
   if (!isValidDateString(newDate)) {
     throw new Error('รูปแบบวันที่ใหม่ไม่ถูกต้อง');
   }
@@ -2246,10 +2317,18 @@ export async function rescheduleBooking(params: {
 
   let existing: Booking | null = null;
   if (isSupabaseConfigured()) {
-    const sb = getSupabaseClient();
-    const { data, error } = await sb.from('bookings').select('*').eq('id', bookingId).maybeSingle();
-    if (error) throw new Error(`ตรวจสอบรายการจองไม่สำเร็จ: ${error.message}`);
-    if (data) existing = normalizeBookingRow(data as Record<string, unknown>);
+    if (bookingCode) {
+      const found = await findBookingsByPhoneOrCode({ code: bookingCode });
+      existing = found.find((b) => b.id === bookingId) ?? found[0] ?? null;
+    } else if (customerPhone) {
+      const found = await findBookingsByPhoneOrCode({ phone: customerPhone });
+      existing = found.find((b) => b.id === bookingId) ?? null;
+    } else {
+      const sb = getSupabaseClient();
+      const { data, error } = await sb.from('bookings').select('*').eq('id', bookingId).maybeSingle();
+      if (error) throw new Error(`ตรวจสอบรายการจองไม่สำเร็จ: ${error.message}`);
+      if (data) existing = normalizeBookingRow(data as Record<string, unknown>);
+    }
   } else {
     const store = loadDemoStore();
     existing = store.bookings.find((b) => b.id === bookingId) ?? null;

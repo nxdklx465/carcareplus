@@ -278,10 +278,11 @@ DROP POLICY IF EXISTS "Allow app delete gallery_items" ON public.gallery_items;
 CREATE POLICY "Allow app delete gallery_items"
   ON public.gallery_items FOR DELETE TO authenticated USING (public.is_shop_owner());
 
--- Bookings (ลูกค้าจองใหม่/ดูคิว/ยกเลิกคิวรอของตัวเองได้ แต่แก้สถานะ/ช่องบริการ/โน้ตร้านได้เฉพาะเจ้าของร้าน)
+-- Bookings (ปิด anon SELECT ทั้งตารางป้องกันข้อมูลลูกค้ารั่ว — ลูกค้าดูคิวของตัวเองและช่องว่างผ่าน Secure RPC ด้านล่าง)
 DROP POLICY IF EXISTS "Allow app read bookings" ON public.bookings;
-CREATE POLICY "Allow app read bookings"
-  ON public.bookings FOR SELECT TO anon, authenticated USING (true);
+DROP POLICY IF EXISTS "Allow owner read bookings" ON public.bookings;
+CREATE POLICY "Allow owner read bookings"
+  ON public.bookings FOR SELECT TO authenticated USING (public.is_shop_owner());
 
 DROP POLICY IF EXISTS "Allow app insert bookings" ON public.bookings;
 CREATE POLICY "Allow app insert bookings"
@@ -476,37 +477,24 @@ CREATE TRIGGER trg_member_accounts_updated_at
 ALTER TABLE public.member_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.member_vehicles ENABLE ROW LEVEL SECURITY;
 
+-- ล็อก RLS ของตารางสมาชิกและโรงรถให้เข้าถึงโดยตรงได้เฉพาะเจ้าของร้าน (ลูกค้าใช้งานผ่าน Secure RPC ด้านล่างเท่านั้น)
 DROP POLICY IF EXISTS "Allow app read member_accounts" ON public.member_accounts;
-CREATE POLICY "Allow app read member_accounts"
-  ON public.member_accounts FOR SELECT TO anon, authenticated USING (true);
-
 DROP POLICY IF EXISTS "Allow app insert member_accounts" ON public.member_accounts;
-CREATE POLICY "Allow app insert member_accounts"
-  ON public.member_accounts FOR INSERT TO anon, authenticated WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Allow app update member_accounts" ON public.member_accounts;
-CREATE POLICY "Allow app update member_accounts"
-  ON public.member_accounts FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Allow owner delete member_accounts" ON public.member_accounts;
-CREATE POLICY "Allow owner delete member_accounts"
-  ON public.member_accounts FOR DELETE TO authenticated USING (public.is_shop_owner());
+DROP POLICY IF EXISTS "Allow owner manage member_accounts" ON public.member_accounts;
+CREATE POLICY "Allow owner manage member_accounts"
+  ON public.member_accounts FOR ALL TO authenticated
+  USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
 
 DROP POLICY IF EXISTS "Allow app read member_vehicles" ON public.member_vehicles;
-CREATE POLICY "Allow app read member_vehicles"
-  ON public.member_vehicles FOR SELECT TO anon, authenticated USING (true);
-
 DROP POLICY IF EXISTS "Allow app insert member_vehicles" ON public.member_vehicles;
-CREATE POLICY "Allow app insert member_vehicles"
-  ON public.member_vehicles FOR INSERT TO anon, authenticated WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Allow app update member_vehicles" ON public.member_vehicles;
-CREATE POLICY "Allow app update member_vehicles"
-  ON public.member_vehicles FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Allow app delete member_vehicles" ON public.member_vehicles;
-CREATE POLICY "Allow app delete member_vehicles"
-  ON public.member_vehicles FOR DELETE TO anon, authenticated USING (true);
+DROP POLICY IF EXISTS "Allow owner manage member_vehicles" ON public.member_vehicles;
+CREATE POLICY "Allow owner manage member_vehicles"
+  ON public.member_vehicles FOR ALL TO authenticated
+  USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
 
 -- บัญชีสมาชิกตัวอย่างสำหรับทดสอบเข้าสู่ระบบ (เบอร์: 0812345678 / รหัสผ่าน: 123456)
 INSERT INTO public.member_accounts (full_name, phone, email, password_hash, avatar_color)
@@ -930,3 +918,544 @@ BEGIN
 EXCEPTION
   WHEN undefined_table THEN NULL;
 END $$;
+
+
+-- ============================================================================
+-- 15) ปิดช่องโหว่การอ่านข้อมูลลูกค้า + ระบบกันสแปมจองคิว + Secure Member RPCs
+-- ============================================================================
+
+-- 15.1 Trigger กันบอท/สแปมจองคิวรัวๆ (จำกัด 3 คิวค้างต่อวัน และ 6 คิวใน 24 ชม. ต่อเบอร์โทร; ยกเว้นเจ้าของร้าน)
+CREATE OR REPLACE FUNCTION public.enforce_booking_rate_limit()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(NEW.customer_phone, ''), '[^0-9]', '', 'g');
+  v_active_same_day INTEGER := 0;
+  v_recent_24h INTEGER := 0;
+BEGIN
+  IF public.is_shop_owner() THEN
+    RETURN NEW;
+  END IF;
+
+  IF length(v_clean_phone) < 9 THEN
+    RAISE EXCEPTION 'กรุณากรอกเบอร์โทรศัพท์ที่ถูกต้องอย่างน้อย 9-10 หลัก';
+  END IF;
+
+  SELECT COUNT(*) INTO v_active_same_day
+  FROM public.bookings
+  WHERE regexp_replace(customer_phone, '[^0-9]', '', 'g') = v_clean_phone
+    AND booking_date = NEW.booking_date
+    AND status IN ('pending', 'washing');
+
+  IF v_active_same_day >= 3 THEN
+    RAISE EXCEPTION 'เบอร์โทรนี้มีคิวรอรับบริการในวันที่เลือกครบ 3 คิวแล้ว กรุณาติดต่อร้านหากต้องการจองเพิ่ม';
+  END IF;
+
+  SELECT COUNT(*) INTO v_recent_24h
+  FROM public.bookings
+  WHERE regexp_replace(customer_phone, '[^0-9]', '', 'g') = v_clean_phone
+    AND created_at >= NOW() - INTERVAL '24 hours'
+    AND status <> 'cancelled';
+
+  IF v_recent_24h >= 6 THEN
+    RAISE EXCEPTION 'มีการจองคิวจากเบอร์โทรนี้ถี่เกินไป กรุณารอสักครู่หรือโทรจองกับทางร้านโดยตรง';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_bookings_rate_limit ON public.bookings;
+CREATE TRIGGER trg_bookings_rate_limit
+  BEFORE INSERT ON public.bookings
+  FOR EACH ROW
+  EXECUTE FUNCTION public.enforce_booking_rate_limit();
+
+-- 15.2 ดูจำนวนรถในแต่ละรอบเวลา (ไม่เปิดเผยชื่อ เบอร์โทร ทะเบียน หรือสลิปของลูกค้า)
+CREATE OR REPLACE FUNCTION public.get_slot_occupancy(p_date DATE)
+RETURNS TABLE (
+  time_slot TEXT,
+  duration_minutes INTEGER,
+  status TEXT
+)
+LANGUAGE SQL
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT b.time_slot, b.duration_minutes, b.status
+  FROM public.bookings b
+  WHERE b.booking_date = p_date
+    AND b.status <> 'cancelled';
+$$;
+
+-- 15.3 ค้นหาคิวของลูกค้าเฉพาะเบอร์โทรหรือรหัสคิวที่ตรงกันเป๊ะเท่านั้น
+CREATE OR REPLACE FUNCTION public.lookup_customer_bookings(
+  p_phone TEXT DEFAULT NULL,
+  p_code TEXT DEFAULT NULL
+)
+RETURNS SETOF public.bookings
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+  v_clean_code TEXT := upper(trim(coalesce(p_code, '')));
+BEGIN
+  IF length(v_clean_code) >= 5 THEN
+    RETURN QUERY
+      SELECT *
+      FROM public.bookings
+      WHERE upper(booking_code) = v_clean_code
+      ORDER BY booking_date DESC, time_slot DESC
+      LIMIT 20;
+    RETURN;
+  END IF;
+
+  IF length(v_clean_phone) >= 9 THEN
+    RETURN QUERY
+      SELECT *
+      FROM public.bookings
+      WHERE regexp_replace(customer_phone, '[^0-9]', '', 'g') = v_clean_phone
+      ORDER BY booking_date DESC, time_slot DESC
+      LIMIT 40;
+    RETURN;
+  END IF;
+
+  RETURN;
+END;
+$$;
+
+-- 15.4 Secure Member RPCs (ไม่ส่งคืน password_hash และตรวจสิทธิ์เจ้าของบัญชีทุกครั้ง)
+CREATE OR REPLACE FUNCTION public.member_login(
+  p_identifier TEXT,
+  p_password_hash TEXT DEFAULT '',
+  p_plain_password TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_id TEXT := trim(coalesce(p_identifier, ''));
+  v_clean_phone TEXT := regexp_replace(v_id, '[^0-9]', '', 'g');
+  v_row public.member_accounts;
+  v_expected_hash TEXT;
+BEGIN
+  IF position('@' IN v_id) > 0 THEN
+    SELECT * INTO v_row
+    FROM public.member_accounts
+    WHERE lower(email) = lower(v_id)
+    LIMIT 1;
+  ELSE
+    SELECT * INTO v_row
+    FROM public.member_accounts
+    WHERE regexp_replace(phone, '[^0-9]', '', 'g') = v_clean_phone
+    LIMIT 1;
+  END IF;
+
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  v_expected_hash := CASE
+    WHEN p_plain_password IS NOT NULL AND p_plain_password <> '' THEN
+      encode(
+        digest(
+          'lekcarcare-v1:' || regexp_replace(v_row.phone, '[^0-9]', '', 'g') || ':' || trim(p_plain_password),
+          'sha256'
+        ),
+        'hex'
+      )
+    ELSE
+      p_password_hash
+  END;
+
+  IF v_row.password_hash <> v_expected_hash AND v_row.password_hash <> p_password_hash THEN
+    RETURN NULL;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_row.id,
+    'full_name', v_row.full_name,
+    'phone', v_row.phone,
+    'email', v_row.email,
+    'email_verified', v_row.email_verified,
+    'avatar_color', v_row.avatar_color,
+    'created_at', v_row.created_at
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.member_check_duplicate(
+  p_phone TEXT,
+  p_email TEXT DEFAULT ''
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+  v_clean_email TEXT := lower(trim(coalesce(p_email, '')));
+  v_phone_exists BOOLEAN := false;
+  v_email_exists BOOLEAN := false;
+BEGIN
+  IF length(v_clean_phone) >= 9 THEN
+    SELECT EXISTS(
+      SELECT 1 FROM public.member_accounts
+      WHERE regexp_replace(phone, '[^0-9]', '', 'g') = v_clean_phone
+    ) INTO v_phone_exists;
+  END IF;
+
+  IF length(v_clean_email) > 3 THEN
+    SELECT EXISTS(
+      SELECT 1 FROM public.member_accounts
+      WHERE lower(email) = v_clean_email
+    ) INTO v_email_exists;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'phone_exists', v_phone_exists,
+    'email_exists', v_email_exists
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.member_register(
+  p_full_name TEXT,
+  p_phone TEXT,
+  p_email TEXT,
+  p_password_hash TEXT,
+  p_email_verified BOOLEAN DEFAULT false,
+  p_avatar_color TEXT DEFAULT '#1D4ED8'
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+  v_clean_email TEXT := lower(trim(coalesce(p_email, '')));
+  v_row public.member_accounts;
+BEGIN
+  IF length(v_clean_phone) < 9 THEN
+    RAISE EXCEPTION 'กรุณากรอกเบอร์โทรศัพท์ 10 หลักให้ถูกต้อง';
+  END IF;
+
+  IF EXISTS(SELECT 1 FROM public.member_accounts WHERE regexp_replace(phone, '[^0-9]', '', 'g') = v_clean_phone) THEN
+    RAISE EXCEPTION 'เบอร์โทรศัพท์นี้สมัครสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบแทน';
+  END IF;
+
+  IF length(v_clean_email) > 3 AND EXISTS(SELECT 1 FROM public.member_accounts WHERE lower(email) = v_clean_email) THEN
+    RAISE EXCEPTION 'อีเมลนี้ถูกใช้สมัครสมาชิกไว้แล้ว';
+  END IF;
+
+  INSERT INTO public.member_accounts (full_name, phone, email, email_verified, password_hash, avatar_color)
+  VALUES (trim(p_full_name), v_clean_phone, v_clean_email, coalesce(p_email_verified, false), p_password_hash, coalesce(p_avatar_color, '#1D4ED8'))
+  RETURNING * INTO v_row;
+
+  RETURN jsonb_build_object(
+    'id', v_row.id,
+    'full_name', v_row.full_name,
+    'phone', v_row.phone,
+    'email', v_row.email,
+    'email_verified', v_row.email_verified,
+    'avatar_color', v_row.avatar_color,
+    'created_at', v_row.created_at
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.member_google_resolve()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_email TEXT := lower(trim(coalesce(auth.jwt() ->> 'email', '')));
+  v_row public.member_accounts;
+BEGIN
+  IF v_email = '' THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT * INTO v_row
+  FROM public.member_accounts
+  WHERE lower(email) = v_email
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  IF NOT v_row.email_verified THEN
+    UPDATE public.member_accounts SET email_verified = true WHERE id = v_row.id RETURNING * INTO v_row;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_row.id,
+    'full_name', v_row.full_name,
+    'phone', v_row.phone,
+    'email', v_row.email,
+    'email_verified', v_row.email_verified,
+    'avatar_color', v_row.avatar_color,
+    'created_at', v_row.created_at
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.member_google_complete(
+  p_full_name TEXT,
+  p_phone TEXT,
+  p_password_hash TEXT,
+  p_avatar_color TEXT DEFAULT '#1D4ED8'
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_email TEXT := lower(trim(coalesce(auth.jwt() ->> 'email', '')));
+  v_clean_phone TEXT := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+  v_row public.member_accounts;
+BEGIN
+  IF v_email = '' THEN
+    RAISE EXCEPTION 'ไม่พบเซสชัน Google กรุณาเข้าสู่ระบบด้วย Google ใหม่อีกครั้ง';
+  END IF;
+
+  IF length(v_clean_phone) < 9 THEN
+    RAISE EXCEPTION 'กรุณากรอกเบอร์โทรศัพท์มือถือ 10 หลักให้ถูกต้อง';
+  END IF;
+
+  SELECT * INTO v_row
+  FROM public.member_accounts
+  WHERE regexp_replace(phone, '[^0-9]', '', 'g') = v_clean_phone
+  LIMIT 1;
+
+  IF FOUND THEN
+    UPDATE public.member_accounts
+    SET email = v_email,
+        email_verified = true,
+        full_name = CASE WHEN trim(coalesce(full_name, '')) = '' THEN trim(p_full_name) ELSE full_name END
+    WHERE id = v_row.id
+    RETURNING * INTO v_row;
+  ELSE
+    INSERT INTO public.member_accounts (full_name, phone, email, email_verified, password_hash, avatar_color)
+    VALUES (trim(p_full_name), v_clean_phone, v_email, true, p_password_hash, coalesce(p_avatar_color, '#1D4ED8'))
+    RETURNING * INTO v_row;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_row.id,
+    'full_name', v_row.full_name,
+    'phone', v_row.phone,
+    'email', v_row.email,
+    'email_verified', v_row.email_verified,
+    'avatar_color', v_row.avatar_color,
+    'created_at', v_row.created_at
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.member_update_profile(
+  p_member_id UUID,
+  p_phone TEXT,
+  p_full_name TEXT,
+  p_email TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+  v_row public.member_accounts;
+BEGIN
+  UPDATE public.member_accounts
+  SET full_name = trim(p_full_name),
+      email = CASE WHEN p_email IS NOT NULL THEN lower(trim(p_email)) ELSE email END
+  WHERE id = p_member_id
+    AND regexp_replace(phone, '[^0-9]', '', 'g') = v_clean_phone
+  RETURNING * INTO v_row;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ไม่พบบัญชีสมาชิกหรือสิทธิ์ไม่ตรงกัน';
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_row.id,
+    'full_name', v_row.full_name,
+    'phone', v_row.phone,
+    'email', v_row.email,
+    'email_verified', v_row.email_verified,
+    'avatar_color', v_row.avatar_color,
+    'created_at', v_row.created_at
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.member_change_password(
+  p_member_id UUID,
+  p_phone TEXT,
+  p_old_hash TEXT,
+  p_new_hash TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+  v_updated INTEGER := 0;
+BEGIN
+  UPDATE public.member_accounts
+  SET password_hash = p_new_hash
+  WHERE id = p_member_id
+    AND regexp_replace(phone, '[^0-9]', '', 'g') = v_clean_phone
+    AND password_hash = p_old_hash;
+
+  GET DIAGNOSTICS v_updated = ROW_COUNT;
+  RETURN v_updated > 0;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.member_list_vehicles(
+  p_member_id UUID,
+  p_phone TEXT
+)
+RETURNS SETOF public.member_vehicles
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+BEGIN
+  IF NOT EXISTS(
+    SELECT 1 FROM public.member_accounts
+    WHERE id = p_member_id
+      AND regexp_replace(phone, '[^0-9]', '', 'g') = v_clean_phone
+  ) THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+    SELECT * FROM public.member_vehicles
+    WHERE member_id = p_member_id
+    ORDER BY is_default DESC, created_at DESC;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.member_add_vehicle(
+  p_member_id UUID,
+  p_phone TEXT,
+  p_label TEXT,
+  p_car_type TEXT,
+  p_car_model TEXT,
+  p_license_plate TEXT,
+  p_is_default BOOLEAN DEFAULT false
+)
+RETURNS public.member_vehicles
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+  v_row public.member_vehicles;
+BEGIN
+  IF NOT EXISTS(
+    SELECT 1 FROM public.member_accounts
+    WHERE id = p_member_id
+      AND regexp_replace(phone, '[^0-9]', '', 'g') = v_clean_phone
+  ) THEN
+    RAISE EXCEPTION 'ไม่พบสิทธิ์เจ้าของโรงรถ';
+  END IF;
+
+  IF p_is_default THEN
+    UPDATE public.member_vehicles SET is_default = false WHERE member_id = p_member_id;
+  END IF;
+
+  INSERT INTO public.member_vehicles (member_id, label, car_type, car_model, license_plate, is_default)
+  VALUES (p_member_id, trim(coalesce(p_label, '')), p_car_type, trim(coalesce(p_car_model, '')), trim(coalesce(p_license_plate, '')), coalesce(p_is_default, false))
+  RETURNING * INTO v_row;
+
+  RETURN v_row;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.member_delete_vehicle(
+  p_member_id UUID,
+  p_phone TEXT,
+  p_vehicle_id UUID
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+BEGIN
+  IF NOT EXISTS(
+    SELECT 1 FROM public.member_accounts
+    WHERE id = p_member_id
+      AND regexp_replace(phone, '[^0-9]', '', 'g') = v_clean_phone
+  ) THEN
+    RAISE EXCEPTION 'ไม่พบสิทธิ์เจ้าของโรงรถ';
+  END IF;
+
+  DELETE FROM public.member_vehicles WHERE id = p_vehicle_id AND member_id = p_member_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.member_set_default_vehicle(
+  p_member_id UUID,
+  p_phone TEXT,
+  p_vehicle_id UUID
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+BEGIN
+  IF NOT EXISTS(
+    SELECT 1 FROM public.member_accounts
+    WHERE id = p_member_id
+      AND regexp_replace(phone, '[^0-9]', '', 'g') = v_clean_phone
+  ) THEN
+    RAISE EXCEPTION 'ไม่พบสิทธิ์เจ้าของโรงรถ';
+  END IF;
+
+  UPDATE public.member_vehicles SET is_default = false WHERE member_id = p_member_id;
+  UPDATE public.member_vehicles SET is_default = true WHERE id = p_vehicle_id AND member_id = p_member_id;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_slot_occupancy(DATE) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.lookup_customer_bookings(TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.member_login(TEXT, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.member_check_duplicate(TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.member_register(TEXT, TEXT, TEXT, TEXT, BOOLEAN, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.member_google_resolve() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.member_google_complete(TEXT, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.member_update_profile(UUID, TEXT, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.member_change_password(UUID, TEXT, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.member_list_vehicles(UUID, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.member_add_vehicle(UUID, TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.member_delete_vehicle(UUID, TEXT, UUID) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.member_set_default_vehicle(UUID, TEXT, UUID) TO anon, authenticated;

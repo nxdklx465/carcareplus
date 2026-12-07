@@ -278,33 +278,44 @@ export async function sendMemberRegistrationOtp(input: RegisterMemberInput): Pro
   }
 
   const sb = getSupabaseClient();
-  const { data: existingPhone, error: phoneErr } = await sb
-    .from('member_accounts')
-    .select('id')
-    .eq('phone', phone)
-    .maybeSingle();
-
-  if (!phoneErr && existingPhone) {
-    throw new Error('เบอร์โทรศัพท์นี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
-  }
-  if (!phoneErr) {
-    const { data: existingEmail } = await sb
-      .from('member_accounts')
-      .select('id')
-      .eq('email', email)
-      .maybeSingle();
-    if (existingEmail) {
-      throw new Error('อีเมลนี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
-    }
-  } else if (!isMissingTableErr(phoneErr)) {
-    throw new Error(phoneErr.message);
-  } else {
-    const localMembers = readLocalMembers();
-    if (localMembers.some((m) => m.phone === phone)) {
+  const dupRpc = await sb.rpc('member_check_duplicate', { p_phone: phone, p_email: email });
+  if (!dupRpc.error && dupRpc.data && typeof dupRpc.data === 'object') {
+    const d = dupRpc.data as { phone_exists?: boolean; email_exists?: boolean };
+    if (d.phone_exists) {
       throw new Error('เบอร์โทรศัพท์นี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
     }
-    if (localMembers.some((m) => m.email.toLowerCase() === email)) {
+    if (d.email_exists) {
       throw new Error('อีเมลนี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
+    }
+  } else {
+    const { data: existingPhone, error: phoneErr } = await sb
+      .from('member_accounts')
+      .select('id')
+      .eq('phone', phone)
+      .maybeSingle();
+
+    if (!phoneErr && existingPhone) {
+      throw new Error('เบอร์โทรศัพท์นี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
+    }
+    if (!phoneErr) {
+      const { data: existingEmail } = await sb
+        .from('member_accounts')
+        .select('id')
+        .eq('email', email)
+        .maybeSingle();
+      if (existingEmail) {
+        throw new Error('อีเมลนี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
+      }
+    } else if (!isMissingTableErr(phoneErr)) {
+      throw new Error(phoneErr.message);
+    } else {
+      const localMembers = readLocalMembers();
+      if (localMembers.some((m) => m.phone === phone)) {
+        throw new Error('เบอร์โทรศัพท์นี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
+      }
+      if (localMembers.some((m) => m.email.toLowerCase() === email)) {
+        throw new Error('อีเมลนี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
+      }
     }
   }
 
@@ -505,7 +516,41 @@ async function createVerifiedMemberRecord(
   const avatarColor = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
   const sb = getSupabaseClient();
 
-  if (sb) {
+  if (sb && isSupabaseConfigured()) {
+    const regRpc = await sb.rpc('member_register', {
+      p_full_name: fullName,
+      p_phone: phone,
+      p_email: email,
+      p_password_hash: passwordHash,
+      p_email_verified: emailVerified,
+      p_avatar_color: avatarColor,
+    });
+
+    if (!regRpc.error && regRpc.data) {
+      const member: MemberAccount = {
+        ...toPublicMember(regRpc.data as Record<string, unknown>),
+        email_verified: emailVerified,
+      };
+      setMemberSession(member);
+      if (
+        input.initialVehicle &&
+        (input.initialVehicle.carModel?.trim() || input.initialVehicle.licensePlate?.trim())
+      ) {
+        await addMemberVehicle(member.id, {
+          label: 'รถคันหลัก',
+          carType: input.initialVehicle.carType,
+          carModel: input.initialVehicle.carModel ?? '',
+          licensePlate: input.initialVehicle.licensePlate ?? '',
+          isDefault: true,
+        });
+      }
+      return member;
+    }
+
+    if (regRpc.error && !String(regRpc.error.message ?? '').includes('member_register')) {
+      throw new Error(regRpc.error.message);
+    }
+
     const { data: existing, error: lookupErr } = await sb
       .from('member_accounts')
       .select('id')
@@ -632,7 +677,22 @@ export async function loginMember(identifierRaw: string, passwordRaw: string): P
 
   const sb = getSupabaseClient();
 
-  if (sb) {
+  if (sb && isSupabaseConfigured()) {
+    const loginRpc = await sb.rpc('member_login', {
+      p_identifier: isEmailLogin ? email : phone,
+      p_password_hash: isEmailLogin ? '' : hashMemberPassword(phone, password),
+      p_plain_password: password,
+    });
+
+    if (!loginRpc.error) {
+      if (!loginRpc.data) {
+        throw new Error('เบอร์โทร/อีเมล หรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+      }
+      const member = toPublicMember(loginRpc.data as Record<string, unknown>);
+      setMemberSession(member);
+      return member;
+    }
+
     const query = sb
       .from('member_accounts')
       .select('id, full_name, phone, email, email_verified, password_hash, avatar_color, created_at');
@@ -704,7 +764,21 @@ export async function updateMemberProfile(
     payload.password_hash = hashMemberPassword(updates.phone, updates.newPassword.trim());
   }
 
-  if (sb) {
+  if (sb && isSupabaseConfigured()) {
+    if (updates.fullName !== undefined || updates.email !== undefined) {
+      const profRpc = await sb.rpc('member_update_profile', {
+        p_member_id: memberId,
+        p_phone: normalizePhone(updates.phone),
+        p_full_name: updates.fullName?.trim() ?? getMemberSession()?.full_name ?? '',
+        p_email: updates.email !== undefined ? updates.email.trim().toLowerCase() : null,
+      });
+      if (!profRpc.error && profRpc.data) {
+        const updated = toPublicMember(profRpc.data as Record<string, unknown>);
+        setMemberSession(updated);
+        return updated;
+      }
+    }
+
     const { data, error } = await sb
       .from('member_accounts')
       .update(payload)
@@ -741,7 +815,17 @@ export async function updateMemberProfile(
 
 export async function listMemberVehicles(memberId: string): Promise<MemberVehicle[]> {
   const sb = getSupabaseClient();
-  if (sb) {
+  const sessionPhone = getMemberSession()?.phone ?? '';
+  if (sb && isSupabaseConfigured()) {
+    if (sessionPhone) {
+      const rpcRes = await sb.rpc('member_list_vehicles', {
+        p_member_id: memberId,
+        p_phone: normalizePhone(sessionPhone),
+      });
+      if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+        return rpcRes.data as MemberVehicle[];
+      }
+    }
     const { data, error } = await sb
       .from('member_vehicles')
       .select('*')
@@ -779,7 +863,22 @@ export async function addMemberVehicle(
   }
 
   const sb = getSupabaseClient();
-  if (sb) {
+  const sessionPhone = getMemberSession()?.phone ?? '';
+  if (sb && isSupabaseConfigured()) {
+    if (sessionPhone) {
+      const rpcRes = await sb.rpc('member_add_vehicle', {
+        p_member_id: memberId,
+        p_phone: normalizePhone(sessionPhone),
+        p_label: (input.label ?? '').trim() || carModel || licensePlate,
+        p_car_type: input.carType,
+        p_car_model: carModel,
+        p_license_plate: licensePlate,
+        p_is_default: Boolean(input.isDefault),
+      });
+      if (!rpcRes.error && rpcRes.data) {
+        return rpcRes.data as MemberVehicle;
+      }
+    }
     if (input.isDefault) {
       await sb.from('member_vehicles').update({ is_default: false }).eq('member_id', memberId);
     }
@@ -824,7 +923,16 @@ export async function addMemberVehicle(
 
 export async function setDefaultMemberVehicle(memberId: string, vehicleId: string): Promise<void> {
   const sb = getSupabaseClient();
-  if (sb) {
+  const sessionPhone = getMemberSession()?.phone ?? '';
+  if (sb && isSupabaseConfigured()) {
+    if (sessionPhone) {
+      const rpcRes = await sb.rpc('member_set_default_vehicle', {
+        p_member_id: memberId,
+        p_phone: normalizePhone(sessionPhone),
+        p_vehicle_id: vehicleId,
+      });
+      if (!rpcRes.error) return;
+    }
     const { error } = await sb
       .from('member_vehicles')
       .update({ is_default: false })
@@ -848,7 +956,16 @@ export async function setDefaultMemberVehicle(memberId: string, vehicleId: strin
 
 export async function removeMemberVehicle(memberId: string, vehicleId: string): Promise<void> {
   const sb = getSupabaseClient();
-  if (sb) {
+  const sessionPhone = getMemberSession()?.phone ?? '';
+  if (sb && isSupabaseConfigured()) {
+    if (sessionPhone) {
+      const rpcRes = await sb.rpc('member_delete_vehicle', {
+        p_member_id: memberId,
+        p_phone: normalizePhone(sessionPhone),
+        p_vehicle_id: vehicleId,
+      });
+      if (!rpcRes.error) return;
+    }
     const { error } = await sb
       .from('member_vehicles')
       .delete()
@@ -1144,21 +1261,31 @@ export async function resolveGoogleMemberSession(): Promise<GoogleSessionResolut
       'สมาชิกใหม่',
   ).trim();
 
-  // Look up existing member by email
-  const { data: existing, error: findErr } = await sb
-    .from('member_accounts')
-    .select('*')
-    .ilike('email', cleanEmail)
-    .maybeSingle();
-
-  if (!findErr && existing) {
-    const member = toPublicMember(existing as Record<string, unknown>);
-    if (!member.email_verified) {
-      await sb.from('member_accounts').update({ email_verified: true }).eq('id', member.id);
-      member.email_verified = true;
-    }
+  // Look up existing member via secure RPC (verified server-side via JWT email)
+  const rpcRes = await sb.rpc('member_google_resolve');
+  if (!rpcRes.error && rpcRes.data) {
+    const member = toPublicMember(rpcRes.data as Record<string, unknown>);
     setMemberSession(member);
     return { status: 'signed_in', member };
+  }
+
+  // Fallback for legacy schema before re-running database.sql
+  if (rpcRes.error) {
+    const { data: existing, error: findErr } = await sb
+      .from('member_accounts')
+      .select('*')
+      .ilike('email', cleanEmail)
+      .maybeSingle();
+
+    if (!findErr && existing) {
+      const member = toPublicMember(existing as Record<string, unknown>);
+      if (!member.email_verified) {
+        await sb.from('member_accounts').update({ email_verified: true }).eq('id', member.id);
+        member.email_verified = true;
+      }
+      setMemberSession(member);
+      return { status: 'signed_in', member };
+    }
   }
 
   return {
@@ -1197,7 +1324,32 @@ export async function completeGoogleMemberRegistration(input: {
 
   const sb = getSupabaseClient();
   if (sb && isSupabaseConfigured()) {
-    // If phone already exists, link verified Google email to that member account
+    const randomPass = hashMemberPassword(cleanPhone, `google-${Date.now()}-${Math.random()}`);
+    const avatarColor = AVATAR_COLORS[cleanPhone.charCodeAt(cleanPhone.length - 1) % AVATAR_COLORS.length];
+
+    const rpcRes = await sb.rpc('member_google_complete', {
+      p_full_name: cleanName,
+      p_phone: cleanPhone,
+      p_password_hash: randomPass,
+      p_avatar_color: avatarColor,
+    });
+    if (!rpcRes.error && rpcRes.data) {
+      const member = toPublicMember(rpcRes.data as Record<string, unknown>);
+      setMemberSession(member);
+      void recordAuditLog({
+        category: 'member',
+        action: 'member_registered_google',
+        actor: member.full_name,
+        targetRef: member.phone,
+        summary: `สมัครสมาชิกด้วย Google: ${member.full_name} (${member.email})`,
+      });
+      return member;
+    }
+    if (rpcRes.error && !String(rpcRes.error.message ?? '').includes('member_google_complete')) {
+      throw new Error(rpcRes.error.message);
+    }
+
+    // Legacy fallback before re-running database.sql
     const { data: byPhone } = await sb
       .from('member_accounts')
       .select('*')
@@ -1221,8 +1373,6 @@ export async function completeGoogleMemberRegistration(input: {
       return member;
     }
 
-    const randomPass = hashMemberPassword(cleanPhone, `google-${Date.now()}-${Math.random()}`);
-    const avatarColor = AVATAR_COLORS[cleanPhone.charCodeAt(cleanPhone.length - 1) % AVATAR_COLORS.length];
     const { data: created, error: insErr } = await sb
       .from('member_accounts')
       .insert({
