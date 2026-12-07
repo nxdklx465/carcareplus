@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { motion } from 'framer-motion';
 import {
   AlertCircle,
   Award,
@@ -49,6 +50,7 @@ import {
   type LoyaltySummary,
   type SavedVehicle,
 } from '@/types/booking';
+import { useAuth } from '../AuthProvider';
 import { useShop } from '../ShopProvider';
 
 const PROGRESS_STEPS = [
@@ -66,6 +68,7 @@ function getStepIndex(status: Booking['status']): number {
 
 export function StatusChecker() {
   const { shop } = useShop();
+  const { member } = useAuth();
   const searchParams = useSearchParams();
   const initialPhone = searchParams.get('phone') ?? '';
   const initialCode = searchParams.get('code') ?? '';
@@ -136,8 +139,11 @@ export function StatusChecker() {
   useEffect(() => {
     if (initialPhone || initialCode) {
       void runSearch(initialPhone || initialCode);
+    } else if (member && !searched) {
+      setQueryInput(member.phone);
+      void runSearch(member.phone);
     }
-  }, [initialPhone, initialCode, runSearch]);
+  }, [initialPhone, initialCode, member, searched, runSearch]);
 
   useEffect(() => {
     if (!searched || !activeQuery.trim()) return;
@@ -318,8 +324,11 @@ export function StatusChecker() {
             {Array.from({ length: loyalty.target }, (_, idx) => {
               const filled = idx < loyalty.currentStamps;
               return (
-                <div
+                <motion.div
                   key={idx}
+                  initial={{ scale: 0.85, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ delay: idx * 0.03 }}
                   className={`flex h-10 items-center justify-center rounded-xl border text-xs font-bold tabular-nums ${
                     filled
                       ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
@@ -327,7 +336,7 @@ export function StatusChecker() {
                   }`}
                 >
                   {filled ? <Check className="h-4 w-4" /> : idx + 1}
-                </div>
+                </motion.div>
               );
             })}
           </div>
@@ -387,9 +396,12 @@ export function StatusChecker() {
             const isCancelling = cancellingId === booking.id;
 
             return (
-              <article
+              <motion.article
                 key={booking.id}
-                className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.28 }}
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -424,24 +436,42 @@ export function StatusChecker() {
                   </div>
                 ) : (
                   <div className="mt-5 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-4">
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="relative grid grid-cols-3 gap-2">
+                      {/* Animated Progress Track */}
+                      <div className="pointer-events-none absolute left-[16%] right-[16%] top-5 h-1 rounded-full bg-slate-200">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{
+                            width: currentStep <= 0 ? '0%' : currentStep === 1 ? '50%' : '100%',
+                          }}
+                          transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+                          className={`h-full rounded-full ${
+                            currentStep === 2 ? 'bg-emerald-600' : 'bg-[#1D4ED8]'
+                          }`}
+                        />
+                      </div>
+
                       {PROGRESS_STEPS.map((st, idx) => {
                         const Icon = st.icon;
                         const reached = idx <= currentStep;
                         const isActive = idx === currentStep;
                         return (
-                          <div key={st.key} className="flex flex-col items-center text-center">
-                            <div
+                          <div key={st.key} className="relative z-10 flex flex-col items-center text-center">
+                            <motion.div
+                              animate={isActive ? { scale: [1, 1.06, 1] } : { scale: 1 }}
+                              transition={
+                                isActive ? { duration: 2, repeat: Infinity, ease: 'easeInOut' } : {}
+                              }
                               className={`flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${
                                 isActive
-                                  ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                                  ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white shadow-sm ring-4 ring-blue-100'
                                   : reached
                                     ? 'border-emerald-600 bg-emerald-600 text-white'
                                     : 'border-slate-200 bg-white text-slate-400'
                               }`}
                             >
                               <Icon className="h-5 w-5" />
-                            </div>
+                            </motion.div>
                             <span
                               className={`mt-2 text-xs font-semibold sm:text-sm ${
                                 reached ? 'text-[#0F172A]' : 'text-slate-400'
@@ -539,7 +569,7 @@ export function StatusChecker() {
                     )}
                   </div>
                 )}
-              </article>
+              </motion.article>
             );
           })}
         </div>

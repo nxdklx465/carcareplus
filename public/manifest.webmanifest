@@ -1,0 +1,47 @@
+{
+  "name": "ร้านเล็กคาร์แคร์และประดับยนต์",
+  "short_name": "เล็กคาร์แคร์+",
+  "description": "แอปจองคิวล้างรถ ประดับยนต์ เช็กสถานะคิวสด และสะสมแต้ม ร้านเล็กคาร์แคร์และประดับยนต์ นครปฐม",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0F172A",
+  "lang": "th",
+  "categories": ["lifestyle", "utilities"],
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "จองคิวล้างรถ",
+      "short_name": "จองคิว",
+      "url": "./",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "เช็กสถานะคิวสด",
+      "short_name": "เช็กสถานะ",
+      "url": "./status/",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "บัญชีสมาชิก",
+      "short_name": "สมาชิก",
+      "url": "./account/",
+      "icons": [{ "src": "icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

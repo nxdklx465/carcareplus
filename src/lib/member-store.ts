@@ -1,0 +1,561 @@
+'use client';
+
+import { isValidThaiPhone, normalizePhone } from '@/lib/date-utils';
+import { getSupabaseClient } from '@/lib/supabase';
+import type { CarType, MemberAccount, MemberVehicle } from '@/types/booking';
+
+const SESSION_KEY = 'lek_carcare_member_session_v1';
+const LOCAL_MEMBERS_KEY = 'lek_carcare_local_members_v1';
+const LOCAL_VEHICLES_KEY = 'lek_carcare_local_member_vehicles_v1';
+const AUTH_EVENT = 'lek-carcare-auth-change';
+
+const AVATAR_COLORS = ['#1D4ED8', '#0F172A', '#0369A1', '#047857', '#B45309'];
+
+interface StoredLocalMember extends MemberAccount {
+  password_hash: string;
+}
+
+// Pure-JS SHA-256 so hashing works identically over HTTPS, localhost, and LAN HTTP
+function sha256Hex(message: string): string {
+  const utf8 = new TextEncoder().encode(message);
+  const K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ]);
+  const H = new Uint32Array([
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ]);
+
+  const bitLen = utf8.length * 8;
+  const paddedLen = Math.ceil((utf8.length + 9) / 64) * 64;
+  const data = new Uint8Array(paddedLen);
+  data.set(utf8);
+  data[utf8.length] = 0x80;
+  const view = new DataView(data.buffer);
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+  const W = new Uint32Array(64);
+  const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
+
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let i = 0; i < 16; i++) {
+      W[i] = view.getUint32(offset + i * 4, false);
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(W[i - 15], 7) ^ rotr(W[i - 15], 18) ^ (W[i - 15] >>> 3);
+      const s1 = rotr(W[i - 2], 17) ^ rotr(W[i - 2], 19) ^ (W[i - 2] >>> 10);
+      W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+    }
+
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + K[i] + W[i]) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+
+    H[0] = (H[0] + a) >>> 0;
+    H[1] = (H[1] + b) >>> 0;
+    H[2] = (H[2] + c) >>> 0;
+    H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0;
+    H[5] = (H[5] + f) >>> 0;
+    H[6] = (H[6] + g) >>> 0;
+    H[7] = (H[7] + h) >>> 0;
+  }
+
+  return Array.from(H)
+    .map((v) => v.toString(16).padStart(8, '0'))
+    .join('');
+}
+
+export function hashMemberPassword(phone: string, password: string): string {
+  const cleanPhone = normalizePhone(phone);
+  return sha256Hex(`lekcarcare-v1:${cleanPhone}:${password.trim()}`);
+}
+
+function makeUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `m-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function isMissingTableErr(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = String((err as { code?: string }).code ?? '');
+  const msg = String((err as { message?: string }).message ?? '').toLowerCase();
+  return code === 'PGRST205' || code === '42P01' || msg.includes('member_accounts') || msg.includes('member_vehicles');
+}
+
+function emitAuthChange(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(AUTH_EVENT));
+  }
+}
+
+export function subscribeAuthChange(cb: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener(AUTH_EVENT, cb);
+  return () => window.removeEventListener(AUTH_EVENT, cb);
+}
+
+function readLocalMembers(): StoredLocalMember[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_MEMBERS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed as StoredLocalMember[];
+    }
+  } catch {
+    // Seed default below
+  }
+
+  const demo: StoredLocalMember = {
+    id: 'demo-member-001',
+    full_name: 'คุณต้น (สมาชิกตัวอย่าง)',
+    phone: '0812345678',
+    email: 'demo@lekcarcare.local',
+    password_hash: hashMemberPassword('0812345678', '123456'),
+    avatar_color: '#1D4ED8',
+    created_at: new Date().toISOString(),
+  };
+  writeLocalMembers([demo]);
+  const existingVehicles = readLocalVehiclesRaw();
+  if (existingVehicles.length === 0) {
+    writeLocalVehicles([
+      {
+        id: 'demo-vehicle-001',
+        member_id: demo.id,
+        label: 'รถคันหลัก',
+        car_type: 'sedan',
+        car_model: 'Honda Civic สีขาว',
+        license_plate: 'กข 1234 นครปฐม',
+        is_default: true,
+        created_at: new Date().toISOString(),
+      },
+    ]);
+  }
+  return [demo];
+}
+
+function writeLocalMembers(list: StoredLocalMember[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LOCAL_MEMBERS_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+function readLocalVehiclesRaw(): MemberVehicle[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_VEHICLES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as MemberVehicle[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalVehicles(list: MemberVehicle[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LOCAL_VEHICLES_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+function toPublicMember(row: Record<string, unknown>): MemberAccount {
+  return {
+    id: String(row.id),
+    full_name: String(row.full_name ?? ''),
+    phone: String(row.phone ?? ''),
+    email: String(row.email ?? ''),
+    avatar_color: String(row.avatar_color ?? '#1D4ED8'),
+    created_at: String(row.created_at ?? new Date().toISOString()),
+  };
+}
+
+export function getMemberSession(): MemberAccount | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as MemberAccount;
+    if (!parsed?.id || !parsed?.phone) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function setMemberSession(member: MemberAccount | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!member) {
+      window.localStorage.removeItem(SESSION_KEY);
+    } else {
+      window.localStorage.setItem(SESSION_KEY, JSON.stringify(member));
+    }
+    emitAuthChange();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export interface RegisterMemberInput {
+  fullName: string;
+  phone: string;
+  email?: string;
+  password: string;
+  initialVehicle?: {
+    carType: CarType;
+    carModel?: string;
+    licensePlate?: string;
+  };
+}
+
+export async function registerMember(input: RegisterMemberInput): Promise<MemberAccount> {
+  const fullName = input.fullName.trim();
+  const phone = normalizePhone(input.phone);
+  const email = (input.email ?? '').trim().toLowerCase();
+  const password = input.password.trim();
+
+  if (fullName.length < 2) throw new Error('กรุณากรอกชื่อ-นามสกุล อย่างน้อย 2 ตัวอักษร');
+  if (!isValidThaiPhone(phone)) throw new Error('กรุณากรอกเบอร์โทรศัพท์ 9–10 หลักให้ถูกต้อง');
+  if (password.length < 4) throw new Error('กรุณาตั้งรหัสผ่านอย่างน้อย 4 ตัวอักษร');
+
+  const passwordHash = hashMemberPassword(phone, password);
+  const avatarColor = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data: existing, error: lookupErr } = await sb
+      .from('member_accounts')
+      .select('id')
+      .eq('phone', phone)
+      .maybeSingle();
+
+    if (!lookupErr) {
+      if (existing) {
+        throw new Error('เบอร์โทรศัพท์นี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
+      }
+
+      const { data: inserted, error: insertErr } = await sb
+        .from('member_accounts')
+        .insert({
+          full_name: fullName,
+          phone,
+          email,
+          password_hash: passwordHash,
+          avatar_color: avatarColor,
+        })
+        .select('id, full_name, phone, email, avatar_color, created_at')
+        .single();
+
+      if (insertErr) throw new Error(insertErr.message);
+
+      const member = toPublicMember(inserted as Record<string, unknown>);
+      if (input.initialVehicle && (input.initialVehicle.carModel?.trim() || input.initialVehicle.licensePlate?.trim())) {
+        await addMemberVehicle(member.id, {
+          label: 'รถคันหลัก',
+          carType: input.initialVehicle.carType,
+          carModel: input.initialVehicle.carModel ?? '',
+          licensePlate: input.initialVehicle.licensePlate ?? '',
+          isDefault: true,
+        });
+      }
+      setMemberSession(member);
+      return member;
+    }
+
+    if (!isMissingTableErr(lookupErr)) {
+      throw new Error(lookupErr.message);
+    }
+  }
+
+  // Local fallback if Supabase is offline or member_accounts table not yet created
+  const localMembers = readLocalMembers();
+  if (localMembers.some((m) => m.phone === phone)) {
+    throw new Error('เบอร์โทรศัพท์นี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
+  }
+  const newMember: StoredLocalMember = {
+    id: makeUuid(),
+    full_name: fullName,
+    phone,
+    email,
+    password_hash: passwordHash,
+    avatar_color: avatarColor,
+    created_at: new Date().toISOString(),
+  };
+  writeLocalMembers([newMember, ...localMembers]);
+
+  if (input.initialVehicle && (input.initialVehicle.carModel?.trim() || input.initialVehicle.licensePlate?.trim())) {
+    const vehicles = readLocalVehiclesRaw();
+    writeLocalVehicles([
+      {
+        id: makeUuid(),
+        member_id: newMember.id,
+        label: 'รถคันหลัก',
+        car_type: input.initialVehicle.carType,
+        car_model: (input.initialVehicle.carModel ?? '').trim(),
+        license_plate: (input.initialVehicle.licensePlate ?? '').trim(),
+        is_default: true,
+        created_at: new Date().toISOString(),
+      },
+      ...vehicles,
+    ]);
+  }
+
+  const pub = toPublicMember(newMember as unknown as Record<string, unknown>);
+  setMemberSession(pub);
+  return pub;
+}
+
+export async function loginMember(phoneRaw: string, passwordRaw: string): Promise<MemberAccount> {
+  const phone = normalizePhone(phoneRaw);
+  const password = passwordRaw.trim();
+  if (!isValidThaiPhone(phone)) throw new Error('กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง');
+  if (!password) throw new Error('กรุณากรอกรหัสผ่าน');
+
+  const expectedHash = hashMemberPassword(phone, password);
+  const sb = getSupabaseClient();
+
+  if (sb) {
+    const { data, error } = await sb
+      .from('member_accounts')
+      .select('id, full_name, phone, email, password_hash, avatar_color, created_at')
+      .eq('phone', phone)
+      .maybeSingle();
+
+    if (!error) {
+      if (!data) {
+        throw new Error('ไม่พบบัญชีสมาชิกสำหรับเบอร์โทรนี้ กรุณาสมัครสมาชิกก่อน');
+      }
+      if (String(data.password_hash) !== expectedHash) {
+        throw new Error('รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+      }
+      const member = toPublicMember(data as Record<string, unknown>);
+      setMemberSession(member);
+      return member;
+    }
+
+    if (!isMissingTableErr(error)) {
+      throw new Error(error.message);
+    }
+  }
+
+  const localMembers = readLocalMembers();
+  const found = localMembers.find((m) => m.phone === phone);
+  if (!found) {
+    throw new Error('ไม่พบบัญชีสมาชิกสำหรับเบอร์โทรนี้ กรุณาสมัครสมาชิกก่อน');
+  }
+  if (found.password_hash !== expectedHash) {
+    throw new Error('รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+  }
+  const pub = toPublicMember(found as unknown as Record<string, unknown>);
+  setMemberSession(pub);
+  return pub;
+}
+
+export async function updateMemberProfile(
+  memberId: string,
+  updates: { fullName?: string; email?: string; newPassword?: string; phone: string },
+): Promise<MemberAccount> {
+  const sb = getSupabaseClient();
+  const payload: Record<string, unknown> = {};
+  if (updates.fullName !== undefined) {
+    if (updates.fullName.trim().length < 2) throw new Error('ชื่อต้องมีอย่างน้อย 2 ตัวอักษร');
+    payload.full_name = updates.fullName.trim();
+  }
+  if (updates.email !== undefined) {
+    payload.email = updates.email.trim().toLowerCase();
+  }
+  if (updates.newPassword !== undefined && updates.newPassword.trim() !== '') {
+    if (updates.newPassword.trim().length < 4) throw new Error('รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร');
+    payload.password_hash = hashMemberPassword(updates.phone, updates.newPassword.trim());
+  }
+
+  if (sb) {
+    const { data, error } = await sb
+      .from('member_accounts')
+      .update(payload)
+      .eq('id', memberId)
+      .select('id, full_name, phone, email, avatar_color, created_at')
+      .single();
+
+    if (!error && data) {
+      const updated = toPublicMember(data as Record<string, unknown>);
+      setMemberSession(updated);
+      return updated;
+    }
+    if (error && !isMissingTableErr(error)) {
+      throw new Error(error.message);
+    }
+  }
+
+  const list = readLocalMembers();
+  const idx = list.findIndex((m) => m.id === memberId);
+  if (idx === -1) throw new Error('ไม่พบข้อมูลบัญชีสมาชิก');
+  const next: StoredLocalMember = {
+    ...list[idx],
+    full_name: typeof payload.full_name === 'string' ? payload.full_name : list[idx].full_name,
+    email: typeof payload.email === 'string' ? payload.email : list[idx].email,
+    password_hash:
+      typeof payload.password_hash === 'string' ? payload.password_hash : list[idx].password_hash,
+  };
+  list[idx] = next;
+  writeLocalMembers(list);
+  const pub = toPublicMember(next as unknown as Record<string, unknown>);
+  setMemberSession(pub);
+  return pub;
+}
+
+export async function listMemberVehicles(memberId: string): Promise<MemberVehicle[]> {
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { data, error } = await sb
+      .from('member_vehicles')
+      .select('*')
+      .eq('member_id', memberId)
+      .order('is_default', { ascending: false })
+      .order('created_at', { ascending: false });
+
+    if (!error && data) {
+      return data as MemberVehicle[];
+    }
+    if (error && !isMissingTableErr(error)) {
+      throw new Error(error.message);
+    }
+  }
+
+  return readLocalVehiclesRaw()
+    .filter((v) => v.member_id === memberId)
+    .sort((a, b) => Number(b.is_default) - Number(a.is_default));
+}
+
+export async function addMemberVehicle(
+  memberId: string,
+  input: {
+    label?: string;
+    carType: CarType;
+    carModel: string;
+    licensePlate: string;
+    isDefault?: boolean;
+  },
+): Promise<MemberVehicle> {
+  const carModel = input.carModel.trim();
+  const licensePlate = input.licensePlate.trim();
+  if (!carModel && !licensePlate) {
+    throw new Error('กรุณาระบุรุ่นรถหรือทะเบียนรถอย่างน้อย 1 ช่อง');
+  }
+
+  const sb = getSupabaseClient();
+  if (sb) {
+    if (input.isDefault) {
+      await sb.from('member_vehicles').update({ is_default: false }).eq('member_id', memberId);
+    }
+    const { data, error } = await sb
+      .from('member_vehicles')
+      .insert({
+        member_id: memberId,
+        label: (input.label ?? '').trim() || carModel || licensePlate,
+        car_type: input.carType,
+        car_model: carModel,
+        license_plate: licensePlate,
+        is_default: Boolean(input.isDefault),
+      })
+      .select('*')
+      .single();
+
+    if (!error && data) {
+      return data as MemberVehicle;
+    }
+    if (error && !isMissingTableErr(error)) {
+      throw new Error(error.message);
+    }
+  }
+
+  const existing = readLocalVehiclesRaw();
+  const nextList = input.isDefault
+    ? existing.map((v) => (v.member_id === memberId ? { ...v, is_default: false } : v))
+    : existing;
+  const created: MemberVehicle = {
+    id: makeUuid(),
+    member_id: memberId,
+    label: (input.label ?? '').trim() || carModel || licensePlate,
+    car_type: input.carType,
+    car_model: carModel,
+    license_plate: licensePlate,
+    is_default: Boolean(input.isDefault) || !existing.some((v) => v.member_id === memberId),
+    created_at: new Date().toISOString(),
+  };
+  writeLocalVehicles([created, ...nextList]);
+  return created;
+}
+
+export async function setDefaultMemberVehicle(memberId: string, vehicleId: string): Promise<void> {
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { error } = await sb
+      .from('member_vehicles')
+      .update({ is_default: false })
+      .eq('member_id', memberId);
+    if (!error) {
+      await sb
+        .from('member_vehicles')
+        .update({ is_default: true })
+        .eq('id', vehicleId)
+        .eq('member_id', memberId);
+      return;
+    }
+    if (!isMissingTableErr(error)) throw new Error(error.message);
+  }
+
+  const updated = readLocalVehiclesRaw().map((v) =>
+    v.member_id === memberId ? { ...v, is_default: v.id === vehicleId } : v,
+  );
+  writeLocalVehicles(updated);
+}
+
+export async function removeMemberVehicle(memberId: string, vehicleId: string): Promise<void> {
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { error } = await sb
+      .from('member_vehicles')
+      .delete()
+      .eq('id', vehicleId)
+      .eq('member_id', memberId);
+    if (!error) return;
+    if (!isMissingTableErr(error)) throw new Error(error.message);
+  }
+
+  writeLocalVehicles(
+    readLocalVehiclesRaw().filter((v) => !(v.member_id === memberId && v.id === vehicleId)),
+  );
+}

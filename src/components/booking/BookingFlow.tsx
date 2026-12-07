@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertCircle,
   ArrowLeft,
@@ -17,6 +18,7 @@ import {
   Clock,
   Droplets,
   Loader2,
+  LogIn,
   MapPin,
   MessageSquareText,
   Navigation,
@@ -25,6 +27,7 @@ import {
   SearchCheck,
   ShieldCheck,
   Sparkles,
+  Star,
   Trash2,
   Truck,
   User,
@@ -54,6 +57,7 @@ import {
   removeSavedVehicle,
   upsertSavedVehicle,
 } from '@/lib/saved-vehicles';
+import { addMemberVehicle } from '@/lib/member-store';
 import { DEFAULT_ANNOUNCEMENT, toTelHref } from '@/lib/shop-info';
 import { getSupabaseSqlEditorUrl } from '@/lib/supabase';
 import {
@@ -66,6 +70,7 @@ import {
   type ClosedDate,
   type DailyAvailability,
   type GalleryItem,
+  type MemberVehicle,
   type SavedVehicle,
   type ServiceCategory,
   type ServicePackage,
@@ -73,6 +78,7 @@ import {
   type TodayLiveSnapshot,
 } from '@/types/booking';
 import { AnnouncementBanner } from '../AnnouncementBanner';
+import { useAuth } from '../AuthProvider';
 import { useShop } from '../ShopProvider';
 import { BookingTicket } from './BookingTicket';
 import { ThaiCalendar } from './ThaiCalendar';
@@ -101,6 +107,7 @@ function CarIcon({ type, className }: { type: CarType; className?: string }) {
 
 export function BookingFlow() {
   const { shop: shopSettings, refreshShop } = useShop();
+  const { member, vehicles: memberVehicles, refreshVehicles } = useAuth();
   const dataMode = getDataMode();
   const sqlEditorUrl = useMemo(() => getSupabaseSqlEditorUrl(), []);
 
@@ -147,6 +154,27 @@ export function BookingFlow() {
   useEffect(() => {
     setSavedVehicles(listSavedVehicles());
   }, []);
+
+  // Auto-fill member info and handle ?vehicleId= deep link from /account
+  useEffect(() => {
+    if (!member) return;
+    setCustomerName((prev) => prev || member.full_name);
+    setCustomerPhone((prev) => prev || member.phone);
+
+    if (typeof window !== 'undefined' && memberVehicles.length > 0) {
+      const params = new URLSearchParams(window.location.search);
+      const vid = params.get('vehicleId');
+      if (vid) {
+        const chosen = memberVehicles.find((v) => v.id === vid);
+        if (chosen) {
+          setCarType(chosen.car_type);
+          setCarModel(chosen.car_model);
+          setLicensePlate(chosen.license_plate);
+          setStep(2);
+        }
+      }
+    }
+  }, [member, memberVehicles]);
 
   useEffect(() => {
     let active = true;
@@ -267,6 +295,19 @@ export function BookingFlow() {
     scrollToBooking();
   };
 
+  const handleApplyMemberVehicle = (veh: MemberVehicle) => {
+    setCarType(veh.car_type);
+    if (member) {
+      setCustomerName(member.full_name);
+      setCustomerPhone(member.phone);
+    }
+    setLicensePlate(veh.license_plate);
+    setCarModel(veh.car_model);
+    setErrorMsg(null);
+    setStep(2);
+    scrollToBooking();
+  };
+
   const handleDeleteSavedVehicle = (id: string) => {
     setSavedVehicles(removeSavedVehicle(id));
   };
@@ -370,6 +411,26 @@ export function BookingFlow() {
             license_plate: licensePlate.trim(),
           }),
         );
+
+        if (member && (carModel.trim() || licensePlate.trim())) {
+          const existsInGarage = memberVehicles.some(
+            (v) =>
+              v.car_type === carType &&
+              v.license_plate.trim().toLowerCase() === licensePlate.trim().toLowerCase() &&
+              v.car_model.trim().toLowerCase() === carModel.trim().toLowerCase(),
+          );
+          if (!existsInGarage) {
+            void addMemberVehicle(member.id, {
+              label: carModel.trim() || licensePlate.trim(),
+              carType,
+              carModel: carModel.trim(),
+              licensePlate: licensePlate.trim(),
+              isDefault: memberVehicles.length === 0,
+            })
+              .then(() => refreshVehicles())
+              .catch(() => {});
+          }
+        }
       }
 
       setCreatedBooking(booking);
@@ -442,7 +503,12 @@ export function BookingFlow() {
       )}
 
       {/* Editorial Studio Hero + Live Shop Status Board */}
-      <section className="mb-7 overflow-hidden rounded-3xl border border-slate-200 bg-white">
+      <motion.section
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+        className="mb-7 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm"
+      >
         <div className="grid grid-cols-1 lg:grid-cols-12">
           {/* Left: Clean Editorial Brand Panel */}
           <div className="bg-[#0F172A] p-6 text-white sm:p-8 lg:col-span-7">
@@ -600,7 +666,7 @@ export function BookingFlow() {
             </div>
           </div>
         </div>
-      </section>
+      </motion.section>
 
       {/* Main Booking Anchor */}
       <div id="booking-section" className="scroll-mt-20">
@@ -628,16 +694,23 @@ export function BookingFlow() {
                       setErrorMsg(null);
                     }
                   }}
-                  className={`flex flex-col items-center gap-1.5 rounded-xl px-2 py-2 text-center transition-colors sm:flex-row sm:justify-center sm:gap-2.5 ${
+                  className={`relative flex flex-col items-center gap-1.5 rounded-xl px-2 py-2 text-center transition-colors sm:flex-row sm:justify-center sm:gap-2.5 ${
                     isCurrent
-                      ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                      ? 'text-[#1D4ED8]'
                       : isCompleted
                         ? 'text-[#0F172A] hover:bg-slate-50'
                         : 'cursor-not-allowed text-slate-400'
                   }`}
                 >
+                  {isCurrent && (
+                    <motion.span
+                      layoutId="booking-step-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 rounded-xl bg-[#EFF6FF]"
+                    />
+                  )}
                   <span
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${
+                    className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums transition-colors ${
                       isCurrent
                         ? 'bg-[#1D4ED8] text-white'
                         : isCompleted
@@ -647,7 +720,7 @@ export function BookingFlow() {
                   >
                     {isCompleted ? <Check className="h-4 w-4" /> : item.num}
                   </span>
-                  <span className="text-xs font-semibold sm:text-sm">{item.label}</span>
+                  <span className="relative z-10 text-xs font-semibold sm:text-sm">{item.label}</span>
                 </button>
               );
             })}
@@ -662,11 +735,104 @@ export function BookingFlow() {
           </div>
         )}
 
-        {/* STEP 1: Saved Garage + Select Car Type + Quick Price Preview + Trust Strip + Gallery */}
+        {/* STEP 1: Member Cloud Garage + Saved Garage + Select Car Type + Quick Price Preview + Trust Strip + Gallery */}
         {step === 1 && (
-          <div className="space-y-8">
-            {/* 1-Tap Saved Vehicles (Zero Login Needed!) */}
-            {savedVehicles.length > 0 && (
+          <motion.div
+            key="step-1"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25 }}
+            className="space-y-8"
+          >
+            {/* Member Cloud Garage OR Optional Member Login Callout */}
+            {member ? (
+              <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="flex h-9 w-9 items-center justify-center rounded-xl text-sm font-bold text-white"
+                      style={{ backgroundColor: member.avatar_color || '#1D4ED8' }}
+                    >
+                      {member.full_name.trim().charAt(0).toUpperCase() || 'ส'}
+                    </span>
+                    <div>
+                      <h2 className="text-sm font-bold text-[#0F172A] sm:text-base">
+                        สวัสดีครับ {member.full_name} • โรงรถสมาชิกของคุณ
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        แตะเลือกรถเพื่อจองคิวทันที (กรอกชื่อ เบอร์ และทะเบียนให้อัตโนมัติ)
+                      </p>
+                    </div>
+                  </div>
+                  <Link
+                    href="/account"
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-bold text-[#1D4ED8] hover:bg-blue-50"
+                  >
+                    <span>จัดการโรงรถ / แต้มสะสม</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+
+                {memberVehicles.length > 0 && (
+                  <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {memberVehicles.map((veh) => (
+                      <motion.button
+                        key={veh.id}
+                        type="button"
+                        whileHover={{ y: -1 }}
+                        whileTap={{ scale: 0.98 }}
+                        onClick={() => handleApplyMemberVehicle(veh)}
+                        className="flex items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-[#EFF6FF]/60 p-3.5 text-left transition-colors hover:border-[#1D4ED8] hover:bg-[#EFF6FF]"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1D4ED8] text-white">
+                            <CarIcon type={veh.car_type} className="h-5 w-5" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-[#0F172A]">
+                              {veh.car_model || veh.label || CAR_TYPE_LABELS[veh.car_type]}
+                            </p>
+                            <p className="truncate text-xs text-slate-600">
+                              {CAR_TYPE_LABELS[veh.car_type]}
+                              {veh.license_plate ? ` • ${veh.license_plate}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        {veh.is_default && (
+                          <Star className="h-4 w-4 shrink-0 fill-[#1D4ED8] text-[#1D4ED8]" />
+                        )}
+                      </motion.button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3.5">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EFF6FF] text-[#1D4ED8]">
+                    <LogIn className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-sm font-bold text-[#0F172A]">
+                      เข้าสู่ระบบสมาชิกเพื่อจำรถข้ามเครื่อง & ดูแต้มสะสม
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      หรือเลือกประเภทรถด้านล่างเพื่อจองคิวแบบ Guest ได้ทันที
+                    </p>
+                  </div>
+                </div>
+                <Link
+                  href="/login"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[#1D4ED8]"
+                >
+                  <span>เข้าสู่ระบบ / สมัครฟรี</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            )}
+
+            {/* 1-Tap Saved Vehicles (Local Device Fallback when not logged in) */}
+            {!member && savedVehicles.length > 0 && (
               <section className="rounded-2xl border border-blue-200 bg-[#EFF6FF]/60 p-4 sm:p-5">
                 <div className="mb-3 flex items-center gap-2">
                   <BookmarkCheck className="h-5 w-5 text-[#1D4ED8]" />
@@ -734,13 +900,16 @@ export function BookingFlow() {
                 {CAR_TYPES.map((item) => {
                   const isSelected = carType === item.id;
                   return (
-                    <button
+                    <motion.button
                       key={item.id}
                       type="button"
+                      whileHover={{ y: -2 }}
+                      whileTap={{ scale: 0.985 }}
+                      transition={{ type: 'spring', stiffness: 400, damping: 28 }}
                       onClick={() => handleSelectCarType(item.id)}
-                      className={`group flex min-h-[116px] items-start gap-4 rounded-2xl border p-5 text-left transition-all ${
+                      className={`group flex min-h-[116px] items-start gap-4 rounded-2xl border p-5 text-left transition-colors ${
                         isSelected
-                          ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-1 ring-[#1D4ED8]'
+                          ? 'border-[#1D4ED8] bg-[#EFF6FF] shadow-sm ring-1 ring-[#1D4ED8]'
                           : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
                       }`}
                     >
@@ -757,9 +926,14 @@ export function BookingFlow() {
                         <div className="flex items-center justify-between gap-2">
                           <h3 className="text-base font-bold text-[#0F172A]">{item.label}</h3>
                           {isSelected && (
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#1D4ED8] text-white">
+                            <motion.span
+                              initial={{ scale: 0 }}
+                              animate={{ scale: 1 }}
+                              transition={{ type: 'spring', stiffness: 500, damping: 24 }}
+                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#1D4ED8] text-white"
+                            >
                               <Check className="h-3.5 w-3.5" />
-                            </span>
+                            </motion.span>
                           )}
                         </div>
                         <p className="mt-1 text-sm text-slate-600">{item.subtitle}</p>
@@ -767,7 +941,7 @@ export function BookingFlow() {
                           เช่น {item.examples}
                         </p>
                       </div>
-                    </button>
+                    </motion.button>
                   );
                 })}
               </div>
@@ -940,12 +1114,18 @@ export function BookingFlow() {
                 </div>
               </section>
             )}
-          </div>
+          </motion.div>
         )}
 
         {/* STEP 2: Multi-Service Selection */}
         {step === 2 && carType && (
-          <section className="space-y-4">
+          <motion.section
+            key="step-2"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25 }}
+            className="space-y-4"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-lg font-bold text-[#0F172A] sm:text-xl">
@@ -1107,12 +1287,18 @@ export function BookingFlow() {
                 })}
               </div>
             )}
-          </section>
+          </motion.section>
         )}
 
         {/* STEP 3: Select Date & Real-Time Multi-Slot Check */}
         {step === 3 && (
-          <section className="space-y-6">
+          <motion.section
+            key="step-3"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25 }}
+            className="space-y-6"
+          >
             <div>
               <h2 className="text-lg font-bold text-[#0F172A] sm:text-xl">
                 3. เลือกวันและเวลาเข้ารับบริการ
@@ -1230,12 +1416,18 @@ export function BookingFlow() {
                 </div>
               )}
             </div>
-          </section>
+          </motion.section>
         )}
 
         {/* STEP 4: Contact Form + Car Model + Note + Remember Vehicle */}
         {step === 4 && carType && selectedServices.length > 0 && selectedTime && (
-          <section className="grid grid-cols-1 gap-6 lg:grid-cols-5">
+          <motion.section
+            key="step-4"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25 }}
+            className="grid grid-cols-1 gap-6 lg:grid-cols-5"
+          >
             <form onSubmit={handleConfirmBooking} className="space-y-4 lg:col-span-3">
               <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
                 <h2 className="text-lg font-bold text-[#0F172A] sm:text-xl">
@@ -1452,12 +1644,12 @@ export function BookingFlow() {
                 </p>
               </div>
             </aside>
-          </section>
+          </motion.section>
         )}
 
         {/* Desktop Step Navigation Bar for Steps 1–3 */}
         {step < 4 && (
-          <div className="mt-6 hidden items-center justify-between gap-4 sm:flex">
+          <div className="mt-6 hidden items-center justify-between gap-4 md:flex">
             {step > 1 ? (
               <button
                 type="button"
@@ -1489,71 +1681,81 @@ export function BookingFlow() {
         )}
       </div>
 
-      {/* Mobile Sticky Bottom Action Bar */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-sm sm:hidden">
-        <div className="mx-auto flex max-w-4xl items-center gap-3">
-          {step > 1 && (
-            <button
-              type="button"
-              onClick={() => {
-                setStep((s) => s - 1);
-                setErrorMsg(null);
-              }}
-              aria-label="ย้อนกลับ"
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700"
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </button>
-          )}
-
-          <div className="min-w-0 flex-1">
-            {totalPrice !== null ? (
-              <div>
-                <p className="truncate text-xs font-medium text-slate-500">
-                  {selectedServices.length} บริการ • ~{totalDuration} นาที
-                </p>
-                <p className="text-lg font-bold text-[#1D4ED8] tabular-nums">
-                  ฿{formatCurrency(totalPrice)}
-                </p>
-              </div>
-            ) : carType ? (
-              <div>
-                <p className="text-xs text-slate-500">รถที่เลือก</p>
-                <p className="truncate text-sm font-bold text-[#0F172A]">
-                  {CAR_TYPE_LABELS[carType]}
-                </p>
-              </div>
-            ) : (
-              <p className="text-xs font-medium text-slate-500">เลือกประเภทรถเพื่อดูราคา</p>
-            )}
-          </div>
-
-          {step < 4 ? (
-            <button
-              type="button"
-              onClick={handleNextStep}
-              className="inline-flex min-h-[48px] shrink-0 items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-5 py-2.5 text-base font-semibold text-white active:bg-[#1E40AF]"
-            >
-              <span>ถัดไป</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => void handleConfirmBooking()}
-              className="inline-flex min-h-[48px] shrink-0 items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-5 py-2.5 text-base font-semibold text-white active:bg-[#1E40AF] disabled:opacity-60"
-            >
-              {submitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <CheckCircle2 className="h-4 w-4" />
+      {/* Mobile Floating Action Bar (sits cleanly above MobileBottomNav) */}
+      <AnimatePresence>
+        {(carType !== null || step > 1) && (
+          <motion.div
+            initial={{ y: 24, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 24, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+            className="fixed inset-x-3 bottom-[74px] z-30 rounded-2xl border border-slate-200/90 bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-md md:hidden"
+          >
+            <div className="mx-auto flex max-w-4xl items-center gap-3">
+              {step > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep((s) => s - 1);
+                    setErrorMsg(null);
+                  }}
+                  aria-label="ย้อนกลับ"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 active:scale-95"
+                >
+                  <ArrowLeft className="h-5 w-5" />
+                </button>
               )}
-              <span>{submitting ? 'กำลังจอง...' : 'ยืนยันคิว'}</span>
-            </button>
-          )}
-        </div>
-      </div>
+
+              <div className="min-w-0 flex-1">
+                {totalPrice !== null ? (
+                  <div>
+                    <p className="truncate text-[11px] font-medium text-slate-500">
+                      {selectedServices.length} บริการ • ~{totalDuration} นาที
+                    </p>
+                    <p className="text-base font-bold text-[#1D4ED8] tabular-nums">
+                      ฿{formatCurrency(totalPrice)}
+                    </p>
+                  </div>
+                ) : carType ? (
+                  <div>
+                    <p className="text-[11px] text-slate-500">รถที่เลือก</p>
+                    <p className="truncate text-sm font-bold text-[#0F172A]">
+                      {CAR_TYPE_LABELS[carType]}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-xs font-medium text-slate-500">เลือกประเภทรถเพื่อดูราคา</p>
+                )}
+              </div>
+
+              {step < 4 ? (
+                <button
+                  type="button"
+                  onClick={handleNextStep}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 py-2 text-sm font-bold text-white active:scale-95"
+                >
+                  <span>ถัดไป</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleConfirmBooking()}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 py-2 text-sm font-bold text-white active:scale-95 disabled:opacity-60"
+                >
+                  {submitting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4" />
+                  )}
+                  <span>{submitting ? 'กำลังจอง...' : 'ยืนยันคิว'}</span>
+                </button>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

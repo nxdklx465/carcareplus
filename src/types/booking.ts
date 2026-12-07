@@ -156,6 +156,26 @@ export interface SavedVehicle {
   updated_at: string;
 }
 
+export interface MemberAccount {
+  id: string;
+  full_name: string;
+  phone: string;
+  email: string;
+  avatar_color: string;
+  created_at: string;
+}
+
+export interface MemberVehicle {
+  id: string;
+  member_id: string;
+  label: string;
+  car_type: CarType;
+  car_model: string;
+  license_plate: string;
+  is_default: boolean;
+  created_at: string;
+}
+
 export interface TodayLiveSnapshot {
   todayDate: string;
   isClosed: boolean;

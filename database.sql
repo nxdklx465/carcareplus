@@ -402,3 +402,84 @@ VALUES
     (NOW() AT TIME ZONE 'Asia/Bangkok')::date, '13:30', 'pending'
   )
 ON CONFLICT (booking_code) DO NOTHING;
+
+-- ============================================================================
+-- 7) ตารางบัญชีสมาชิก (member_accounts) และโรงรถส่วนตัว (member_vehicles)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.member_accounts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  full_name TEXT NOT NULL,
+  phone TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL DEFAULT '',
+  password_hash TEXT NOT NULL,
+  avatar_color TEXT NOT NULL DEFAULT '#1D4ED8',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.member_vehicles (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_id UUID NOT NULL REFERENCES public.member_accounts(id) ON DELETE CASCADE,
+  label TEXT NOT NULL DEFAULT '',
+  car_type TEXT NOT NULL CHECK (car_type IN ('eco', 'sedan', 'suv', 'pickup_van')),
+  car_model TEXT NOT NULL DEFAULT '',
+  license_plate TEXT NOT NULL DEFAULT '',
+  is_default BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_member_accounts_phone ON public.member_accounts (phone);
+CREATE INDEX IF NOT EXISTS idx_member_vehicles_member ON public.member_vehicles (member_id);
+
+DROP TRIGGER IF EXISTS trg_member_accounts_updated_at ON public.member_accounts;
+CREATE TRIGGER trg_member_accounts_updated_at
+  BEFORE UPDATE ON public.member_accounts
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+ALTER TABLE public.member_accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.member_vehicles ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow app read member_accounts" ON public.member_accounts;
+CREATE POLICY "Allow app read member_accounts"
+  ON public.member_accounts FOR SELECT TO anon, authenticated USING (true);
+
+DROP POLICY IF EXISTS "Allow app insert member_accounts" ON public.member_accounts;
+CREATE POLICY "Allow app insert member_accounts"
+  ON public.member_accounts FOR INSERT TO anon, authenticated WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow app update member_accounts" ON public.member_accounts;
+CREATE POLICY "Allow app update member_accounts"
+  ON public.member_accounts FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow app read member_vehicles" ON public.member_vehicles;
+CREATE POLICY "Allow app read member_vehicles"
+  ON public.member_vehicles FOR SELECT TO anon, authenticated USING (true);
+
+DROP POLICY IF EXISTS "Allow app insert member_vehicles" ON public.member_vehicles;
+CREATE POLICY "Allow app insert member_vehicles"
+  ON public.member_vehicles FOR INSERT TO anon, authenticated WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow app update member_vehicles" ON public.member_vehicles;
+CREATE POLICY "Allow app update member_vehicles"
+  ON public.member_vehicles FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow app delete member_vehicles" ON public.member_vehicles;
+CREATE POLICY "Allow app delete member_vehicles"
+  ON public.member_vehicles FOR DELETE TO anon, authenticated USING (true);
+
+-- บัญชีสมาชิกตัวอย่างสำหรับทดสอบเข้าสู่ระบบ (เบอร์: 0812345678 / รหัสผ่าน: 123456)
+INSERT INTO public.member_accounts (full_name, phone, email, password_hash, avatar_color)
+VALUES (
+  'คุณต้น (สมาชิกตัวอย่าง)',
+  '0812345678',
+  'demo@lekcarcare.local',
+  '2a4d32d613178eb387b59e3f0ca4db4311181a6efac3c46a72d38eaf18d093f7',
+  '#1D4ED8'
+)
+ON CONFLICT (phone) DO NOTHING;
+
+INSERT INTO public.member_vehicles (member_id, label, car_type, car_model, license_plate, is_default)
+SELECT m.id, 'รถคันหลัก', 'sedan', 'Honda Civic สีขาว', 'กข 1234 นครปฐม', true
+FROM public.member_accounts m
+WHERE m.phone = '0812345678'
+  AND NOT EXISTS (SELECT 1 FROM public.member_vehicles v WHERE v.member_id = m.id);
