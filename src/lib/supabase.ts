@@ -30,6 +30,8 @@ export function getSupabaseAuthUrlConfigUrl(): string | null {
 
 let cachedClient: SupabaseClient | null = null;
 let cachedKeySignature = '';
+let cachedOtpClient: SupabaseClient | null = null;
+let cachedOtpKeySignature = '';
 
 export function getSupabaseClient(): SupabaseClient {
   const url = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').trim();
@@ -48,4 +50,28 @@ export function getSupabaseClient(): SupabaseClient {
   }
 
   return cachedClient;
+}
+
+/**
+ * Isolated non-persisted Supabase Auth client used solely for verifying
+ * customer registration Email OTPs so it never overwrites the shop owner's
+ * persisted /admin session on the same browser.
+ */
+export function getEphemeralAuthClient(): SupabaseClient {
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').trim();
+  const key = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '').trim();
+  const signature = `${url}|${key}`;
+
+  if (!cachedOtpClient || cachedOtpKeySignature !== signature) {
+    cachedOtpClient = createClient(url, key, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
+    cachedOtpKeySignature = signature;
+  }
+
+  return cachedOtpClient;
 }

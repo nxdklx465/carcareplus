@@ -22,18 +22,66 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Smooth GPU-composited animations */
 @keyframes subtleFloat {
   0%,
   100% {
-    transform: translateY(0px);
+    transform: translate3d(0, 0, 0);
   }
   50% {
-    transform: translateY(-4px);
+    transform: translate3d(0, -5px, 0);
   }
 }
 
 .animate-subtle-float {
-  animation: subtleFloat 4.5s ease-in-out infinite;
+  animation: subtleFloat 4.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes sheenSweep {
+  0% {
+    transform: translate3d(-120%, 0, 0) rotate(12deg);
+  }
+  45%,
+  100% {
+    transform: translate3d(340%, 0, 0) rotate(12deg);
+  }
+}
+
+.animate-sheen-sweep {
+  animation: sheenSweep 6.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+}
+
+@keyframes radarPing {
+  0% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  75%,
+  100% {
+    transform: scale(2.35);
+    opacity: 0;
+  }
+}
+
+.animate-radar-ping {
+  animation: radarPing 1.9s cubic-bezier(0, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes waterFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+.animate-water-flow {
+  background-size: 200% 100%;
+  animation: waterFlow 2.2s linear infinite;
 }
 
 @keyframes shimmerSlide {
@@ -49,4 +97,14 @@
   background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
   background-size: 200% 100%;
   animation: shimmerSlide 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-subtle-float,
+  .animate-sheen-sweep,
+  .animate-radar-ping,
+  .animate-water-flow,
+  .skeleton-shimmer {
+    animation: none !important;
+  }
 }

@@ -428,11 +428,14 @@ CREATE TABLE IF NOT EXISTS public.member_accounts (
   full_name TEXT NOT NULL,
   phone TEXT NOT NULL UNIQUE,
   email TEXT NOT NULL DEFAULT '',
+  email_verified BOOLEAN NOT NULL DEFAULT false,
   password_hash TEXT NOT NULL,
   avatar_color TEXT NOT NULL DEFAULT '#1D4ED8',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.member_accounts ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS public.member_vehicles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

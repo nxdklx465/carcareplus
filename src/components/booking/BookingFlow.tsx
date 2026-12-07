@@ -79,6 +79,7 @@ import {
 } from '@/types/booking';
 import { AnnouncementBanner } from '../AnnouncementBanner';
 import { useAuth } from '../AuthProvider';
+import { AnimatedCounter, LiveRadarDot, SpecularSheen } from '../MotionPrimitives';
 import { useShop } from '../ShopProvider';
 import { BookingTicket } from './BookingTicket';
 import { ThaiCalendar } from './ThaiCalendar';
@@ -510,14 +511,13 @@ export function BookingFlow() {
         className="mb-7 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm"
       >
         <div className="grid grid-cols-1 lg:grid-cols-12">
-          {/* Left: Clean Editorial Brand Panel */}
-          <div className="bg-[#0F172A] p-6 text-white sm:p-8 lg:col-span-7">
-            <div className="flex flex-wrap items-center gap-2">
+          {/* Left: Clean Editorial Brand Panel with Specular Clearcoat Sheen */}
+          <div className="relative overflow-hidden bg-[#0F172A] p-6 text-white sm:p-8 lg:col-span-7">
+            <SpecularSheen />
+            <div className="relative z-10 flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800/90 px-3 py-1 text-xs font-semibold text-slate-200">
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    liveSnapshot?.isClosed ? 'bg-rose-400' : 'bg-emerald-400'
-                  }`}
+                <LiveRadarDot
+                  colorClass={liveSnapshot?.isClosed ? 'bg-rose-400' : 'bg-emerald-400'}
                 />
                 {shopSettings.business_hours_text}
               </span>
@@ -529,30 +529,32 @@ export function BookingFlow() {
               )}
             </div>
 
-            <h1 className="mt-4 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            <h1 className="relative z-10 mt-4 text-2xl font-bold tracking-tight text-white sm:text-3xl">
               {shopSettings.shop_name}
             </h1>
-            <p className="mt-2 text-sm leading-relaxed text-slate-300 sm:text-base">
+            <p className="relative z-10 mt-2 text-sm leading-relaxed text-slate-300 sm:text-base">
               บริการล้างสี ดูดฝุ่น เคลือบเงา ขัดโคมไฟหน้า และติดตั้งประดับยนต์ครบวงจร
               จองคิวออนไลน์เช็กช่องว่างสด ไม่ต้องรอหน้าร้าน
             </p>
 
             {shopSettings.shop_address && (
-              <p className="mt-3 flex items-start gap-2 text-xs text-slate-400 sm:text-sm">
+              <p className="relative z-10 mt-3 flex items-start gap-2 text-xs text-slate-400 sm:text-sm">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-blue-400" />
                 <span>{shopSettings.shop_address}</span>
               </p>
             )}
 
-            <div className="mt-6 flex flex-wrap gap-2.5">
-              <button
+            <div className="relative z-10 mt-6 flex flex-wrap gap-2.5">
+              <motion.button
+                whileHover={{ y: -2 }}
+                whileTap={{ scale: 0.97 }}
                 type="button"
                 onClick={scrollToBooking}
-                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[#1E40AF]"
+                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#1E40AF]"
               >
                 <span>เริ่มจองคิวเลย</span>
                 <ArrowRight className="h-4 w-4" />
-              </button>
+              </motion.button>
 
               {shopSettings.google_maps_url && (
                 <a
@@ -584,15 +586,19 @@ export function BookingFlow() {
                   สถานะหน้าร้านสดตอนนี้
                 </p>
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  <LiveRadarDot colorClass="bg-emerald-500" />
                   Real-time
                 </span>
               </div>
 
               {initialLoading && !liveSnapshot ? (
-                <div className="mt-6 flex items-center gap-2 text-sm text-slate-500">
-                  <Loader2 className="h-4 w-4 animate-spin text-[#1D4ED8]" />
-                  <span>กำลังดึงสถานะคิวสด...</span>
+                <div className="mt-4 space-y-3">
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="skeleton-shimmer h-[82px] rounded-2xl" />
+                    <div className="skeleton-shimmer h-[82px] rounded-2xl" />
+                    <div className="skeleton-shimmer h-[82px] rounded-2xl" />
+                  </div>
+                  <div className="skeleton-shimmer h-[76px] rounded-2xl" />
                 </div>
               ) : liveSnapshot?.isClosed ? (
                 <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-4">
@@ -604,27 +610,38 @@ export function BookingFlow() {
               ) : (
                 <div className="mt-4 space-y-3">
                   <div className="grid grid-cols-3 gap-2">
-                    <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3 text-center">
+                    <motion.div
+                      whileHover={{ y: -2 }}
+                      className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3 text-center transition-shadow hover:shadow-xs"
+                    >
                       <Droplets className="mx-auto h-4 w-4 text-[#1D4ED8]" />
                       <p className="mt-1 text-xl font-bold text-[#0F172A] tabular-nums">
-                        {liveSnapshot?.washingCount ?? 0}
+                        <AnimatedCounter value={liveSnapshot?.washingCount ?? 0} />
                       </p>
                       <p className="text-[11px] font-semibold text-slate-500">กำลังล้าง</p>
-                    </div>
-                    <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3 text-center">
+                    </motion.div>
+                    <motion.div
+                      whileHover={{ y: -2 }}
+                      className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3 text-center transition-shadow hover:shadow-xs"
+                    >
                       <Clock className="mx-auto h-4 w-4 text-amber-600" />
                       <p className="mt-1 text-xl font-bold text-[#0F172A] tabular-nums">
-                        {liveSnapshot?.pendingCount ?? 0}
+                        <AnimatedCounter value={liveSnapshot?.pendingCount ?? 0} />
                       </p>
                       <p className="text-[11px] font-semibold text-slate-500">รอรับบริการ</p>
-                    </div>
-                    <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3 text-center">
+                    </motion.div>
+                    <motion.div
+                      whileHover={{ y: -2 }}
+                      className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3 text-center transition-shadow hover:shadow-xs"
+                    >
                       <Car className="mx-auto h-4 w-4 text-emerald-600" />
                       <p className="mt-1 text-xl font-bold text-[#0F172A] tabular-nums">
-                        {liveSnapshot?.capacityPerSlot ?? shopSettings.capacity_per_slot}
+                        <AnimatedCounter
+                          value={liveSnapshot?.capacityPerSlot ?? shopSettings.capacity_per_slot}
+                        />
                       </p>
                       <p className="text-[11px] font-semibold text-slate-500">ช่องบริการ</p>
-                    </div>
+                    </motion.div>
                   </div>
 
                   <div className="rounded-2xl border border-blue-200 bg-[#EFF6FF] p-3.5">
@@ -634,13 +651,15 @@ export function BookingFlow() {
                         <span className="text-2xl font-bold text-[#1D4ED8] tabular-nums">
                           {liveSnapshot.nextAvailableSlot} น.
                         </span>
-                        <button
+                        <motion.button
+                          whileHover={{ scale: 1.03 }}
+                          whileTap={{ scale: 0.96 }}
                           type="button"
                           onClick={handleQuickBookNextSlot}
-                          className="min-h-[38px] rounded-xl bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#1E40AF]"
+                          className="min-h-[38px] rounded-xl bg-[#1D4ED8] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E40AF]"
                         >
                           จองรอบนี้เลย
-                        </button>
+                        </motion.button>
                       </div>
                     ) : (
                       <p className="mt-1 text-sm font-bold text-slate-700">
@@ -724,6 +743,15 @@ export function BookingFlow() {
                 </button>
               );
             })}
+          </div>
+          {/* Animated Stepper Progress Bar */}
+          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100">
+            <motion.div
+              initial={false}
+              animate={{ width: `${(step / STEPS.length) * 100}%` }}
+              transition={{ type: 'spring', stiffness: 320, damping: 30 }}
+              className="h-full rounded-full bg-[#1D4ED8]"
+            />
           </div>
         </div>
 
@@ -985,9 +1013,11 @@ export function BookingFlow() {
 
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {services.map((svc) => (
-                  <div
+                  <motion.div
                     key={svc.id}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4"
+                    whileHover={{ y: -2 }}
+                    transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 transition-shadow hover:border-blue-200 hover:bg-white hover:shadow-sm"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
@@ -1010,18 +1040,19 @@ export function BookingFlow() {
 
                     <div className="mt-3 flex items-center justify-between border-t border-slate-200/70 pt-3">
                       <span className="text-xl font-bold text-[#1D4ED8] tabular-nums">
-                        ฿{formatCurrency(getServicePrice(svc, previewCarType))}
+                        ฿<AnimatedCounter value={getServicePrice(svc, previewCarType)} format={formatCurrency} />
                       </span>
-                      <button
+                      <motion.button
+                        whileTap={{ scale: 0.96 }}
                         type="button"
                         onClick={() => handleQuickPickService(svc.id, previewCarType)}
                         className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#1D4ED8] bg-white px-3.5 py-1.5 text-xs font-bold text-[#1D4ED8] transition-colors hover:bg-[#EFF6FF]"
                       >
                         <span>เลือกจอง</span>
                         <ArrowRight className="h-3.5 w-3.5" />
-                      </button>
+                      </motion.button>
                     </div>
-                  </div>
+                  </motion.div>
                 ))}
               </div>
             </section>

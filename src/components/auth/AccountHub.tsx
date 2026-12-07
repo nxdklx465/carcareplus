@@ -14,6 +14,7 @@ import {
   History,
   Loader2,
   LogOut,
+  MailCheck,
   Plus,
   SearchCheck,
   Settings,
@@ -41,6 +42,7 @@ import {
   type LoyaltySummary,
 } from '@/types/booking';
 import { useAuth } from '../AuthProvider';
+import { AnimatedCounter, SpecularSheen } from '../MotionPrimitives';
 import { usePwaInstall } from '../PwaManager';
 import { useShop } from '../ShopProvider';
 import { LoginRegisterView } from './LoginRegisterView';
@@ -219,6 +221,7 @@ export function AccountHub() {
         transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
         className="relative overflow-hidden rounded-3xl bg-[#0F172A] p-6 text-white shadow-lg"
       >
+        <SpecularSheen />
         <div
           aria-hidden
           className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-[#1D4ED8]/25 blur-2xl"
@@ -226,24 +229,34 @@ export function AccountHub() {
 
         <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <div
+            <motion.div
+              whileHover={{ scale: 1.05 }}
               className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/20 text-xl font-bold text-white shadow-sm"
               style={{ backgroundColor: member.avatar_color || '#1D4ED8' }}
             >
               {initial}
-            </div>
+            </motion.div>
             <div>
-              <span
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-wide ${tier.badgeClass}`}
-              >
-                <Crown className="h-3 w-3" />
-                {tier.label}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-wide ${tier.badgeClass}`}
+                >
+                  <Crown className="h-3 w-3" />
+                  {tier.label}
+                </span>
+                {member.email_verified && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                    <MailCheck className="h-3 w-3" />
+                    ยืนยันอีเมลแล้ว
+                  </span>
+                )}
+              </div>
               <h1 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">
                 {member.full_name}
               </h1>
               <p className="text-xs text-slate-300 tabular-nums">
-                {formatPhoneDisplay(member.phone)} • {shop.shop_name}
+                {formatPhoneDisplay(member.phone)}
+                {member.email ? ` • ${member.email}` : ''}
               </p>
             </div>
           </div>
@@ -267,7 +280,7 @@ export function AccountHub() {
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="flex items-center gap-1.5 font-semibold text-blue-200">
                 <Award className="h-4 w-4" />
-                แต้มสะสมรอบนี้: {loyalty.currentStamps} / {loyalty.target} แต้ม
+                แต้มสะสมรอบนี้: <AnimatedCounter value={loyalty.currentStamps} /> / {loyalty.target} แต้ม
               </span>
               <span className="text-slate-300">{tier.nextLabel}</span>
             </div>

@@ -161,6 +161,7 @@ export interface MemberAccount {
   full_name: string;
   phone: string;
   email: string;
+  email_verified?: boolean;
   avatar_color: string;
   created_at: string;
 }

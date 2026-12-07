@@ -1,7 +1,7 @@
 'use client';
 
 import { isValidThaiPhone, normalizePhone } from '@/lib/date-utils';
-import { getSupabaseClient } from '@/lib/supabase';
+import { getEphemeralAuthClient, getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
 import type { CarType, MemberAccount, MemberVehicle } from '@/types/booking';
 
 const SESSION_KEY = 'lek_carcare_member_session_v1';
@@ -196,9 +196,14 @@ function toPublicMember(row: Record<string, unknown>): MemberAccount {
     full_name: String(row.full_name ?? ''),
     phone: String(row.phone ?? ''),
     email: String(row.email ?? ''),
+    email_verified: Boolean(row.email_verified ?? false),
     avatar_color: String(row.avatar_color ?? '#1D4ED8'),
     created_at: String(row.created_at ?? new Date().toISOString()),
   };
+}
+
+export function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim().toLowerCase());
 }
 
 export function getMemberSession(): MemberAccount | null {
@@ -231,7 +236,7 @@ export function setMemberSession(member: MemberAccount | null): void {
 export interface RegisterMemberInput {
   fullName: string;
   phone: string;
-  email?: string;
+  email: string;
   password: string;
   initialVehicle?: {
     carType: CarType;
@@ -240,7 +245,12 @@ export interface RegisterMemberInput {
   };
 }
 
-export async function registerMember(input: RegisterMemberInput): Promise<MemberAccount> {
+function validateRegisterFields(input: RegisterMemberInput): {
+  fullName: string;
+  phone: string;
+  email: string;
+  password: string;
+} {
   const fullName = input.fullName.trim();
   const phone = normalizePhone(input.phone);
   const email = (input.email ?? '').trim().toLowerCase();
@@ -248,8 +258,121 @@ export async function registerMember(input: RegisterMemberInput): Promise<Member
 
   if (fullName.length < 2) throw new Error('กรุณากรอกชื่อ-นามสกุล อย่างน้อย 2 ตัวอักษร');
   if (!isValidThaiPhone(phone)) throw new Error('กรุณากรอกเบอร์โทรศัพท์ 9–10 หลักให้ถูกต้อง');
+  if (!isValidEmail(email)) throw new Error('กรุณากรอกอีเมลให้ถูกต้องเพื่อรับรหัส OTP ยืนยันตัวตน');
   if (password.length < 4) throw new Error('กรุณาตั้งรหัสผ่านอย่างน้อย 4 ตัวอักษร');
 
+  return { fullName, phone, email, password };
+}
+
+/**
+ * Step 1 of Registration: Validate fields, verify phone/email are not taken,
+ * then send a real Email OTP via Supabase Auth (using an isolated client so it
+ * never disturbs any active owner /admin session).
+ */
+export async function sendMemberRegistrationOtp(input: RegisterMemberInput): Promise<void> {
+  const { phone, email } = validateRegisterFields(input);
+
+  if (!isSupabaseConfigured()) {
+    throw new Error('ระบบยังไม่ได้เชื่อมต่อ Supabase Auth จึงไม่สามารถส่งอีเมล OTP ได้');
+  }
+
+  const sb = getSupabaseClient();
+  const { data: existingPhone, error: phoneErr } = await sb
+    .from('member_accounts')
+    .select('id')
+    .eq('phone', phone)
+    .maybeSingle();
+
+  if (!phoneErr && existingPhone) {
+    throw new Error('เบอร์โทรศัพท์นี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
+  }
+  if (!phoneErr) {
+    const { data: existingEmail } = await sb
+      .from('member_accounts')
+      .select('id')
+      .eq('email', email)
+      .maybeSingle();
+    if (existingEmail) {
+      throw new Error('อีเมลนี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
+    }
+  } else if (!isMissingTableErr(phoneErr)) {
+    throw new Error(phoneErr.message);
+  } else {
+    const localMembers = readLocalMembers();
+    if (localMembers.some((m) => m.phone === phone)) {
+      throw new Error('เบอร์โทรศัพท์นี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
+    }
+    if (localMembers.some((m) => m.email.toLowerCase() === email)) {
+      throw new Error('อีเมลนี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
+    }
+  }
+
+  const otpClient = getEphemeralAuthClient();
+  const { error: otpErr } = await otpClient.auth.signInWithOtp({
+    email,
+    options: {
+      shouldCreateUser: true,
+    },
+  });
+
+  if (otpErr) {
+    if (otpErr.message.toLowerCase().includes('rate limit')) {
+      throw new Error('ส่งรหัส OTP บ่อยเกินไป กรุณารอประมาณ 1 นาทีแล้วกดส่งใหม่ครับ');
+    }
+    throw new Error(otpErr.message);
+  }
+}
+
+/**
+ * Step 2 of Registration: Verify the real Email OTP with Supabase Auth,
+ * then create the verified member account + optional first vehicle.
+ */
+export async function completeMemberRegistrationWithOtp(
+  input: RegisterMemberInput,
+  otpCodeRaw: string,
+): Promise<MemberAccount> {
+  const { fullName, phone, email, password } = validateRegisterFields(input);
+  const otpCode = otpCodeRaw.replace(/\s+/g, '').trim();
+
+  if (otpCode.length < 6) {
+    throw new Error('กรุณากรอกรหัส OTP ที่ได้รับจากอีเมลให้ครบถ้วน');
+  }
+  if (!isSupabaseConfigured()) {
+    throw new Error('ระบบยังไม่ได้เชื่อมต่อ Supabase Auth');
+  }
+
+  const otpClient = getEphemeralAuthClient();
+  let verified = false;
+  let lastVerifyErr = '';
+
+  for (const otpType of ['email', 'signup', 'magiclink'] as const) {
+    const { data, error } = await otpClient.auth.verifyOtp({
+      email,
+      token: otpCode,
+      type: otpType,
+    });
+    if (!error && data.user) {
+      verified = true;
+      break;
+    }
+    if (error) lastVerifyErr = error.message;
+  }
+
+  if (!verified) {
+    throw new Error(
+      lastVerifyErr.toLowerCase().includes('expired')
+        ? 'รหัส OTP หมดอายุแล้ว กรุณากดส่งรหัส OTP ใหม่อีกครั้ง'
+        : 'รหัส OTP ไม่ถูกต้อง กรุณาตรวจสอบตัวเลขจากอีเมลล่าสุดอีกครั้ง',
+    );
+  }
+
+  return createVerifiedMemberRecord({ ...input, fullName, phone, email, password });
+}
+
+async function createVerifiedMemberRecord(
+  input: RegisterMemberInput & { fullName: string; phone: string; email: string; password: string },
+): Promise<MemberAccount> {
+  const { fullName, phone, email, password } = input;
   const passwordHash = hashMemberPassword(phone, password);
   const avatarColor = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
   const sb = getSupabaseClient();
@@ -266,22 +389,47 @@ export async function registerMember(input: RegisterMemberInput): Promise<Member
         throw new Error('เบอร์โทรศัพท์นี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
       }
 
-      const { data: inserted, error: insertErr } = await sb
+      let insertRes = await sb
         .from('member_accounts')
         .insert({
           full_name: fullName,
           phone,
           email,
+          email_verified: true,
           password_hash: passwordHash,
           avatar_color: avatarColor,
         })
-        .select('id, full_name, phone, email, avatar_color, created_at')
+        .select('id, full_name, phone, email, email_verified, avatar_color, created_at')
         .single();
 
-      if (insertErr) throw new Error(insertErr.message);
+      // Graceful fallback if email_verified column hasn't been migrated yet
+      if (
+        insertRes.error &&
+        String(insertRes.error.message ?? '').toLowerCase().includes('email_verified')
+      ) {
+        insertRes = await sb
+          .from('member_accounts')
+          .insert({
+            full_name: fullName,
+            phone,
+            email,
+            password_hash: passwordHash,
+            avatar_color: avatarColor,
+          })
+          .select('id, full_name, phone, email, avatar_color, created_at')
+          .single();
+      }
 
-      const member = toPublicMember(inserted as Record<string, unknown>);
-      if (input.initialVehicle && (input.initialVehicle.carModel?.trim() || input.initialVehicle.licensePlate?.trim())) {
+      if (insertRes.error) throw new Error(insertRes.error.message);
+
+      const member: MemberAccount = {
+        ...toPublicMember(insertRes.data as Record<string, unknown>),
+        email_verified: true,
+      };
+      if (
+        input.initialVehicle &&
+        (input.initialVehicle.carModel?.trim() || input.initialVehicle.licensePlate?.trim())
+      ) {
         await addMemberVehicle(member.id, {
           label: 'รถคันหลัก',
           carType: input.initialVehicle.carType,
@@ -299,7 +447,6 @@ export async function registerMember(input: RegisterMemberInput): Promise<Member
     }
   }
 
-  // Local fallback if Supabase is offline or member_accounts table not yet created
   const localMembers = readLocalMembers();
   if (localMembers.some((m) => m.phone === phone)) {
     throw new Error('เบอร์โทรศัพท์นี้ลงทะเบียนสมาชิกไว้แล้ว กรุณาเข้าสู่ระบบ');
@@ -309,13 +456,17 @@ export async function registerMember(input: RegisterMemberInput): Promise<Member
     full_name: fullName,
     phone,
     email,
+    email_verified: true,
     password_hash: passwordHash,
     avatar_color: avatarColor,
     created_at: new Date().toISOString(),
   };
   writeLocalMembers([newMember, ...localMembers]);
 
-  if (input.initialVehicle && (input.initialVehicle.carModel?.trim() || input.initialVehicle.licensePlate?.trim())) {
+  if (
+    input.initialVehicle &&
+    (input.initialVehicle.carModel?.trim() || input.initialVehicle.licensePlate?.trim())
+  ) {
     const vehicles = readLocalVehiclesRaw();
     writeLocalVehicles([
       {
@@ -337,26 +488,46 @@ export async function registerMember(input: RegisterMemberInput): Promise<Member
   return pub;
 }
 
-export async function loginMember(phoneRaw: string, passwordRaw: string): Promise<MemberAccount> {
-  const phone = normalizePhone(phoneRaw);
+export async function loginMember(identifierRaw: string, passwordRaw: string): Promise<MemberAccount> {
+  const trimmed = identifierRaw.trim();
+  const isEmailLogin = trimmed.includes('@');
+  const email = trimmed.toLowerCase();
+  const phone = normalizePhone(trimmed);
   const password = passwordRaw.trim();
-  if (!isValidThaiPhone(phone)) throw new Error('กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง');
+
+  if (isEmailLogin) {
+    if (!isValidEmail(email)) throw new Error('กรุณากรอกอีเมลให้ถูกต้อง');
+  } else if (!isValidThaiPhone(phone)) {
+    throw new Error('กรุณากรอกเบอร์โทรศัพท์ (9–10 หลัก) หรืออีเมลให้ถูกต้อง');
+  }
   if (!password) throw new Error('กรุณากรอกรหัสผ่าน');
 
-  const expectedHash = hashMemberPassword(phone, password);
   const sb = getSupabaseClient();
 
   if (sb) {
-    const { data, error } = await sb
+    const query = sb
       .from('member_accounts')
-      .select('id, full_name, phone, email, password_hash, avatar_color, created_at')
-      .eq('phone', phone)
-      .maybeSingle();
+      .select('id, full_name, phone, email, email_verified, password_hash, avatar_color, created_at');
 
-    if (!error) {
+    let res = isEmailLogin
+      ? await query.eq('email', email).maybeSingle()
+      : await query.eq('phone', phone).maybeSingle();
+
+    if (res.error && String(res.error.message ?? '').toLowerCase().includes('email_verified')) {
+      const retryQuery = sb
+        .from('member_accounts')
+        .select('id, full_name, phone, email, password_hash, avatar_color, created_at');
+      res = isEmailLogin
+        ? await retryQuery.eq('email', email).maybeSingle()
+        : await retryQuery.eq('phone', phone).maybeSingle();
+    }
+
+    if (!res.error) {
+      const data = res.data;
       if (!data) {
-        throw new Error('ไม่พบบัญชีสมาชิกสำหรับเบอร์โทรนี้ กรุณาสมัครสมาชิกก่อน');
+        throw new Error('ไม่พบบัญชีสมาชิกนี้ กรุณาสมัครสมาชิกและยืนยัน OTP อีเมลก่อน');
       }
+      const expectedHash = hashMemberPassword(String(data.phone), password);
       if (String(data.password_hash) !== expectedHash) {
         throw new Error('รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
       }
@@ -365,16 +536,20 @@ export async function loginMember(phoneRaw: string, passwordRaw: string): Promis
       return member;
     }
 
-    if (!isMissingTableErr(error)) {
-      throw new Error(error.message);
+    if (!isMissingTableErr(res.error)) {
+      throw new Error(res.error.message);
     }
   }
 
   const localMembers = readLocalMembers();
-  const found = localMembers.find((m) => m.phone === phone);
+  const found = isEmailLogin
+    ? localMembers.find((m) => m.email.toLowerCase() === email)
+    : localMembers.find((m) => m.phone === phone);
+
   if (!found) {
-    throw new Error('ไม่พบบัญชีสมาชิกสำหรับเบอร์โทรนี้ กรุณาสมัครสมาชิกก่อน');
+    throw new Error('ไม่พบบัญชีสมาชิกนี้ กรุณาสมัครสมาชิกก่อน');
   }
+  const expectedHash = hashMemberPassword(found.phone, password);
   if (found.password_hash !== expectedHash) {
     throw new Error('รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
   }

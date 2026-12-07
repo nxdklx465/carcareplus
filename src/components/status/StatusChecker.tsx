@@ -21,7 +21,6 @@ import {
   Navigation,
   Phone,
   PhoneCall,
-  Radio,
   RefreshCw,
   Search,
   Sparkles,
@@ -51,6 +50,7 @@ import {
   type SavedVehicle,
 } from '@/types/booking';
 import { useAuth } from '../AuthProvider';
+import { LiveRadarDot } from '../MotionPrimitives';
 import { useShop } from '../ShopProvider';
 
 const PROGRESS_STEPS = [
@@ -372,7 +372,7 @@ export function StatusChecker() {
                 พบรายการจอง {bookings.length} รายการ
               </p>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 tabular-nums">
-                <Radio className="h-3 w-3 animate-pulse text-emerald-600" />
+                <LiveRadarDot colorClass="bg-emerald-500" />
                 <span>อัปเดตสด (Real-time){liveUpdatedAt ? ` • ${liveUpdatedAt}` : ''}</span>
               </span>
             </div>
@@ -437,16 +437,20 @@ export function StatusChecker() {
                 ) : (
                   <div className="mt-5 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-4">
                     <div className="relative grid grid-cols-3 gap-2">
-                      {/* Animated Progress Track */}
-                      <div className="pointer-events-none absolute left-[16%] right-[16%] top-5 h-1 rounded-full bg-slate-200">
+                      {/* Animated Progress Track (flowing water shimmer while washing) */}
+                      <div className="pointer-events-none absolute left-[16%] right-[16%] top-5 h-1.5 overflow-hidden rounded-full bg-slate-200">
                         <motion.div
                           initial={{ width: 0 }}
                           animate={{
                             width: currentStep <= 0 ? '0%' : currentStep === 1 ? '50%' : '100%',
                           }}
-                          transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+                          transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
                           className={`h-full rounded-full ${
-                            currentStep === 2 ? 'bg-emerald-600' : 'bg-[#1D4ED8]'
+                            currentStep === 2
+                              ? 'bg-emerald-600'
+                              : currentStep === 1
+                                ? 'animate-water-flow bg-gradient-to-r from-[#1D4ED8] via-[#60A5FA] to-[#1D4ED8]'
+                                : 'bg-[#1D4ED8]'
                           }`}
                         />
                       </div>

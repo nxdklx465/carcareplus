@@ -51,6 +51,43 @@ const MISSING_SCHEMA_MESSAGE =
 
 let memoryDemoStore: DemoStoreState | null = null;
 
+// Short-TTL in-memory cache with in-flight request deduplication for snappy page loads
+const CACHE_TTL_MS = 15_000;
+const responseCache = new Map<string, { value: unknown; expiresAt: number }>();
+const inflightRequests = new Map<string, Promise<unknown>>();
+
+function cachedFetch<T>(key: string, loader: () => Promise<T>, ttlMs = CACHE_TTL_MS): Promise<T> {
+  const now = Date.now();
+  const hit = responseCache.get(key);
+  if (hit && hit.expiresAt > now) {
+    return Promise.resolve(hit.value as T);
+  }
+  const existing = inflightRequests.get(key);
+  if (existing) {
+    return existing as Promise<T>;
+  }
+  const promise = loader()
+    .then((result) => {
+      responseCache.set(key, { value: result, expiresAt: Date.now() + ttlMs });
+      inflightRequests.delete(key);
+      return result;
+    })
+    .catch((err) => {
+      inflightRequests.delete(key);
+      throw err;
+    });
+  inflightRequests.set(key, promise);
+  return promise;
+}
+
+function invalidateCache(key?: string): void {
+  if (!key) {
+    responseCache.clear();
+    return;
+  }
+  responseCache.delete(key);
+}
+
 function createUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -299,23 +336,25 @@ export function stripSecretSettings(settings: ShopSettings): PublicShopSettings 
 // ============================================================================
 
 export async function listAllServices(): Promise<ServicePackage[]> {
-  if (isSupabaseConfigured()) {
-    const supabase = getSupabaseClient();
-    const { data, error } = await supabase
-      .from('services')
-      .select('*')
-      .order('sort_order', { ascending: true })
-      .order('created_at', { ascending: true });
+  return cachedFetch('services', async () => {
+    if (isSupabaseConfigured()) {
+      const supabase = getSupabaseClient();
+      const { data, error } = await supabase
+        .from('services')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: true });
 
-    if (error) {
-      if (isMissingTableError(error)) return INITIAL_SERVICES;
-      throw new Error(`ไม่สามารถโหลดแพ็กเกจบริการได้: ${error.message}`);
+      if (error) {
+        if (isMissingTableError(error)) return INITIAL_SERVICES;
+        throw new Error(`ไม่สามารถโหลดแพ็กเกจบริการได้: ${error.message}`);
+      }
+      return (data ?? []).map((row) => normalizeServiceRow(row as Record<string, unknown>));
     }
-    return (data ?? []).map((row) => normalizeServiceRow(row as Record<string, unknown>));
-  }
 
-  const store = loadDemoStore();
-  return [...store.services].sort((a, b) => a.sort_order - b.sort_order);
+    const store = loadDemoStore();
+    return [...store.services].sort((a, b) => a.sort_order - b.sort_order);
+  });
 }
 
 export async function listActiveServices(): Promise<ServicePackage[]> {
@@ -395,12 +434,14 @@ export async function createService(input: ServiceMutationInput): Promise<Servic
       if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
       throw new Error(`เพิ่มบริการไม่สำเร็จ: ${error.message}`);
     }
+    invalidateCache('services');
     return normalizeServiceRow(data as Record<string, unknown>);
   }
 
   const store = loadDemoStore();
   store.services.push(cleanPayload);
   saveDemoStore(store);
+  invalidateCache('services');
   return cleanPayload;
 }
 
@@ -446,6 +487,7 @@ export async function updateService(
     if (!data) {
       throw new Error('ไม่พบบริการที่ต้องการแก้ไข');
     }
+    invalidateCache('services');
     return normalizeServiceRow(data as Record<string, unknown>);
   }
 
@@ -460,6 +502,7 @@ export async function updateService(
     ...(updates as Partial<ServicePackage>),
   };
   saveDemoStore(store);
+  invalidateCache('services');
   return store.services[idx];
 }
 
@@ -471,6 +514,7 @@ export async function deleteService(id: string): Promise<void> {
       if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
       throw new Error(`ลบบริการไม่สำเร็จ: ${error.message}`);
     }
+    invalidateCache('services');
     return;
   }
 
@@ -481,6 +525,7 @@ export async function deleteService(id: string): Promise<void> {
     throw new Error('ไม่พบบริการที่ต้องการลบ');
   }
   saveDemoStore(store);
+  invalidateCache('services');
 }
 
 // ============================================================================
@@ -488,23 +533,25 @@ export async function deleteService(id: string): Promise<void> {
 // ============================================================================
 
 export async function getShopSettings(): Promise<ShopSettings> {
-  if (isSupabaseConfigured()) {
-    const supabase = getSupabaseClient();
-    const { data, error } = await supabase
-      .from('shop_settings')
-      .select('*')
-      .eq('id', 1)
-      .maybeSingle();
+  return cachedFetch('shop_settings', async () => {
+    if (isSupabaseConfigured()) {
+      const supabase = getSupabaseClient();
+      const { data, error } = await supabase
+        .from('shop_settings')
+        .select('*')
+        .eq('id', 1)
+        .maybeSingle();
 
-    if (error) {
-      if (isMissingTableError(error)) return { ...DEFAULT_SHOP_SETTINGS, admin_pin: null };
-      throw new Error(`ไม่สามารถโหลดการตั้งค่าร้านได้: ${error.message}`);
+      if (error) {
+        if (isMissingTableError(error)) return { ...DEFAULT_SHOP_SETTINGS, admin_pin: null };
+        throw new Error(`ไม่สามารถโหลดการตั้งค่าร้านได้: ${error.message}`);
+      }
+      return normalizeShopSettingsRow(data as Record<string, unknown> | null);
     }
-    return normalizeShopSettingsRow(data as Record<string, unknown> | null);
-  }
 
-  const store = loadDemoStore();
-  return normalizeShopSettingsRow(store.shop_settings as unknown as Record<string, unknown>);
+    const store = loadDemoStore();
+    return normalizeShopSettingsRow(store.shop_settings as unknown as Record<string, unknown>);
+  });
 }
 
 export async function getAdminShopSettings(): Promise<ShopSettings> {
@@ -743,6 +790,7 @@ export async function updateShopSettings(
       if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
       throw new Error(`บันทึกการตั้งค่าร้านไม่สำเร็จ: ${error.message}`);
     }
+    invalidateCache('shop_settings');
     return stripSecretSettings(normalizeShopSettingsRow(data as Record<string, unknown>));
   }
 
@@ -752,6 +800,7 @@ export async function updateShopSettings(
     updated_at: new Date().toISOString(),
   };
   saveDemoStore(store);
+  invalidateCache('shop_settings');
   return stripSecretSettings(store.shop_settings);
 }
 
