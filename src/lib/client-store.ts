@@ -8,12 +8,13 @@ import type {
   CarType,
   ClosedDate,
   DailyAvailability,
+  ExpenseCategory,
   GalleryItem,
+  LoyaltyRedemption,
   LoyaltySummary,
   PaymentMethod,
   PaymentStatus,
   PromoCode,
-  PromoDiscountType,
   PublicShopSettings,
   ServiceCategory,
   ServicePackage,
@@ -263,15 +264,14 @@ function normalizeBookingRow(row: Record<string, unknown>): Booking {
     payment_method: row.payment_method === 'promptpay' ? 'promptpay' : 'cash',
     payment_status:
       row.payment_status === 'paid' ||
-      row.payment_status === 'slip_uploaded' ||
-      row.payment_status === 'rejected'
+        row.payment_status === 'slip_uploaded' ||
+        row.payment_status === 'rejected'
         ? (row.payment_status as PaymentStatus)
         : 'unpaid',
     payment_slip_data: String(row.payment_slip_data ?? ''),
     paid_at: row.paid_at ? String(row.paid_at) : null,
     promo_code: String(row.promo_code ?? ''),
     discount_amount: Number(row.discount_amount ?? 0),
-    loyalty_redeemed: Boolean(row.loyalty_redeemed ?? false),
     assigned_staff: String(row.assigned_staff ?? ''),
     status: String(row.status) as BookingStatus,
     created_at: String(row.created_at ?? new Date().toISOString()),
@@ -1281,7 +1281,7 @@ export interface CreateBookingInput {
   paymentMethod?: PaymentMethod;
   paymentSlipData?: string;
   promoCode?: string;
-  redeemLoyaltyFree?: boolean;
+  redeemFreeWash?: boolean;
   customPrice?: number;
   bypassLeadTime?: boolean;
 }
@@ -1340,38 +1340,28 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
     (sum, svc) => sum + getServicePrice(svc, input.carType),
     0,
   );
-
-  let appliedPromoCode = '';
-  let promoDiscount = 0;
-  let loyaltyRedeemed = false;
-  let loyaltyDiscount = 0;
-
-  const cleanPhone = normalizePhone(input.customerPhone);
-
-  if (input.redeemLoyaltyFree && cleanPhone) {
-    const loyaltyInfo = await getLoyaltySummaryByPhone(cleanPhone);
-    if (!loyaltyInfo || loyaltyInfo.availableFreeWashes <= 0) {
-      throw new Error('สิทธิ์ล้างฟรีจากบัตรสะสมแต้มไม่เพียงพอ');
-    }
-    loyaltyRedeemed = true;
-    // Free wash covers the first selected service price (or full subtotal if 1 service)
-    loyaltyDiscount = getServicePrice(selectedServices[0], input.carType);
-  }
-
-  if (input.promoCode?.trim()) {
-    const afterLoyalty = Math.max(0, computedTotalPrice - loyaltyDiscount);
-    const validated = await validatePromoCode(input.promoCode, afterLoyalty);
-    appliedPromoCode = validated.promo.code;
-    promoDiscount = validated.discountAmount;
-  }
-
-  const totalDiscount = Math.min(computedTotalPrice, loyaltyDiscount + promoDiscount);
-  const netComputedPrice = Math.max(0, computedTotalPrice - totalDiscount);
-
-  const totalPrice =
+  let totalPrice =
     input.customPrice !== undefined && Number.isFinite(input.customPrice) && input.customPrice >= 0
       ? Math.round(input.customPrice)
-      : netComputedPrice;
+      : computedTotalPrice;
+  let appliedPromoCode = '';
+  let discountAmount = 0;
+
+  if (input.redeemFreeWash && settings.loyalty_enabled) {
+    const loyalty = await getLoyaltySummaryByPhone(input.customerPhone);
+    if (!loyalty || loyalty.availableFreeWashes <= 0) {
+      throw new Error('สิทธิ์ล้างรถฟรีของคุณไม่เพียงพอ หรือถูกใช้ไปแล้ว');
+    }
+    appliedPromoCode = 'LOYALTY-FREE';
+    discountAmount = totalPrice;
+    totalPrice = 0;
+  } else if (input.promoCode?.trim() && input.customPrice === undefined) {
+    const validated = await validatePromoCode(input.promoCode, totalPrice);
+    appliedPromoCode = validated.promo.code;
+    discountAmount = validated.discountAmount;
+    totalPrice = Math.max(0, totalPrice - discountAmount);
+  }
+
   const totalDuration = selectedServices.reduce((sum, svc) => sum + svc.duration_minutes, 0);
   const combinedServiceName = selectedServices.map((s) => s.name).join(' + ');
 
@@ -1390,6 +1380,7 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
     throw new Error('ช่วงเวลานี้เต็มหรือเวลาต่อเนื่องไม่พอ กรุณาเลือกช่วงเวลาอื่น');
   }
 
+  const cleanPhone = normalizePhone(input.customerPhone);
   const cleanName = input.customerName.trim();
   const cleanPlate = (input.licensePlate ?? '').trim();
   const cleanCarModel = (input.carModel ?? '').trim();
@@ -1425,8 +1416,8 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       payment_status: paymentStatus,
       payment_slip_data: paymentSlipData,
       promo_code: appliedPromoCode,
-      discount_amount: totalDiscount,
-      loyalty_redeemed: loyaltyRedeemed,
+      discount_amount: discountAmount,
+      assigned_staff: '',
       status: 'pending',
     };
 
@@ -1448,7 +1439,7 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
           payment_slip_data: _psd,
           promo_code: _pc,
           discount_amount: _da,
-          loyalty_redeemed: _lr,
+          assigned_staff: _as,
           ...legacyRow
         } = fullRow;
         void _cm;
@@ -1460,7 +1451,7 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
         void _psd;
         void _pc;
         void _da;
-        void _lr;
+        void _as;
         const retry = await supabase.from('bookings').insert(legacyRow).select().single();
         if (retry.error) {
           throw new Error(`ไม่สามารถบันทึกการจองได้: ${retry.error.message}`);
@@ -1470,9 +1461,6 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
           payment_method: paymentMethod,
           payment_status: paymentStatus,
           payment_slip_data: paymentSlipData,
-          promo_code: appliedPromoCode,
-          discount_amount: totalDiscount,
-          loyalty_redeemed: loyaltyRedeemed,
         };
       } else {
         if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
@@ -1508,8 +1496,7 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       payment_slip_data: paymentSlipData,
       paid_at: null,
       promo_code: appliedPromoCode,
-      discount_amount: totalDiscount,
-      loyalty_redeemed: loyaltyRedeemed,
+      discount_amount: discountAmount,
       assigned_staff: '',
       status: 'pending',
       created_at: nowIso,
@@ -1519,11 +1506,16 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
     saveDemoStore(store);
   }
 
-  if (appliedPromoCode) {
-    void incrementPromoUsage(appliedPromoCode);
-  }
-  if (loyaltyRedeemed && cleanPhone) {
-    void recordLoyaltyRedemption(cleanPhone, createdBooking.id, createdBooking.booking_code, cleanName);
+  if (input.redeemFreeWash && appliedPromoCode === 'LOYALTY-FREE') {
+    void redeemLoyaltyReward({
+      phone: cleanPhone,
+      pointsUsed: Math.max(3, settings.loyalty_target || 10),
+      bookingCode: createdBooking.booking_code,
+      note: 'ใช้สิทธิ์ล้างรถฟรีตอนจองคิว',
+      redeemedBy: cleanName || cleanPhone,
+    }).catch(() => {});
+  } else if (appliedPromoCode) {
+    void incrementPromoUsage(appliedPromoCode).catch(() => {});
   }
 
   void recordAuditLog({
@@ -1618,14 +1610,18 @@ export async function getLoyaltySummaryByPhone(phone: string): Promise<LoyaltySu
   const settings = await getShopSettings();
   if (!settings.loyalty_enabled) return null;
 
-  const bookings = await findBookingsByPhoneOrCode({ phone: cleanPhone });
+  const [bookings, redemptions] = await Promise.all([
+    findBookingsByPhoneOrCode({ phone: cleanPhone }),
+    listLoyaltyRedemptionsByPhone(cleanPhone),
+  ]);
   const completedCount = bookings.filter((b) => b.status === 'completed').length;
   const target = Math.max(3, settings.loyalty_target || 10);
   const freeWashesEarned = Math.floor(completedCount / target);
+  const totalPointsUsed = redemptions.reduce((sum, r) => sum + Number(r.points_used || target), 0);
+  const redeemedCount = Math.floor(totalPointsUsed / target);
+  const availableFreeWashes = Math.max(0, freeWashesEarned - redeemedCount);
   const currentStamps = completedCount % target;
   const remainingForFree = target - currentStamps;
-  const redeemedCount = await countLoyaltyRedemptions(cleanPhone);
-  const availableFreeWashes = Math.max(0, freeWashesEarned - redeemedCount);
 
   return {
     phone: cleanPhone,
@@ -1786,9 +1782,7 @@ export async function updateBookingDetails(
       ...(updates.status !== undefined ? { status: updates.status } : {}),
       ...(updates.bay_number !== undefined ? { bay_number: updates.bay_number } : {}),
       ...(updates.admin_note !== undefined ? { admin_note: updates.admin_note.trim() } : {}),
-      ...(updates.assigned_staff !== undefined
-        ? { assigned_staff: updates.assigned_staff.trim() }
-        : {}),
+      ...(updates.assigned_staff !== undefined ? { assigned_staff: updates.assigned_staff.trim() } : {}),
       ...(updates.booking_date !== undefined ? { booking_date: updates.booking_date } : {}),
       ...(updates.time_slot !== undefined ? { time_slot: updates.time_slot } : {}),
       ...(updates.payment_method !== undefined ? { payment_method: updates.payment_method } : {}),
@@ -1824,15 +1818,6 @@ export async function updateBookingDetails(
         payment_status: updatedBooking.payment_status,
       },
     });
-  } else if (updates.booking_date !== undefined || updates.time_slot !== undefined) {
-    void recordAuditLog({
-      category: 'booking',
-      action: 'booking_rescheduled',
-      actor: 'ระบบ / เจ้าของร้าน',
-      targetRef: updatedBooking.booking_code,
-      summary: `เลื่อนคิว ${updatedBooking.booking_code} (${updatedBooking.customer_name}) ไปวันที่ ${updatedBooking.booking_date} เวลา ${updatedBooking.time_slot} น.`,
-      amount: updatedBooking.total_price,
-    });
   } else if (updates.status !== undefined) {
     void recordAuditLog({
       category: 'booking',
@@ -1843,56 +1828,18 @@ export async function updateBookingDetails(
       amount: updatedBooking.total_price,
       details: { status: updates.status },
     });
-  } else if (
-    updates.bay_number !== undefined ||
-    updates.admin_note !== undefined ||
-    updates.assigned_staff !== undefined
-  ) {
+  } else if (updates.bay_number !== undefined || updates.admin_note !== undefined) {
     void recordAuditLog({
       category: 'booking',
       action: 'booking_details_updated',
       actor: 'เจ้าของร้าน',
       targetRef: updatedBooking.booking_code,
-      summary: `อัปเดตคิว ${updatedBooking.booking_code}${updates.bay_number !== undefined ? ` • ช่อง ${updates.bay_number ?? '-'}` : ''}${updates.assigned_staff !== undefined ? ` • ช่าง: ${updates.assigned_staff.trim() || '-'}` : ''}${updates.admin_note !== undefined ? ` • โน้ต: "${updates.admin_note.trim()}"` : ''}`,
+      summary: `อัปเดตคิว ${updatedBooking.booking_code}${updates.bay_number !== undefined ? ` • ช่อง ${updates.bay_number ?? '-'}` : ''}${updates.admin_note !== undefined ? ` • โน้ต: "${updates.admin_note.trim()}"` : ''}`,
       amount: updatedBooking.total_price,
     });
   }
 
   return updatedBooking;
-}
-
-export async function rescheduleBooking(
-  booking: Booking,
-  newDate: string,
-  newTimeSlot: string,
-  options: { bypassLeadTime?: boolean } = {},
-): Promise<Booking> {
-  if (!isValidDateString(newDate)) {
-    throw new Error('กรุณาเลือกวันที่ใหม่ให้ถูกต้อง');
-  }
-  if (!options.bypassLeadTime) {
-    if (booking.status !== 'pending') {
-      throw new Error('สามารถเลื่อนคิวได้เฉพาะรายการที่ยังรอรับบริการเท่านั้น');
-    }
-    if (!canCustomerCancelBooking(booking.booking_date, booking.time_slot)) {
-      throw new Error('กรุณาเลื่อนคิวล่วงหน้าอย่างน้อย 2 ชั่วโมงก่อนเวลานัดเดิม');
-    }
-    if (isPastDateBangkok(newDate) || isPastSlotBangkok(newDate, newTimeSlot)) {
-      throw new Error('ไม่สามารถเลื่อนคิวไปเวลาที่ผ่านมาแล้วได้');
-    }
-    const avail = await getDailyAvailability(newDate, booking.duration_minutes);
-    if (avail.isClosed) {
-      throw new Error(`วันที่เลือกปิดให้บริการ (${avail.closedReason ?? 'วันหยุดร้าน'})`);
-    }
-    const slot = avail.slots.find((s) => s.time === newTimeSlot);
-    if (!slot || slot.status !== 'available') {
-      throw new Error('รอบเวลาใหม่ที่เลือกเต็มแล้ว กรุณาเลือกรอบอื่น');
-    }
-  }
-  return updateBookingDetails(booking.id, {
-    booking_date: newDate,
-    time_slot: newTimeSlot,
-  });
 }
 
 export async function submitBookingPaymentSlip(
@@ -1926,7 +1873,7 @@ export async function updateBookingStatus(id: string, status: BookingStatus): Pr
 }
 
 export function subscribeBookingsRealtime(onChange: () => void): () => void {
-  if (typeof window === 'undefined') return () => {};
+  if (typeof window === 'undefined') return () => { };
 
   if (!isSupabaseConfigured()) {
     const handler = () => onChange();
@@ -2070,10 +2017,6 @@ export async function getAnalyticsReport(
     .sort((a, b) => b.count - a.count)
     .slice(0, 6);
 
-  const expenses = await listExpenses(fromDate ?? undefined);
-  const totalExpenses = expenses.reduce((sum, e) => sum + Number(e.amount ?? 0), 0);
-  const netProfit = totalRevenue - totalExpenses;
-
   return {
     report: {
       totalBookings: validBookings.length,
@@ -2081,8 +2024,6 @@ export async function getAnalyticsReport(
       activeCount,
       cancelledCount,
       totalRevenue,
-      totalExpenses,
-      netProfit,
       avgTicket,
       repeatCustomers,
       dailySeries,
@@ -2094,69 +2035,235 @@ export async function getAnalyticsReport(
 }
 
 // ============================================================================
-// Promo Codes, Loyalty Redemptions & Shop Expenses
+// Reschedule Booking
 // ============================================================================
 
-const LOCAL_PROMOS_KEY = 'lek_carcare_promos_v1';
-const LOCAL_REDEMPTIONS_KEY = 'lek_carcare_redemptions_v1';
-const LOCAL_EXPENSES_KEY = 'lek_carcare_expenses_v1';
+export async function rescheduleBooking(params: {
+  bookingId: string;
+  newDate: string;
+  newTimeSlot: string;
+  actor?: string;
+  bypassLeadTime?: boolean;
+}): Promise<Booking> {
+  const { bookingId, newDate, newTimeSlot, actor = 'เจ้าของร้าน', bypassLeadTime = false } = params;
+  if (!isValidDateString(newDate)) {
+    throw new Error('รูปแบบวันที่ใหม่ไม่ถูกต้อง');
+  }
+  if (!bypassLeadTime && isPastDateBangkok(newDate)) {
+    throw new Error('ไม่สามารถเลื่อนคิวไปวันที่ผ่านมาแล้วได้');
+  }
 
-function readLocalJson<T>(key: string, fallback: T): T {
-  if (typeof window === 'undefined') return fallback;
+  const settings = await getShopSettings();
+  const validSlots = generateTimeSlots(
+    settings.slot_start_time,
+    settings.slot_end_time,
+    settings.slot_interval_minutes,
+  );
+  if (!validSlots.includes(newTimeSlot)) {
+    throw new Error('ช่วงเวลาที่เลือกไม่อยู่ในช่วงเวลาทำการของร้าน');
+  }
+  if (!bypassLeadTime && isPastSlotBangkok(newDate, newTimeSlot)) {
+    throw new Error('ช่วงเวลาที่เลือกผ่านไปแล้ว กรุณาเลือกเวลาถัดไป');
+  }
+
+  let existing: Booking | null = null;
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseClient();
+    const { data, error } = await sb.from('bookings').select('*').eq('id', bookingId).maybeSingle();
+    if (error) throw new Error(`ตรวจสอบรายการจองไม่สำเร็จ: ${error.message}`);
+    if (data) existing = normalizeBookingRow(data as Record<string, unknown>);
+  } else {
+    const store = loadDemoStore();
+    existing = store.bookings.find((b) => b.id === bookingId) ?? null;
+  }
+
+  if (!existing) throw new Error('ไม่พบรายการจองที่ต้องการเลื่อนคิว');
+  if (existing.status === 'cancelled' || existing.status === 'completed') {
+    throw new Error('ไม่สามารถเลื่อนคิวที่เสร็จสิ้นหรือยกเลิกแล้วได้');
+  }
+  if (!bypassLeadTime && existing.status !== 'pending') {
+    throw new Error('สามารถเลื่อนคิวได้เฉพาะรายการที่ยังรอรับบริการเท่านั้น');
+  }
+
+  if (existing.booking_date !== newDate || existing.time_slot !== newTimeSlot) {
+    const availability = await getDailyAvailability(newDate, existing.duration_minutes);
+    if (availability.isClosed && !bypassLeadTime) {
+      throw new Error(`วันที่เลือกปิดให้บริการ (${availability.closedReason ?? 'วันหยุดร้าน'})`);
+    }
+    const slotInfo = availability.slots.find((s) => s.time === newTimeSlot);
+    if (!bypassLeadTime && (!slotInfo || slotInfo.status !== 'available')) {
+      throw new Error('ช่วงเวลาที่เลือกเต็มแล้ว กรุณาเลือกเวลาอื่น');
+    }
+  }
+
+  const updated = await updateBookingDetails(bookingId, {
+    booking_date: newDate,
+    time_slot: newTimeSlot,
+  });
+
+  void recordAuditLog({
+    category: 'booking',
+    action: 'booking_rescheduled',
+    actor,
+    targetRef: updated.booking_code,
+    summary: `เลื่อนคิว ${updated.booking_code} (${updated.customer_name}) จาก ${existing.booking_date} ${existing.time_slot} → ${newDate} ${newTimeSlot}`,
+    details: {
+      old_date: existing.booking_date,
+      old_slot: existing.time_slot,
+      new_date: newDate,
+      new_slot: newTimeSlot,
+    },
+  });
+
+  return updated;
+}
+
+// ============================================================================
+// Loyalty Redemptions
+// ============================================================================
+
+const LOCAL_REDEMPTIONS_KEY = 'lek_carcare_local_redemptions_v1';
+
+function readLocalRedemptions(): LoyaltyRedemption[] {
+  if (typeof window === 'undefined') return [];
   try {
-    const raw = window.localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    const raw = window.localStorage.getItem(LOCAL_REDEMPTIONS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as LoyaltyRedemption[]) : [];
   } catch {
-    return fallback;
+    return [];
   }
 }
 
-function writeLocalJson<T>(key: string, value: T): void {
+function writeLocalRedemptions(list: LoyaltyRedemption[]): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(key, JSON.stringify(value));
+    window.localStorage.setItem(LOCAL_REDEMPTIONS_KEY, JSON.stringify(list));
   } catch {
     // Ignore
   }
 }
 
-async function countLoyaltyRedemptions(cleanPhone: string): Promise<number> {
+export async function listLoyaltyRedemptionsByPhone(phone: string): Promise<LoyaltyRedemption[]> {
+  const cleanPhone = normalizePhone(phone);
+  if (!cleanPhone) return [];
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseClient();
-    const { count, error } = await sb
+    const { data, error } = await sb
       .from('loyalty_redemptions')
-      .select('id', { count: 'exact', head: true })
-      .eq('phone', cleanPhone);
-    if (!error && typeof count === 'number') return count;
+      .select('*')
+      .eq('customer_phone', cleanPhone)
+      .order('created_at', { ascending: false });
+
+    if (!error && data) {
+      return data as LoyaltyRedemption[];
+    }
+    if (error && !isMissingTableError(error)) {
+      return [];
+    }
   }
-  const local = readLocalJson<Array<{ phone: string }>>(LOCAL_REDEMPTIONS_KEY, []);
-  return local.filter((r) => normalizePhone(r.phone) === cleanPhone).length;
+
+  return readLocalRedemptions().filter((r) => normalizePhone(r.customer_phone) === cleanPhone);
 }
 
-async function recordLoyaltyRedemption(
-  cleanPhone: string,
-  bookingId: string,
-  bookingCode: string,
-  redeemedBy: string,
-): Promise<void> {
+export async function redeemLoyaltyReward(params: {
+  phone: string;
+  pointsUsed: number;
+  bookingCode?: string;
+  note?: string;
+  redeemedBy?: string;
+}): Promise<LoyaltyRedemption> {
+  const cleanPhone = normalizePhone(params.phone);
+  if (!cleanPhone) throw new Error('เบอร์โทรศัพท์ไม่ถูกต้อง');
+
+  const summary = await getLoyaltySummaryByPhone(cleanPhone);
+  if (!summary || summary.availableFreeWashes <= 0) {
+    throw new Error('ลูกค้ายังไม่มีสิทธิ์ล้างรถฟรีคงเหลือสำหรับแลก');
+  }
+
+  const payload = {
+    customer_phone: cleanPhone,
+    points_used: Math.max(3, Math.round(params.pointsUsed)),
+    booking_code: (params.bookingCode ?? '').trim(),
+    note: (params.note ?? 'แลกสิทธิ์ล้างรถฟรี').trim(),
+    redeemed_by: (params.redeemedBy ?? 'เจ้าของร้าน').trim(),
+  };
+
+  let created: LoyaltyRedemption;
   if (isSupabaseConfigured()) {
     const sb = getSupabaseClient();
-    const { error } = await sb.from('loyalty_redemptions').insert({
-      phone: cleanPhone,
-      booking_id: bookingId,
-      booking_code: bookingCode,
-      redeemed_by: redeemedBy,
-    });
-    if (!error) return;
+    const { data, error } = await sb
+      .from('loyalty_redemptions')
+      .insert(payload)
+      .select()
+      .single();
+
+    if (!error && data) {
+      created = data as LoyaltyRedemption;
+    } else if (error && !isMissingTableError(error)) {
+      throw new Error(`บันทึกการแลกแต้มไม่สำเร็จ: ${error.message}`);
+    } else {
+      created = { id: createUuid(), ...payload, created_at: new Date().toISOString() };
+      writeLocalRedemptions([created, ...readLocalRedemptions()]);
+    }
+  } else {
+    created = { id: createUuid(), ...payload, created_at: new Date().toISOString() };
+    writeLocalRedemptions([created, ...readLocalRedemptions()]);
   }
-  const local = readLocalJson<Array<{ phone: string; booking_code: string; created_at: string }>>(
-    LOCAL_REDEMPTIONS_KEY,
-    [],
-  );
-  writeLocalJson(LOCAL_REDEMPTIONS_KEY, [
-    { phone: cleanPhone, booking_code: bookingCode, created_at: new Date().toISOString() },
-    ...local,
-  ]);
+
+  void recordAuditLog({
+    category: 'booking',
+    action: 'loyalty_redeemed',
+    actor: payload.redeemed_by,
+    targetRef: cleanPhone,
+    summary: `แลกสิทธิ์ล้างรถฟรี (-${payload.points_used} แต้ม) เบอร์ ${cleanPhone}`,
+    details: payload,
+  });
+
+  return created;
+}
+
+// ============================================================================
+// Promo Codes
+// ============================================================================
+
+const LOCAL_PROMOS_KEY = 'lek_carcare_local_promos_v1';
+
+const DEFAULT_LOCAL_PROMOS: PromoCode[] = [
+  {
+    id: 'promo-carcare50',
+    code: 'CARCARE50',
+    description: 'ส่วนลดต้อนรับสมาชิกใหม่ 50 บาท',
+    discount_type: 'fixed',
+    discount_value: 50,
+    min_spend: 200,
+    is_active: true,
+    usage_count: 0,
+    created_at: new Date().toISOString(),
+  },
+];
+
+function readLocalPromos(): PromoCode[] {
+  if (typeof window === 'undefined') return [...DEFAULT_LOCAL_PROMOS];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_PROMOS_KEY);
+    if (!raw) return [...DEFAULT_LOCAL_PROMOS];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PromoCode[]) : [...DEFAULT_LOCAL_PROMOS];
+  } catch {
+    return [...DEFAULT_LOCAL_PROMOS];
+  }
+}
+
+function writeLocalPromos(list: PromoCode[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LOCAL_PROMOS_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore
+  }
 }
 
 export async function listPromoCodes(): Promise<PromoCode[]> {
@@ -2166,211 +2273,243 @@ export async function listPromoCodes(): Promise<PromoCode[]> {
       .from('promo_codes')
       .select('*')
       .order('created_at', { ascending: false });
-    if (!error && data) return data as PromoCode[];
-    if (error && !isMissingTableError(error)) throw new Error(error.message);
+
+    if (!error && data) {
+      return data as PromoCode[];
+    }
+    if (error && !isMissingTableError(error)) {
+      throw new Error(`โหลดโค้ดส่วนลดไม่สำเร็จ: ${error.message}`);
+    }
   }
-  return readLocalJson<PromoCode[]>(LOCAL_PROMOS_KEY, []);
+  return readLocalPromos();
 }
 
-export async function createPromoCode(input: {
-  code: string;
-  description: string;
-  discount_type: PromoDiscountType;
-  discount_value: number;
-  min_spend: number;
-  max_uses?: number | null;
-  expires_at?: string | null;
-}): Promise<PromoCode> {
-  const code = input.code.trim().toUpperCase().replace(/\s+/g, '');
-  if (!code || code.length < 3) throw new Error('กรุณากรอกรหัสคูปองอย่างน้อย 3 ตัวอักษร');
-  if (!Number.isFinite(input.discount_value) || input.discount_value <= 0) {
-    throw new Error('มูลค่าส่วนลดต้องมากกว่า 0');
+export async function validatePromoCode(
+  codeRaw: string,
+  subtotal: number,
+): Promise<{ promo: PromoCode; discountAmount: number }> {
+  const code = codeRaw.trim().toUpperCase();
+  if (!code) throw new Error('กรุณากรอกรหัสส่วนลด');
+
+  const all = await listPromoCodes();
+  const promo = all.find((p) => p.code.toUpperCase() === code);
+  if (!promo) throw new Error(`ไม่พบโค้ดส่วนลด "${code}"`);
+  if (!promo.is_active) throw new Error(`โค้ดส่วนลด "${code}" ปิดใช้งานแล้ว`);
+  if (subtotal < promo.min_spend) {
+    throw new Error(`โค้ด "${code}" ใช้ได้เมื่อยอดบริการขั้นต่ำ ฿${promo.min_spend} ขึ้นไป`);
   }
 
+  const rawDiscount =
+    promo.discount_type === 'percent'
+      ? Math.round((subtotal * promo.discount_value) / 100)
+      : promo.discount_value;
+  const discountAmount = Math.min(subtotal, Math.max(0, rawDiscount));
+
+  return { promo, discountAmount };
+}
+
+export async function incrementPromoUsage(codeRaw: string): Promise<void> {
+  const code = codeRaw.trim().toUpperCase();
+  if (!code) return;
+
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseClient();
+    const { error } = await sb.rpc('increment_promo_usage', { p_code: code });
+    if (!error) return;
+  }
+
+  const list = readLocalPromos().map((p) =>
+    p.code.toUpperCase() === code ? { ...p, usage_count: (p.usage_count ?? 0) + 1 } : p,
+  );
+  writeLocalPromos(list);
+}
+
+export async function upsertPromoCode(input: {
+  id?: string;
+  code: string;
+  description?: string;
+  discount_type: 'fixed' | 'percent';
+  discount_value: number;
+  min_spend: number;
+  is_active: boolean;
+}): Promise<PromoCode> {
+  const cleanCode = input.code.trim().toUpperCase().replace(/\s+/g, '');
+  if (cleanCode.length < 3) throw new Error('รหัสโค้ดต้องมีอย่างน้อย 3 ตัวอักษร');
+  const discountValue = Math.round(Number(input.discount_value));
+  if (!Number.isFinite(discountValue) || discountValue <= 0) {
+    throw new Error('มูลค่าส่วนลดต้องมากกว่า 0');
+  }
+  if (input.discount_type === 'percent' && discountValue > 100) {
+    throw new Error('ส่วนลดเปอร์เซ็นต์ต้องไม่เกิน 100%');
+  }
+  const minSpend = Math.max(0, Math.round(Number(input.min_spend || 0)));
+
   const payload = {
-    code,
-    description: input.description.trim(),
+    code: cleanCode,
+    description: (input.description ?? '').trim(),
     discount_type: input.discount_type,
-    discount_value: Math.round(input.discount_value),
-    min_spend: Math.max(0, Math.round(input.min_spend || 0)),
-    max_uses: input.max_uses && input.max_uses > 0 ? Math.round(input.max_uses) : null,
-    expires_at: input.expires_at?.trim() || null,
-    is_active: true,
+    discount_value: discountValue,
+    min_spend: minSpend,
+    is_active: Boolean(input.is_active),
   };
 
   if (isSupabaseConfigured()) {
     const sb = getSupabaseClient();
-    const { data, error } = await sb.from('promo_codes').insert(payload).select().single();
-    if (error) {
-      if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
-      throw new Error(`สร้างโค้ดส่วนลดไม่สำเร็จ: ${error.message}`);
+    const res = input.id
+      ? await sb.from('promo_codes').update(payload).eq('id', input.id).select().single()
+      : await sb.from('promo_codes').insert(payload).select().single();
+
+    if (!res.error && res.data) {
+      return res.data as PromoCode;
     }
-    void recordAuditLog({
-      category: 'settings',
-      action: 'promo_created',
-      actor: 'เจ้าของร้าน',
-      targetRef: code,
-      summary: `สร้างโค้ดส่วนลด "${code}" (${payload.discount_type === 'percent' ? `${payload.discount_value}%` : `฿${payload.discount_value}`})`,
-    });
-    return data as PromoCode;
+    if (res.error && !isMissingTableError(res.error)) {
+      throw new Error(`บันทึกโค้ดส่วนลดไม่สำเร็จ: ${res.error.message}`);
+    }
   }
 
+  const list = readLocalPromos();
+  if (input.id) {
+    const next = list.map((p) => (p.id === input.id ? { ...p, ...payload } : p));
+    writeLocalPromos(next);
+    return next.find((p) => p.id === input.id)!;
+  }
   const created: PromoCode = {
     id: createUuid(),
     ...payload,
-    used_count: 0,
+    usage_count: 0,
     created_at: new Date().toISOString(),
   };
-  writeLocalJson(LOCAL_PROMOS_KEY, [created, ...readLocalJson<PromoCode[]>(LOCAL_PROMOS_KEY, [])]);
+  writeLocalPromos([created, ...list]);
   return created;
-}
-
-export async function togglePromoCode(id: string, isActive: boolean): Promise<void> {
-  if (isSupabaseConfigured()) {
-    const sb = getSupabaseClient();
-    const { error } = await sb.from('promo_codes').update({ is_active: isActive }).eq('id', id);
-    if (error) throw new Error(error.message);
-    return;
-  }
-  const list = readLocalJson<PromoCode[]>(LOCAL_PROMOS_KEY, []).map((p) =>
-    p.id === id ? { ...p, is_active: isActive } : p,
-  );
-  writeLocalJson(LOCAL_PROMOS_KEY, list);
 }
 
 export async function deletePromoCode(id: string): Promise<void> {
   if (isSupabaseConfigured()) {
     const sb = getSupabaseClient();
     const { error } = await sb.from('promo_codes').delete().eq('id', id);
-    if (error) throw new Error(error.message);
-    return;
-  }
-  writeLocalJson(
-    LOCAL_PROMOS_KEY,
-    readLocalJson<PromoCode[]>(LOCAL_PROMOS_KEY, []).filter((p) => p.id !== id),
-  );
-}
-
-export async function validatePromoCode(
-  rawCode: string,
-  subtotal: number,
-): Promise<{ promo: PromoCode; discountAmount: number }> {
-  const code = rawCode.trim().toUpperCase().replace(/\s+/g, '');
-  if (!code) throw new Error('กรุณากรอกโค้ดส่วนลด');
-
-  const promos = await listPromoCodes();
-  const found = promos.find((p) => p.code.toUpperCase() === code);
-  if (!found || !found.is_active) {
-    throw new Error('ไม่พบโค้ดส่วนลดนี้ หรือโค้ดถูกปิดใช้งานแล้ว');
-  }
-  if (found.expires_at && found.expires_at < getTodayBangkok()) {
-    throw new Error('โค้ดส่วนลดนี้หมดอายุแล้ว');
-  }
-  if (found.max_uses !== null && found.used_count >= found.max_uses) {
-    throw new Error('โค้ดส่วนลดนี้ถูกใช้ครบจำนวนสิทธิ์แล้ว');
-  }
-  if (subtotal < found.min_spend) {
-    throw new Error(`โค้ด ${found.code} ใช้ได้เมื่อยอดบริการตั้งแต่ ฿${found.min_spend} ขึ้นไป`);
-  }
-
-  const rawDiscount =
-    found.discount_type === 'percent'
-      ? Math.round((subtotal * found.discount_value) / 100)
-      : found.discount_value;
-  const discountAmount = Math.min(subtotal, Math.max(0, rawDiscount));
-
-  return { promo: found, discountAmount };
-}
-
-async function incrementPromoUsage(code: string): Promise<void> {
-  if (isSupabaseConfigured()) {
-    const sb = getSupabaseClient();
-    const { data } = await sb
-      .from('promo_codes')
-      .select('id, used_count')
-      .eq('code', code)
-      .maybeSingle();
-    if (data) {
-      await sb
-        .from('promo_codes')
-        .update({ used_count: Number(data.used_count ?? 0) + 1 })
-        .eq('id', data.id);
+    if (!error) return;
+    if (!isMissingTableError(error)) {
+      throw new Error(`ลบโค้ดส่วนลดไม่สำเร็จ: ${error.message}`);
     }
-    return;
   }
-  const list = readLocalJson<PromoCode[]>(LOCAL_PROMOS_KEY, []).map((p) =>
-    p.code === code ? { ...p, used_count: p.used_count + 1 } : p,
-  );
-  writeLocalJson(LOCAL_PROMOS_KEY, list);
+  writeLocalPromos(readLocalPromos().filter((p) => p.id !== id));
 }
 
-export async function listExpenses(fromDate?: string): Promise<ShopExpense[]> {
+// ============================================================================
+// Shop Expenses (รายจ่ายร้าน & กำไรสุทธิ)
+// ============================================================================
+
+const LOCAL_EXPENSES_KEY = 'lek_carcare_local_expenses_v1';
+
+function readLocalExpenses(): ShopExpense[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_EXPENSES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ShopExpense[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalExpenses(list: ShopExpense[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LOCAL_EXPENSES_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore
+  }
+}
+
+export async function listShopExpenses(
+  preset: 'today' | '7d' | 'month' | 'all',
+): Promise<ShopExpense[]> {
+  const { fromDate } = getDateRangeBangkok(preset);
+
   if (isSupabaseConfigured()) {
     const sb = getSupabaseClient();
-    let q = sb.from('shop_expenses').select('*').order('expense_date', { ascending: false });
-    if (fromDate) q = q.gte('expense_date', fromDate);
-    const { data, error } = await q;
-    if (!error && data) return data as ShopExpense[];
-    if (error && !isMissingTableError(error)) return [];
+    let query = sb
+      .from('shop_expenses')
+      .select('*')
+      .order('expense_date', { ascending: false })
+      .order('created_at', { ascending: false });
+    if (fromDate) {
+      query = query.gte('expense_date', fromDate);
+    }
+    const { data, error } = await query;
+    if (!error && data) {
+      return data as ShopExpense[];
+    }
+    if (error && !isMissingTableError(error)) {
+      throw new Error(`โหลดรายการรายจ่ายไม่สำเร็จ: ${error.message}`);
+    }
   }
-  const local = readLocalJson<ShopExpense[]>(LOCAL_EXPENSES_KEY, []);
-  return fromDate ? local.filter((e) => e.expense_date >= fromDate) : local;
+
+  return readLocalExpenses()
+    .filter((e) => (!fromDate ? true : e.expense_date >= fromDate))
+    .sort((a, b) => b.expense_date.localeCompare(a.expense_date));
 }
 
-export async function addExpense(input: {
+export async function addShopExpense(input: {
   expense_date: string;
-  category: string;
+  category: ExpenseCategory;
   title: string;
   amount: number;
+  note?: string;
 }): Promise<ShopExpense> {
-  if (!input.title.trim()) throw new Error('กรุณากรอกรายการรายจ่าย');
-  if (!Number.isFinite(input.amount) || input.amount <= 0) {
-    throw new Error('จำนวนเงินรายจ่ายต้องมากกว่า 0');
-  }
+  if (!isValidDateString(input.expense_date)) throw new Error('วันที่รายจ่ายไม่ถูกต้อง');
+  const title = input.title.trim();
+  if (!title) throw new Error('กรุณากรอกรายการรายจ่าย');
+  const amount = Math.round(Number(input.amount));
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error('จำนวนเงินต้องมากกว่า 0');
+
   const payload = {
-    expense_date: input.expense_date || getTodayBangkok(),
-    category: input.category.trim() || 'อื่นๆ',
-    title: input.title.trim(),
-    amount: Math.round(input.amount),
-    created_by: 'เจ้าของร้าน',
+    expense_date: input.expense_date,
+    category: input.category,
+    title,
+    amount,
+    note: (input.note ?? '').trim(),
   };
 
+  let created: ShopExpense;
   if (isSupabaseConfigured()) {
     const sb = getSupabaseClient();
     const { data, error } = await sb.from('shop_expenses').insert(payload).select().single();
-    if (error) {
-      if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
+    if (!error && data) {
+      created = data as ShopExpense;
+    } else if (error && !isMissingTableError(error)) {
       throw new Error(`บันทึกรายจ่ายไม่สำเร็จ: ${error.message}`);
+    } else {
+      created = { id: createUuid(), ...payload, created_at: new Date().toISOString() };
+      writeLocalExpenses([created, ...readLocalExpenses()]);
     }
-    void recordAuditLog({
-      category: 'payment',
-      action: 'expense_added',
-      actor: 'เจ้าของร้าน',
-      targetRef: payload.expense_date,
-      summary: `บันทึกรายจ่าย "${payload.title}" (${payload.category})`,
-      amount: payload.amount,
-    });
-    return data as ShopExpense;
+  } else {
+    created = { id: createUuid(), ...payload, created_at: new Date().toISOString() };
+    writeLocalExpenses([created, ...readLocalExpenses()]);
   }
 
-  const created: ShopExpense = {
-    id: createUuid(),
-    ...payload,
-    created_at: new Date().toISOString(),
-  };
-  writeLocalJson(LOCAL_EXPENSES_KEY, [created, ...readLocalJson<ShopExpense[]>(LOCAL_EXPENSES_KEY, [])]);
+  void recordAuditLog({
+    category: 'settings',
+    action: 'expense_added',
+    actor: 'เจ้าของร้าน',
+    targetRef: created.expense_date,
+    summary: `บันทึกรายจ่าย "${created.title}"`,
+    amount: created.amount,
+    details: payload,
+  });
+
   return created;
 }
 
-export async function deleteExpense(id: string): Promise<void> {
+export async function deleteShopExpense(id: string): Promise<void> {
   if (isSupabaseConfigured()) {
     const sb = getSupabaseClient();
     const { error } = await sb.from('shop_expenses').delete().eq('id', id);
-    if (error) throw new Error(error.message);
-    return;
+    if (!error) return;
+    if (!isMissingTableError(error)) {
+      throw new Error(`ลบรายการรายจ่ายไม่สำเร็จ: ${error.message}`);
+    }
   }
-  writeLocalJson(
-    LOCAL_EXPENSES_KEY,
-    readLocalJson<ShopExpense[]>(LOCAL_EXPENSES_KEY, []).filter((e) => e.id !== id),
-  );
+  writeLocalExpenses(readLocalExpenses().filter((e) => e.id !== id));
 }

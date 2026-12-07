@@ -12,16 +12,23 @@ import {
   Trash2,
   TrendingUp,
   Users,
+  Wallet,
 } from 'lucide-react';
 import {
-  addExpense,
-  deleteExpense,
+  addShopExpense,
+  deleteShopExpense,
   getAnalyticsReport,
-  listExpenses,
+  listShopExpenses,
 } from '@/lib/client-store';
 import { downloadBookingsCsv } from '@/lib/csv-export';
-import { formatCurrency, formatThaiDate, getDateRangeBangkok, getTodayBangkok } from '@/lib/date-utils';
-import type { AnalyticsReport, Booking, ShopExpense } from '@/types/booking';
+import { formatCurrency, formatThaiDate, getTodayBangkok } from '@/lib/date-utils';
+import {
+  EXPENSE_CATEGORY_LABELS,
+  type AnalyticsReport,
+  type Booking,
+  type ExpenseCategory,
+  type ShopExpense,
+} from '@/types/booking';
 
 type PresetPeriod = 'today' | '7d' | 'month' | 'all';
 
@@ -40,9 +47,9 @@ export function AnalyticsManager() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Add Expense Form
-  const [expDate, setExpDate] = useState<string>(() => getTodayBangkok());
-  const [expCategory, setExpCategory] = useState('ค่าน้ำยา/อุปกรณ์');
+  // Add Expense form
+  const [expDate, setExpDate] = useState(getTodayBangkok());
+  const [expCategory, setExpCategory] = useState<ExpenseCategory>('supplies');
   const [expTitle, setExpTitle] = useState('');
   const [expAmount, setExpAmount] = useState('');
   const [savingExp, setSavingExp] = useState(false);
@@ -51,10 +58,9 @@ export function AnalyticsManager() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const { fromDate } = getDateRangeBangkok(selected);
       const [res, expList] = await Promise.all([
         getAnalyticsReport(selected),
-        listExpenses(fromDate ?? undefined),
+        listShopExpenses(selected).catch(() => [] as ShopExpense[]),
       ]);
       setReport(res.report);
       setBookings(res.bookings);
@@ -74,6 +80,40 @@ export function AnalyticsManager() {
     const filename = `lek-carcare-report-${period}-${getTodayBangkok()}.csv`;
     downloadBookingsCsv(bookings, filename);
   };
+
+  const handleAddExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSavingExp(true);
+    try {
+      await addShopExpense({
+        expense_date: expDate,
+        category: expCategory,
+        title: expTitle,
+        amount: Number(expAmount),
+      });
+      setExpTitle('');
+      setExpAmount('');
+      await loadReport(period);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'บันทึกรายจ่ายไม่สำเร็จ');
+    } finally {
+      setSavingExp(false);
+    }
+  };
+
+  const handleDeleteExpense = async (id: string) => {
+    setErrorMsg(null);
+    try {
+      await deleteShopExpense(id);
+      await loadReport(period);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ลบรายจ่ายไม่สำเร็จ');
+    }
+  };
+
+  const totalExpenses = expenses.reduce((sum, e) => sum + Number(e.amount ?? 0), 0);
+  const netProfit = (report?.totalRevenue ?? 0) - totalExpenses;
 
   const maxDailyRev = Math.max(
     1,
@@ -109,11 +149,10 @@ export function AnalyticsManager() {
             key={opt.id}
             type="button"
             onClick={() => setPeriod(opt.id)}
-            className={`min-h-[46px] rounded-xl border px-5 py-2 text-base font-bold transition-colors ${
-              period === opt.id
-                ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                : 'border-slate-200 bg-white text-[#0F172A] hover:bg-slate-50'
-            }`}
+            className={`min-h-[46px] rounded-xl border px-5 py-2 text-base font-bold transition-colors ${period === opt.id
+              ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+              : 'border-slate-200 bg-white text-[#0F172A] hover:bg-slate-50'
+              }`}
           >
             {opt.label}
           </button>
@@ -134,58 +173,64 @@ export function AnalyticsManager() {
         </div>
       ) : (
         <>
-          {/* 6 Big KPI Cards (Revenue, Expenses, Net Profit, Completed, Avg Ticket, Repeat) */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {/* 5 Big KPI Cards including Net Profit */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
-              <p className="text-sm font-semibold text-slate-500">รายรับรวม (ไม่รวมยกเลิก)</p>
+              <p className="text-sm font-semibold text-slate-500">รายรับรวม</p>
               <p className="mt-1 text-2xl font-bold text-emerald-700 sm:text-3xl tabular-nums">
                 ฿{formatCurrency(report.totalRevenue)}
               </p>
               <p className="mt-1 text-xs text-slate-400 tabular-nums">
-                {report.totalBookings} คิว • เฉลี่ย ฿{formatCurrency(report.avgTicket)}/คัน
+                {report.totalBookings} คิว
               </p>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
-              <p className="text-sm font-semibold text-slate-500">รายจ่ายร้านรวม</p>
-              <p className="mt-1 text-2xl font-bold text-rose-700 sm:text-3xl tabular-nums">
-                ฿{formatCurrency(report.totalExpenses)}
+              <p className="text-sm font-semibold text-slate-500">รายจ่ายรวม</p>
+              <p className="mt-1 text-2xl font-bold text-rose-600 sm:text-3xl tabular-nums">
+                ฿{formatCurrency(totalExpenses)}
               </p>
               <p className="mt-1 text-xs text-slate-400 tabular-nums">
-                {expenses.length} รายการในช่วงที่เลือก
+                {expenses.length} รายการ
               </p>
             </div>
 
-            <div className="col-span-2 rounded-2xl border border-blue-200 bg-[#EFF6FF]/60 p-5 sm:col-span-1">
-              <p className="text-sm font-semibold text-[#1D4ED8]">กำไรสุทธิ (รายรับ - รายจ่าย)</p>
+            <div className="rounded-2xl border border-blue-200 bg-[#EFF6FF] p-5">
+              <p className="flex items-center gap-1 text-sm font-semibold text-[#1E3A8A]">
+                <Wallet className="h-4 w-4 text-[#1D4ED8]" />
+                กำไรสุทธิ
+              </p>
               <p
                 className={`mt-1 text-2xl font-bold sm:text-3xl tabular-nums ${
-                  report.netProfit >= 0 ? 'text-[#0F172A]' : 'text-rose-700'
+                  netProfit >= 0 ? 'text-[#1D4ED8]' : 'text-rose-700'
                 }`}
               >
-                ฿{formatCurrency(report.netProfit)}
+                {netProfit < 0 ? '-' : ''}฿{formatCurrency(Math.abs(netProfit))}
               </p>
-              <p className="mt-1 text-xs text-slate-500 tabular-nums">
-                ทำเสร็จแล้ว {report.completedCount} คัน • ลูกค้าซ้ำ {report.repeatCustomers} คน
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-2">
-            <div className="rounded-2xl border border-slate-200 bg-white p-4">
-              <p className="text-xs font-semibold text-slate-500">สถานะคิวทั้งหมด</p>
-              <p className="mt-1 text-lg font-bold text-[#0F172A] tabular-nums">
-                เสร็จ {report.completedCount} • กำลังคิว {report.activeCount} • ยกเลิก {report.cancelledCount}
-              </p>
+              <p className="mt-1 text-xs text-slate-500">รายรับ - รายจ่าย</p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-4">
-              <p className="flex items-center gap-1 text-xs font-semibold text-slate-500">
-                <Users className="h-3.5 w-3.5 text-slate-400" />
-                ลูกค้ากลับมาใช้ซ้ำ
+            <div className="rounded-2xl border border-slate-200 bg-white p-5">
+              <p className="text-sm font-semibold text-slate-500">ทำเสร็จแล้ว</p>
+              <p className="mt-1 text-2xl font-bold text-[#0F172A] sm:text-3xl tabular-nums">
+                {report.completedCount}{' '}
+                <span className="text-sm font-medium text-slate-500">คัน</span>
               </p>
-              <p className="mt-1 text-lg font-bold text-[#0F172A] tabular-nums">
-                {report.repeatCustomers} คน (จองตั้งแต่ 2 ครั้งขึ้นไป)
+              <p className="mt-1 text-xs text-slate-400 tabular-nums">
+                กำลังคิว {report.activeCount} • ยกเลิก {report.cancelledCount}
+              </p>
+            </div>
+
+            <div className="col-span-2 rounded-2xl border border-slate-200 bg-white p-5 sm:col-span-1">
+              <p className="flex items-center gap-1 text-sm font-semibold text-slate-500">
+                <Users className="h-4 w-4 text-slate-400" />
+                เฉลี่ย / ลูกค้าซ้ำ
+              </p>
+              <p className="mt-1 text-2xl font-bold text-[#0F172A] sm:text-3xl tabular-nums">
+                ฿{formatCurrency(report.avgTicket)}
+              </p>
+              <p className="mt-1 text-xs text-slate-400 tabular-nums">
+                ลูกค้าใช้ซ้ำ {report.repeatCustomers} คน
               </p>
             </div>
           </div>
@@ -284,107 +329,102 @@ export function AnalyticsManager() {
             </section>
           </div>
 
-          {/* Shop Expenses & Net Profit Logger */}
+          {/* Daily Expenses & Net Profit Section */}
           <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6">
             <h3 className="flex items-center gap-2 text-lg font-bold text-[#0F172A]">
               <Receipt className="h-5 w-5 text-[#1D4ED8]" />
-              บันทึกรายจ่ายร้าน (ค่าน้ำยา / ค่าแรงช่าง / ค่าน้ำ-ไฟ)
+              บันทึกรายจ่ายร้าน (ค่าน้ำยา / ค่าไฟ / ค่าแรง)
             </h3>
+            <p className="mt-1 text-sm text-slate-600">
+              บันทึกต้นทุนเพื่อคำนวณกำไรสุทธิของร้านในแต่ละช่วงเวลา
+            </p>
 
             <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                setSavingExp(true);
-                setErrorMsg(null);
-                try {
-                  await addExpense({
-                    expense_date: expDate,
-                    category: expCategory,
-                    title: expTitle,
-                    amount: Number(expAmount),
-                  });
-                  setExpTitle('');
-                  setExpAmount('');
-                  await loadReport(period);
-                } catch (err) {
-                  setErrorMsg(err instanceof Error ? err.message : 'บันทึกรายจ่ายไม่สำเร็จ');
-                } finally {
-                  setSavingExp(false);
-                }
-              }}
-              className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-5"
+              onSubmit={handleAddExpense}
+              className="mt-4 grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 sm:grid-cols-12"
             >
-              <input
-                type="date"
-                value={expDate}
-                onChange={(e) => setExpDate(e.target.value)}
-                className="min-h-[48px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-sm font-semibold text-[#0F172A]"
-              />
-              <select
-                value={expCategory}
-                onChange={(e) => setExpCategory(e.target.value)}
-                className="min-h-[48px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-sm font-semibold text-[#0F172A]"
-              >
-                <option value="ค่าน้ำยา/อุปกรณ์">ค่าน้ำยา/อุปกรณ์</option>
-                <option value="ค่าแรงช่าง">ค่าแรงช่าง</option>
-                <option value="ค่าน้ำ/ค่าไฟ">ค่าน้ำ/ค่าไฟ</option>
-                <option value="อื่นๆ">อื่นๆ</option>
-              </select>
-              <input
-                type="text"
-                required
-                value={expTitle}
-                onChange={(e) => setExpTitle(e.target.value)}
-                placeholder="รายการ (เช่น ซื้อแชมพูโฟม)"
-                className="min-h-[48px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-sm text-[#0F172A] sm:col-span-1"
-              />
-              <input
-                type="number"
-                required
-                min={1}
-                value={expAmount}
-                onChange={(e) => setExpAmount(e.target.value)}
-                placeholder="จำนวนเงิน (บาท)"
-                className="min-h-[48px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-sm font-bold tabular-nums text-[#0F172A]"
-              />
-              <button
-                type="submit"
-                disabled={savingExp}
-                className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl bg-[#0F172A] px-4 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
-              >
-                {savingExp ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                <span>เพิ่มรายจ่าย</span>
-              </button>
+              <div className="sm:col-span-3">
+                <label className="mb-1 block text-xs font-bold text-slate-600">วันที่</label>
+                <input
+                  type="date"
+                  required
+                  value={expDate}
+                  onChange={(e) => setExpDate(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-[#0F172A]"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="mb-1 block text-xs font-bold text-slate-600">หมวดหมู่</label>
+                <select
+                  value={expCategory}
+                  onChange={(e) => setExpCategory(e.target.value as ExpenseCategory)}
+                  className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-[#0F172A]"
+                >
+                  {(Object.keys(EXPENSE_CATEGORY_LABELS) as ExpenseCategory[]).map((cat) => (
+                    <option key={cat} value={cat}>
+                      {EXPENSE_CATEGORY_LABELS[cat]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-4">
+                <label className="mb-1 block text-xs font-bold text-slate-600">รายการรายจ่าย</label>
+                <input
+                  type="text"
+                  required
+                  value={expTitle}
+                  onChange={(e) => setExpTitle(e.target.value)}
+                  placeholder="เช่น ซื้อโฟมล้างรถ 20 ลิตร"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-[#0F172A]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-bold text-slate-600">จำนวน (บาท)</label>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  value={expAmount}
+                  onChange={(e) => setExpAmount(e.target.value)}
+                  placeholder="500"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-[#0F172A] tabular-nums"
+                />
+              </div>
+              <div className="sm:col-span-12">
+                <button
+                  type="submit"
+                  disabled={savingExp}
+                  className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-5 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {savingExp ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                  <span>บันทึกรายจ่าย</span>
+                </button>
+              </div>
             </form>
 
             {expenses.length > 0 && (
               <div className="mt-4 space-y-2">
-                {expenses.slice(0, 15).map((exp) => (
+                {expenses.map((exp) => (
                   <div
                     key={exp.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-[#F8FAFC] px-4 py-2.5 text-sm"
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-[#F8FAFC] px-4 py-3"
                   >
-                    <div>
-                      <span className="font-bold text-[#0F172A]">{exp.title}</span>
-                      <span className="ml-2 rounded-md bg-slate-200/70 px-2 py-0.5 text-xs font-semibold text-slate-600">
-                        {exp.category}
-                      </span>
-                      <span className="ml-2 text-xs text-slate-500">
-                        {formatThaiDate(exp.expense_date, 'short')}
-                      </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-[#0F172A]">{exp.title}</p>
+                      <p className="text-xs text-slate-500">
+                        {formatThaiDate(exp.expense_date, 'short')} •{' '}
+                        {EXPENSE_CATEGORY_LABELS[exp.category]}
+                      </p>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-rose-700 tabular-nums">
+                    <div className="flex shrink-0 items-center gap-3">
+                      <span className="text-base font-bold text-rose-600 tabular-nums">
                         -฿{formatCurrency(exp.amount)}
                       </span>
                       <button
                         type="button"
-                        onClick={async () => {
-                          await deleteExpense(exp.id);
-                          await loadReport(period);
-                        }}
+                        onClick={() => void handleDeleteExpense(exp.id)}
                         aria-label="ลบรายจ่าย"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>

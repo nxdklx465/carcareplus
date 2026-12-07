@@ -30,12 +30,11 @@ import { formatCurrency, formatPhoneDisplay, formatThaiDate } from '@/lib/date-u
 import {
   addMemberVehicle,
   removeMemberVehicle,
-  sendExistingMemberVerificationOtp,
+  sendExistingMemberEmailOtp,
   setDefaultMemberVehicle,
   updateMemberProfile,
-  verifyExistingMemberOtp,
+  verifyExistingMemberEmailOtp,
 } from '@/lib/member-store';
-import { OtpDigitInput } from './OtpDigitInput';
 import {
   BOOKING_STATUS_META,
   CAR_TYPES,
@@ -49,6 +48,7 @@ import { AnimatedCounter, SpecularSheen } from '../MotionPrimitives';
 import { usePwaInstall } from '../PwaManager';
 import { useShop } from '../ShopProvider';
 import { LoginRegisterView } from './LoginRegisterView';
+import { OtpDigitInput } from './OtpDigitInput';
 
 type AccountTab = 'garage' | 'history' | 'profile';
 
@@ -103,11 +103,12 @@ export function AccountHub() {
   const [editPassword, setEditPassword] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
 
-  // Deferred email OTP verification inside /account
-  const [verifyEmailInput, setVerifyEmailInput] = useState('');
-  const [verifyOtpSent, setVerifyOtpSent] = useState(false);
-  const [verifyOtpCode, setVerifyOtpCode] = useState('');
-  const [verifyingEmail, setVerifyingEmail] = useState(false);
+  // Deferred email OTP verification
+  const [otpPanelOpen, setOtpPanelOpen] = useState(false);
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
 
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -132,7 +133,6 @@ export function AccountHub() {
     if (member) {
       setEditName(member.full_name);
       setEditEmail(member.email);
-      setVerifyEmailInput(member.email);
       void loadMemberBookings(member.phone);
     }
   }, [member, loadMemberBookings]);
@@ -222,6 +222,47 @@ export function AccountHub() {
     }
   };
 
+  const handleSendDeferredOtp = async () => {
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    const targetEmail = (member.email || editEmail).trim();
+    if (!targetEmail) {
+      setErrorMsg('กรุณากรอกอีเมลในแท็บ "ตั้งค่าบัญชี" ก่อนกดส่งรหัส OTP');
+      return;
+    }
+    setSendingOtp(true);
+    try {
+      await sendExistingMemberEmailOtp(targetEmail);
+      setOtpPanelOpen(true);
+      setOtpSent(true);
+      setOtpCode('');
+      setNoticeMsg(`ส่งรหัส OTP ไปยัง ${targetEmail} แล้ว กรุณาตรวจสอบกล่องข้อความ (หรือสแปม)`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ส่งรหัส OTP ไม่สำเร็จ');
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const handleVerifyDeferredOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    const targetEmail = (member.email || editEmail).trim();
+    setVerifyingOtp(true);
+    try {
+      await verifyExistingMemberEmailOtp(member.id, targetEmail, otpCode);
+      setOtpPanelOpen(false);
+      setOtpSent(false);
+      setOtpCode('');
+      setNoticeMsg('ยืนยันอีเมลสำเร็จแล้ว! บัญชีของคุณได้รับการยืนยันตัวตนเรียบร้อย');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'รหัส OTP ไม่ถูกต้อง');
+    } finally {
+      setVerifyingOtp(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:py-8">
       {/* Digital Member Card */}
@@ -291,11 +332,6 @@ export function AccountHub() {
               <span className="flex items-center gap-1.5 font-semibold text-blue-200">
                 <Award className="h-4 w-4" />
                 แต้มสะสมรอบนี้: <AnimatedCounter value={loyalty.currentStamps} /> / {loyalty.target} แต้ม
-                {loyalty.availableFreeWashes > 0 && (
-                  <span className="ml-1 rounded-full bg-emerald-500/25 px-2 py-0.5 text-[11px] font-bold text-emerald-200">
-                    ฟรี {loyalty.availableFreeWashes} สิทธิ์
-                  </span>
-                )}
               </span>
               <span className="text-slate-300">{tier.nextLabel}</span>
             </div>
@@ -313,83 +349,85 @@ export function AccountHub() {
         )}
       </motion.section>
 
-      {/* Deferred Email Verification Banner */}
+      {/* Unverified Email OTP Banner */}
       {!member.email_verified && (
-        <section className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-3xl border border-amber-200 bg-amber-50/90 p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-base font-bold text-amber-950">
-                บัญชีของคุณยังไม่ได้ยืนยันอีเมลด้วย OTP
-              </h2>
-              <p className="text-xs text-amber-800">
-                ยืนยันอีเมลเพื่อเพิ่มความปลอดภัยและรับสิทธิพิเศษสมาชิกครบถ้วน
+              <p className="text-base font-bold text-amber-950">
+                อีเมลของคุณยังไม่ได้ยืนยัน OTP
+              </p>
+              <p className="mt-0.5 text-sm text-amber-800">
+                {member.email
+                  ? `กดส่งรหัส OTP ไปที่ ${member.email} เพื่อยืนยันตัวตนบัญชีสมาชิก`
+                  : 'กรุณาเพิ่มอีเมลในแท็บ "ตั้งค่าบัญชี" เพื่อรับรหัส OTP ยืนยันตัวตน'}
               </p>
             </div>
-          </div>
-
-          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-            <input
-              type="email"
-              value={verifyEmailInput}
-              onChange={(e) => setVerifyEmailInput(e.target.value)}
-              placeholder="กรอกอีเมลของคุณ"
-              className="min-h-[44px] flex-1 rounded-xl border border-amber-200 bg-white px-3.5 text-sm text-[#0F172A] outline-none focus:border-[#1D4ED8]"
-            />
             <button
               type="button"
-              disabled={verifyingEmail || !verifyEmailInput.trim()}
-              onClick={async () => {
-                setErrorMsg(null);
-                setNoticeMsg(null);
-                setVerifyingEmail(true);
-                try {
-                  await sendExistingMemberVerificationOtp(verifyEmailInput);
-                  setVerifyOtpSent(true);
-                  setNoticeMsg(`ส่งรหัส OTP ไปที่ ${verifyEmailInput.trim()} แล้ว`);
-                } catch (err) {
-                  setErrorMsg(err instanceof Error ? err.message : 'ส่ง OTP ไม่สำเร็จ');
-                } finally {
-                  setVerifyingEmail(false);
+              disabled={sendingOtp}
+              onClick={() => {
+                if (!member.email) {
+                  setActiveTab('profile');
+                } else if (!otpPanelOpen) {
+                  setOtpPanelOpen(true);
+                } else {
+                  void handleSendDeferredOtp();
                 }
               }}
-              className="min-h-[44px] rounded-xl bg-[#1D4ED8] px-4 py-2 text-sm font-bold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+              className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-amber-600 px-5 py-2.5 text-base font-bold text-white transition-colors hover:bg-amber-700 disabled:opacity-60"
             >
-              {verifyingEmail ? 'กำลังส่ง...' : verifyOtpSent ? 'ส่ง OTP อีกครั้ง' : 'ส่งรหัส OTP ยืนยันอีเมล'}
+              {sendingOtp ? <Loader2 className="h-5 w-5 animate-spin" /> : <MailCheck className="h-5 w-5" />}
+              <span>
+                {!member.email
+                  ? 'ไปเพิ่มอีเมล'
+                  : otpPanelOpen
+                    ? 'ส่งรหัส OTP อีกครั้ง'
+                    : 'ยืนยันอีเมลด้วย OTP'}
+              </span>
             </button>
           </div>
 
-          {verifyOtpSent && (
-            <div className="mt-3 space-y-3 rounded-xl border border-amber-200 bg-white p-3.5">
-              <OtpDigitInput
-                value={verifyOtpCode}
-                onChange={setVerifyOtpCode}
-                disabled={verifyingEmail}
-              />
-              <button
-                type="button"
-                disabled={verifyingEmail || verifyOtpCode.trim().length < 6}
-                onClick={async () => {
-                  setErrorMsg(null);
-                  setNoticeMsg(null);
-                  setVerifyingEmail(true);
-                  try {
-                    await verifyExistingMemberOtp(member.id, verifyEmailInput, verifyOtpCode);
-                    setVerifyOtpSent(false);
-                    setVerifyOtpCode('');
-                    setNoticeMsg('ยืนยันอีเมลเรียบร้อยแล้ว!');
-                  } catch (err) {
-                    setErrorMsg(err instanceof Error ? err.message : 'ยืนยัน OTP ไม่สำเร็จ');
-                  } finally {
-                    setVerifyingEmail(false);
-                  }
-                }}
-                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-              >
-                ยืนยันรหัส OTP
-              </button>
-            </div>
+          {otpPanelOpen && member.email && (
+            <form onSubmit={handleVerifyDeferredOtp} className="mt-4 space-y-3 border-t border-amber-200 pt-4">
+              {!otpSent ? (
+                <button
+                  type="button"
+                  disabled={sendingOtp}
+                  onClick={() => void handleSendDeferredOtp()}
+                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 py-3 text-base font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                >
+                  {sendingOtp ? <Loader2 className="h-5 w-5 animate-spin" /> : <MailCheck className="h-5 w-5" />}
+                  <span>ส่งรหัส OTP ไปยัง {member.email}</span>
+                </button>
+              ) : (
+                <>
+                  <p className="text-sm font-semibold text-amber-950">
+                    กรอกรหัส OTP 6–8 หลักที่ได้รับในอีเมล {member.email}
+                  </p>
+                  <OtpDigitInput value={otpCode} onChange={setOtpCode} />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="submit"
+                      disabled={verifyingOtp || otpCode.trim().length < 6}
+                      className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-2.5 text-base font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      {verifyingOtp ? <Loader2 className="h-5 w-5 animate-spin" /> : <Check className="h-5 w-5" />}
+                      <span>ยืนยันรหัส OTP</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOtpPanelOpen(false)}
+                      className="min-h-[48px] rounded-2xl border border-amber-300 bg-white px-4 text-base font-semibold text-amber-900 hover:bg-amber-100"
+                    >
+                      ปิด
+                    </button>
+                  </div>
+                </>
+              )}
+            </form>
           )}
-        </section>
+        </div>
       )}
 
       {/* Quick App Actions */}
@@ -440,9 +478,8 @@ export function AccountHub() {
                 setNoticeMsg(null);
                 setErrorMsg(null);
               }}
-              className={`relative z-10 flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition-colors sm:text-sm ${
-                active ? 'text-white' : 'text-slate-600 hover:text-[#0F172A]'
-              }`}
+              className={`relative z-10 flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition-colors sm:text-sm ${active ? 'text-white' : 'text-slate-600 hover:text-[#0F172A]'
+                }`}
             >
               {active && (
                 <motion.span
@@ -526,11 +563,10 @@ export function AccountHub() {
                       key={ct.id}
                       type="button"
                       onClick={() => setNewCarType(ct.id)}
-                      className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
-                        newCarType === ct.id
-                          ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
-                          : 'border-slate-200 bg-[#F8FAFC] text-slate-700'
-                      }`}
+                      className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${newCarType === ct.id
+                        ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
+                        : 'border-slate-200 bg-[#F8FAFC] text-slate-700'
+                        }`}
                     >
                       {ct.label}
                     </button>
@@ -596,9 +632,8 @@ export function AccountHub() {
                   layout
                   initial={{ opacity: 0, scale: 0.97 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  className={`flex flex-col justify-between rounded-2xl border bg-white p-4 transition-all ${
-                    v.is_default ? 'border-[#1D4ED8] ring-1 ring-[#1D4ED8]/15' : 'border-slate-200'
-                  }`}
+                  className={`flex flex-col justify-between rounded-2xl border bg-white p-4 transition-all ${v.is_default ? 'border-[#1D4ED8] ring-1 ring-[#1D4ED8]/15' : 'border-slate-200'
+                    }`}
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
@@ -688,11 +723,10 @@ export function AccountHub() {
                       initial={{ scale: 0.85, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
                       transition={{ delay: idx * 0.03 }}
-                      className={`flex h-10 items-center justify-center rounded-xl border text-xs font-bold tabular-nums ${
-                        filled
-                          ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                          : 'border-dashed border-slate-300 bg-[#F8FAFC] text-slate-400'
-                      }`}
+                      className={`flex h-10 items-center justify-center rounded-xl border text-xs font-bold tabular-nums ${filled
+                        ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                        : 'border-dashed border-slate-300 bg-[#F8FAFC] text-slate-400'
+                        }`}
                     >
                       {filled ? <Check className="h-4 w-4" /> : idx + 1}
                     </motion.div>

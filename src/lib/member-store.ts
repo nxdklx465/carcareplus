@@ -116,7 +116,7 @@ function emitAuthChange(): void {
 }
 
 export function subscribeAuthChange(cb: () => void): () => void {
-  if (typeof window === 'undefined') return () => {};
+  if (typeof window === 'undefined') return () => { };
   window.addEventListener(AUTH_EVENT, cb);
   return () => window.removeEventListener(AUTH_EVENT, cb);
 }
@@ -383,6 +383,119 @@ export async function completeMemberRegistrationWithOtp(
   return createVerifiedMemberRecord({ ...input, fullName, phone, email, password }, true);
 }
 
+/**
+ * Send OTP to an already-registered member whose email is not yet verified.
+ */
+export async function sendExistingMemberEmailOtp(emailRaw: string): Promise<void> {
+  const email = emailRaw.trim().toLowerCase();
+  if (!isValidEmail(email)) {
+    throw new Error('กรุณากรอกอีเมลให้ถูกต้องก่อนส่งรหัส OTP');
+  }
+  if (!isSupabaseConfigured()) {
+    throw new Error('ระบบยังไม่ได้เชื่อมต่อ Supabase Auth จึงไม่สามารถส่งอีเมล OTP ได้');
+  }
+
+  const otpClient = getEphemeralAuthClient();
+  const { error: otpErr } = await otpClient.auth.signInWithOtp({
+    email,
+    options: {
+      shouldCreateUser: true,
+    },
+  });
+
+  if (otpErr) {
+    const msg = otpErr.message.toLowerCase();
+    if (msg.includes('rate limit') || msg.includes('429')) {
+      throw new Error(
+        'ระบบส่งอีเมลฟรีของ Supabase เต็มโควตาชั่วคราว (จำกัด 2 ฉบับ/ชั่วโมง) กรุณารอสักครู่แล้วลองใหม่ หรือให้แอดมินกดยืนยันอีเมลให้ได้ครับ',
+      );
+    }
+    throw new Error(otpErr.message);
+  }
+}
+
+/**
+ * Verify Email OTP for an existing member and mark email_verified = true.
+ */
+export async function verifyExistingMemberEmailOtp(
+  memberId: string,
+  emailRaw: string,
+  otpCodeRaw: string,
+): Promise<MemberAccount> {
+  const email = emailRaw.trim().toLowerCase();
+  const otpCode = otpCodeRaw.replace(/\s+/g, '').trim();
+
+  if (!isValidEmail(email)) {
+    throw new Error('รูปแบบอีเมลไม่ถูกต้อง');
+  }
+  if (otpCode.length < 6) {
+    throw new Error('กรุณากรอกรหัส OTP ที่ได้รับจากอีเมลให้ครบถ้วน');
+  }
+  if (!isSupabaseConfigured()) {
+    throw new Error('ระบบยังไม่ได้เชื่อมต่อ Supabase Auth');
+  }
+
+  const otpClient = getEphemeralAuthClient();
+  let verified = false;
+  let lastVerifyErr = '';
+
+  for (const otpType of ['email', 'signup', 'magiclink'] as const) {
+    const { data, error } = await otpClient.auth.verifyOtp({
+      email,
+      token: otpCode,
+      type: otpType,
+    });
+    if (!error && data.user) {
+      verified = true;
+      break;
+    }
+    if (error) lastVerifyErr = error.message;
+  }
+
+  if (!verified) {
+    throw new Error(
+      lastVerifyErr.toLowerCase().includes('expired')
+        ? 'รหัส OTP หมดอายุแล้ว กรุณากดส่งรหัส OTP ใหม่อีกครั้ง'
+        : 'รหัส OTP ไม่ถูกต้อง กรุณาตรวจสอบตัวเลขจากอีเมลล่าสุดอีกครั้ง',
+    );
+  }
+
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { data, error } = await sb
+      .from('member_accounts')
+      .update({ email, email_verified: true })
+      .eq('id', memberId)
+      .select('id, full_name, phone, email, email_verified, avatar_color, created_at')
+      .single();
+
+    if (!error && data) {
+      const updated = toPublicMember(data as Record<string, unknown>);
+      setMemberSession(updated);
+      void recordAuditLog({
+        category: 'member',
+        action: 'verify_email_otp',
+        actor: updated.phone,
+        targetRef: updated.phone,
+        summary: `สมาชิก ${updated.full_name} ยืนยันอีเมล ${email} ด้วย OTP สำเร็จ`,
+      });
+      return updated;
+    }
+    if (error && !isMissingTableErr(error)) {
+      throw new Error(error.message);
+    }
+  }
+
+  const list = readLocalMembers();
+  const idx = list.findIndex((m) => m.id === memberId);
+  if (idx === -1) throw new Error('ไม่พบข้อมูลบัญชีสมาชิก');
+  list[idx] = { ...list[idx], email, email_verified: true };
+  writeLocalMembers(list);
+  const pub = toPublicMember(list[idx] as unknown as Record<string, unknown>);
+  setMemberSession(pub);
+  return pub;
+}
+
 async function createVerifiedMemberRecord(
   input: RegisterMemberInput & { fullName: string; phone: string; email: string; password: string },
   emailVerified = true,
@@ -592,29 +705,20 @@ export async function updateMemberProfile(
   }
 
   if (sb) {
-    let res = await sb
+    const { data, error } = await sb
       .from('member_accounts')
       .update(payload)
       .eq('id', memberId)
-      .select('id, full_name, phone, email, email_verified, avatar_color, created_at')
+      .select('id, full_name, phone, email, avatar_color, created_at')
       .single();
 
-    if (res.error && String(res.error.message ?? '').toLowerCase().includes('email_verified')) {
-      res = await sb
-        .from('member_accounts')
-        .update(payload)
-        .eq('id', memberId)
-        .select('id, full_name, phone, email, avatar_color, created_at')
-        .single();
-    }
-
-    if (!res.error && res.data) {
-      const updated = toPublicMember(res.data as Record<string, unknown>);
+    if (!error && data) {
+      const updated = toPublicMember(data as Record<string, unknown>);
       setMemberSession(updated);
       return updated;
     }
-    if (res.error && !isMissingTableErr(res.error)) {
-      throw new Error(res.error.message);
+    if (error && !isMissingTableErr(error)) {
+      throw new Error(error.message);
     }
   }
 
@@ -633,67 +737,6 @@ export async function updateMemberProfile(
   const pub = toPublicMember(next as unknown as Record<string, unknown>);
   setMemberSession(pub);
   return pub;
-}
-
-export async function sendExistingMemberVerificationOtp(emailRaw: string): Promise<void> {
-  const email = emailRaw.trim().toLowerCase();
-  if (!isValidEmail(email)) throw new Error('กรุณากรอกอีเมลให้ถูกต้อง');
-  if (!isSupabaseConfigured()) {
-    throw new Error('ระบบยังไม่ได้เชื่อมต่อ Supabase Auth');
-  }
-
-  const otpClient = getEphemeralAuthClient();
-  const { error } = await otpClient.auth.signInWithOtp({
-    email,
-    options: { shouldCreateUser: true },
-  });
-  if (error) {
-    const msg = error.message.toLowerCase();
-    if (msg.includes('rate limit') || msg.includes('429')) {
-      throw new Error('ระบบส่งอีเมลฟรีของ Supabase เต็มโควตาชั่วคราว (จำกัด 2 ฉบับ/ชม.) กรุณาลองใหม่ภายหลัง');
-    }
-    throw new Error(error.message);
-  }
-}
-
-export async function verifyExistingMemberOtp(
-  memberId: string,
-  emailRaw: string,
-  otpCodeRaw: string,
-): Promise<MemberAccount> {
-  const email = emailRaw.trim().toLowerCase();
-  const otpCode = otpCodeRaw.replace(/\s+/g, '').trim();
-  if (!isValidEmail(email)) throw new Error('อีเมลไม่ถูกต้อง');
-  if (otpCode.length < 6) throw new Error('กรุณากรอกรหัส OTP ให้ครบถ้วน');
-  if (!isSupabaseConfigured()) throw new Error('ระบบยังไม่ได้เชื่อมต่อ Supabase Auth');
-
-  const otpClient = getEphemeralAuthClient();
-  let verified = false;
-  let lastErr = '';
-  for (const otpType of ['email', 'signup', 'magiclink'] as const) {
-    const { data, error } = await otpClient.auth.verifyOtp({
-      email,
-      token: otpCode,
-      type: otpType,
-    });
-    if (!error && data.user) {
-      verified = true;
-      break;
-    }
-    if (error) lastErr = error.message;
-  }
-
-  if (!verified) {
-    throw new Error(
-      lastErr.toLowerCase().includes('expired')
-        ? 'รหัส OTP หมดอายุแล้ว กรุณากดส่งรหัสใหม่'
-        : 'รหัส OTP ไม่ถูกต้อง กรุณาตรวจสอบจากอีเมลล่าสุด',
-    );
-  }
-
-  const updated = await adminUpdateMember(memberId, { email, emailVerified: true });
-  setMemberSession(updated);
-  return updated;
 }
 
 export async function listMemberVehicles(memberId: string): Promise<MemberVehicle[]> {

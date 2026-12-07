@@ -30,7 +30,6 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
-  Tag,
   Trash2,
   Truck,
   User,
@@ -148,13 +147,13 @@ export function BookingFlow() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [paymentSlipData, setPaymentSlipData] = useState('');
 
+  // Promo code & Loyalty free wash
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<{ promo: PromoCode; discountAmount: number } | null>(null);
+  const [promoLoading, setPromoLoading] = useState(false);
   const [promoError, setPromoError] = useState<string | null>(null);
-  const [checkingPromo, setCheckingPromo] = useState(false);
-
-  const [loyaltySummary, setLoyaltySummary] = useState<LoyaltySummary | null>(null);
-  const [redeemLoyaltyFree, setRedeemLoyaltyFree] = useState(false);
+  const [customerLoyalty, setCustomerLoyalty] = useState<LoyaltySummary | null>(null);
+  const [redeemFreeWash, setRedeemFreeWash] = useState(false);
 
   const [availability, setAvailability] = useState<DailyAvailability | null>(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -258,48 +257,45 @@ export function BookingFlow() {
     return selectedServices.reduce((sum, svc) => sum + getServicePrice(svc, carType), 0);
   }, [selectedServices, carType]);
 
-  const loyaltyDiscount = useMemo(() => {
-    if (!redeemLoyaltyFree || !carType || selectedServices.length === 0) return 0;
-    return getServicePrice(selectedServices[0], carType);
-  }, [redeemLoyaltyFree, carType, selectedServices]);
-
-  const promoDiscount = useMemo(() => {
-    if (!appliedPromo || totalPrice === null) return 0;
-    const afterLoyalty = Math.max(0, totalPrice - loyaltyDiscount);
-    const raw =
-      appliedPromo.promo.discount_type === 'percent'
-        ? Math.round((afterLoyalty * appliedPromo.promo.discount_value) / 100)
-        : appliedPromo.promo.discount_value;
-    return Math.min(afterLoyalty, Math.max(0, raw));
-  }, [appliedPromo, totalPrice, loyaltyDiscount]);
-
-  const netTotalPrice = useMemo(() => {
+  const finalPrice = useMemo(() => {
     if (totalPrice === null) return null;
-    return Math.max(0, totalPrice - loyaltyDiscount - promoDiscount);
-  }, [totalPrice, loyaltyDiscount, promoDiscount]);
+    if (redeemFreeWash) return 0;
+    if (appliedPromo) return Math.max(0, totalPrice - appliedPromo.discountAmount);
+    return totalPrice;
+  }, [totalPrice, redeemFreeWash, appliedPromo]);
 
   useEffect(() => {
-    if (!shopSettings.loyalty_enabled || !isValidThaiPhone(customerPhone)) {
-      setLoyaltySummary(null);
-      setRedeemLoyaltyFree(false);
+    if (step !== 4 || !isValidThaiPhone(customerPhone) || !shopSettings.loyalty_enabled) {
+      setCustomerLoyalty(null);
+      setRedeemFreeWash(false);
       return;
     }
     let active = true;
     void getLoyaltySummaryByPhone(customerPhone)
       .then((res) => {
-        if (!active) return;
-        setLoyaltySummary(res);
-        if (!res || res.availableFreeWashes <= 0) {
-          setRedeemLoyaltyFree(false);
-        }
+        if (active) setCustomerLoyalty(res);
       })
-      .catch(() => {
-        if (active) setLoyaltySummary(null);
-      });
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, [customerPhone, shopSettings.loyalty_enabled]);
+  }, [step, customerPhone, shopSettings.loyalty_enabled]);
+
+  const handleApplyPromo = async () => {
+    if (totalPrice === null) return;
+    setPromoError(null);
+    setPromoLoading(true);
+    try {
+      const res = await validatePromoCode(promoInput, totalPrice);
+      setAppliedPromo(res);
+      setRedeemFreeWash(false);
+    } catch (err) {
+      setAppliedPromo(null);
+      setPromoError(err instanceof Error ? err.message : 'ไม่สามารถใช้โค้ดส่วนลดนี้ได้');
+    } finally {
+      setPromoLoading(false);
+    }
+  };
 
   const totalDuration = useMemo(() => {
     return selectedServices.reduce((sum, svc) => sum + svc.duration_minutes, 0);
@@ -465,7 +461,7 @@ export function BookingFlow() {
         paymentMethod,
         paymentSlipData: paymentMethod === 'promptpay' ? paymentSlipData : '',
         promoCode: appliedPromo?.promo.code,
-        redeemLoyaltyFree,
+        redeemFreeWash,
       });
 
       if (rememberVehicle) {
@@ -495,7 +491,7 @@ export function BookingFlow() {
               isDefault: memberVehicles.length === 0,
             })
               .then(() => refreshVehicles())
-              .catch(() => {});
+              .catch(() => { });
           }
         }
       }
@@ -527,7 +523,7 @@ export function BookingFlow() {
     setPromoInput('');
     setAppliedPromo(null);
     setPromoError(null);
-    setRedeemLoyaltyFree(false);
+    setRedeemFreeWash(false);
     setErrorMsg(null);
     void refreshLiveSnapshot();
   };
@@ -785,13 +781,12 @@ export function BookingFlow() {
                       setErrorMsg(null);
                     }
                   }}
-                  className={`relative flex flex-col items-center gap-1.5 rounded-xl px-2 py-2 text-center transition-colors sm:flex-row sm:justify-center sm:gap-2.5 ${
-                    isCurrent
-                      ? 'text-[#1D4ED8]'
-                      : isCompleted
-                        ? 'text-[#0F172A] hover:bg-slate-50'
-                        : 'cursor-not-allowed text-slate-400'
-                  }`}
+                  className={`relative flex flex-col items-center gap-1.5 rounded-xl px-2 py-2 text-center transition-colors sm:flex-row sm:justify-center sm:gap-2.5 ${isCurrent
+                    ? 'text-[#1D4ED8]'
+                    : isCompleted
+                      ? 'text-[#0F172A] hover:bg-slate-50'
+                      : 'cursor-not-allowed text-slate-400'
+                    }`}
                 >
                   {isCurrent && (
                     <motion.span
@@ -801,13 +796,12 @@ export function BookingFlow() {
                     />
                   )}
                   <span
-                    className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums transition-colors ${
-                      isCurrent
-                        ? 'bg-[#1D4ED8] text-white'
-                        : isCompleted
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-slate-100 text-slate-500'
-                    }`}
+                    className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums transition-colors ${isCurrent
+                      ? 'bg-[#1D4ED8] text-white'
+                      : isCompleted
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-100 text-slate-500'
+                      }`}
                   >
                     {isCompleted ? <Check className="h-4 w-4" /> : item.num}
                   </span>
@@ -1007,18 +1001,16 @@ export function BookingFlow() {
                       whileTap={{ scale: 0.985 }}
                       transition={{ type: 'spring', stiffness: 400, damping: 28 }}
                       onClick={() => handleSelectCarType(item.id)}
-                      className={`group flex min-h-[116px] items-start gap-4 rounded-2xl border p-5 text-left transition-colors ${
-                        isSelected
-                          ? 'border-[#1D4ED8] bg-[#EFF6FF] shadow-sm ring-1 ring-[#1D4ED8]'
-                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
-                      }`}
+                      className={`group flex min-h-[116px] items-start gap-4 rounded-2xl border p-5 text-left transition-colors ${isSelected
+                        ? 'border-[#1D4ED8] bg-[#EFF6FF] shadow-sm ring-1 ring-[#1D4ED8]'
+                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
+                        }`}
                     >
                       <div
-                        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border transition-colors ${
-                          isSelected
-                            ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                            : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A] group-hover:bg-white'
-                        }`}
+                        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border transition-colors ${isSelected
+                          ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                          : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A] group-hover:bg-white'
+                          }`}
                       >
                         <CarIcon type={item.id} className="h-6 w-6" />
                       </div>
@@ -1065,11 +1057,10 @@ export function BookingFlow() {
                       key={ct.id}
                       type="button"
                       onClick={() => setPreviewCarType(ct.id)}
-                      className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
-                        previewCarType === ct.id
-                          ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                          : 'border-slate-200 bg-[#F8FAFC] text-slate-700 hover:bg-slate-100'
-                      }`}
+                      className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${previewCarType === ct.id
+                        ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                        : 'border-slate-200 bg-[#F8FAFC] text-slate-700 hover:bg-slate-100'
+                        }`}
                     >
                       {ct.id === 'eco'
                         ? 'เก๋งเล็ก'
@@ -1094,11 +1085,10 @@ export function BookingFlow() {
                     <div>
                       <div className="flex items-center justify-between gap-2">
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                            svc.category === 'accessories'
-                              ? 'bg-blue-50 text-[#1D4ED8]'
-                              : 'bg-slate-200/70 text-slate-700'
-                          }`}
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${svc.category === 'accessories'
+                            ? 'bg-blue-50 text-[#1D4ED8]'
+                            : 'bg-slate-200/70 text-slate-700'
+                            }`}
                         >
                           {SERVICE_CATEGORY_LABELS[svc.category]}
                         </span>
@@ -1197,11 +1187,10 @@ export function BookingFlow() {
                       </div>
                       <div className="p-4">
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                            item.category === 'accessories'
-                              ? 'border-blue-200 bg-blue-50 text-[#1D4ED8]'
-                              : 'border-slate-200 bg-slate-100 text-slate-700'
-                          }`}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${item.category === 'accessories'
+                            ? 'border-blue-200 bg-blue-50 text-[#1D4ED8]'
+                            : 'border-slate-200 bg-slate-100 text-slate-700'
+                            }`}
                         >
                           {SERVICE_CATEGORY_LABELS[item.category]}
                         </span>
@@ -1258,11 +1247,10 @@ export function BookingFlow() {
               <button
                 type="button"
                 onClick={() => setCategoryFilter('all')}
-                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors tabular-nums ${
-                  categoryFilter === 'all'
-                    ? 'border-[#0F172A] bg-[#0F172A] text-white'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors tabular-nums ${categoryFilter === 'all'
+                  ? 'border-[#0F172A] bg-[#0F172A] text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
               >
                 <span>ทั้งหมด ({services.length})</span>
               </button>
@@ -1270,11 +1258,10 @@ export function BookingFlow() {
               <button
                 type="button"
                 onClick={() => setCategoryFilter('carcare')}
-                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors tabular-nums ${
-                  categoryFilter === 'carcare'
-                    ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors tabular-nums ${categoryFilter === 'carcare'
+                  ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
               >
                 <Sparkles className="h-4 w-4" />
                 <span>
@@ -1285,11 +1272,10 @@ export function BookingFlow() {
               <button
                 type="button"
                 onClick={() => setCategoryFilter('accessories')}
-                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors tabular-nums ${
-                  categoryFilter === 'accessories'
-                    ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors tabular-nums ${categoryFilter === 'accessories'
+                  ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
               >
                 <Wrench className="h-4 w-4" />
                 <span>
@@ -1314,21 +1300,19 @@ export function BookingFlow() {
                       key={service.id}
                       type="button"
                       onClick={() => toggleServiceSelection(service.id)}
-                      className={`w-full rounded-2xl border p-5 text-left transition-all ${
-                        isSelected
-                          ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-1 ring-[#1D4ED8]'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
-                      }`}
+                      className={`w-full rounded-2xl border p-5 text-left transition-all ${isSelected
+                        ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-1 ring-[#1D4ED8]'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
                     >
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                         <div className="flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span
-                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                                isAccessories
-                                  ? 'border-blue-200 bg-blue-50 text-[#1D4ED8]'
-                                  : 'border-slate-200 bg-slate-100 text-slate-700'
-                              }`}
+                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${isAccessories
+                                ? 'border-blue-200 bg-blue-50 text-[#1D4ED8]'
+                                : 'border-slate-200 bg-slate-100 text-slate-700'
+                                }`}
                             >
                               {isAccessories ? (
                                 <Wrench className="h-3 w-3" />
@@ -1360,11 +1344,10 @@ export function BookingFlow() {
                               ฿{formatCurrency(price)}
                             </span>
                             <span
-                              className={`flex h-7 w-7 items-center justify-center rounded-full border ${
-                                isSelected
-                                  ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                                  : 'border-slate-300 bg-white text-transparent'
-                              }`}
+                              className={`flex h-7 w-7 items-center justify-center rounded-full border ${isSelected
+                                ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                                : 'border-slate-300 bg-white text-transparent'
+                                }`}
                             >
                               <Check className="h-4 w-4" />
                             </span>
@@ -1491,25 +1474,23 @@ export function BookingFlow() {
                           setSelectedTime(slot.time);
                           setErrorMsg(null);
                         }}
-                        className={`flex min-h-[76px] flex-col items-center justify-center rounded-2xl border px-3 py-3 text-center transition-all ${
-                          isSelected
-                            ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] ring-1 ring-[#1D4ED8]'
-                            : isAvailable
-                              ? 'border-slate-200 bg-white text-[#0F172A] hover:border-slate-300 hover:bg-slate-50'
-                              : 'cursor-not-allowed border-slate-100 bg-slate-100/80 text-slate-400'
-                        }`}
+                        className={`flex min-h-[76px] flex-col items-center justify-center rounded-2xl border px-3 py-3 text-center transition-all ${isSelected
+                          ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] ring-1 ring-[#1D4ED8]'
+                          : isAvailable
+                            ? 'border-slate-200 bg-white text-[#0F172A] hover:border-slate-300 hover:bg-slate-50'
+                            : 'cursor-not-allowed border-slate-100 bg-slate-100/80 text-slate-400'
+                          }`}
                       >
                         <span className="text-lg font-bold tabular-nums">{slot.time} น.</span>
                         <span
-                          className={`mt-1 text-xs font-semibold tabular-nums ${
-                            isSelected
-                              ? 'text-[#1D4ED8]'
-                              : isAvailable
-                                ? 'text-emerald-700'
-                                : slot.status === 'full'
-                                  ? 'text-rose-600'
-                                  : 'text-slate-400'
-                          }`}
+                          className={`mt-1 text-xs font-semibold tabular-nums ${isSelected
+                            ? 'text-[#1D4ED8]'
+                            : isAvailable
+                              ? 'text-emerald-700'
+                              : slot.status === 'full'
+                                ? 'text-rose-600'
+                                : 'text-slate-400'
+                            }`}
                         >
                           {statusLabel}
                         </span>
@@ -1674,18 +1655,16 @@ export function BookingFlow() {
                       <button
                         type="button"
                         onClick={() => setPaymentMethod('cash')}
-                        className={`flex min-h-[68px] items-center gap-3 rounded-2xl border p-3.5 text-left transition-all active:scale-[0.99] ${
-                          paymentMethod === 'cash'
-                            ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-1 ring-[#1D4ED8]'
-                            : 'border-slate-200 bg-white hover:bg-slate-50'
-                        }`}
+                        className={`flex min-h-[68px] items-center gap-3 rounded-2xl border p-3.5 text-left transition-all active:scale-[0.99] ${paymentMethod === 'cash'
+                          ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-1 ring-[#1D4ED8]'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                          }`}
                       >
                         <span
-                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                            paymentMethod === 'cash'
-                              ? 'bg-[#1D4ED8] text-white'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
+                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${paymentMethod === 'cash'
+                            ? 'bg-[#1D4ED8] text-white'
+                            : 'bg-slate-100 text-slate-600'
+                            }`}
                         >
                           <Banknote className="h-5 w-5" />
                         </span>
@@ -1699,18 +1678,16 @@ export function BookingFlow() {
                         <button
                           type="button"
                           onClick={() => setPaymentMethod('promptpay')}
-                          className={`flex min-h-[68px] items-center gap-3 rounded-2xl border p-3.5 text-left transition-all active:scale-[0.99] ${
-                            paymentMethod === 'promptpay'
-                              ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-1 ring-[#1D4ED8]'
-                              : 'border-slate-200 bg-white hover:bg-slate-50'
-                          }`}
+                          className={`flex min-h-[68px] items-center gap-3 rounded-2xl border p-3.5 text-left transition-all active:scale-[0.99] ${paymentMethod === 'promptpay'
+                            ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-1 ring-[#1D4ED8]'
+                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                            }`}
                         >
                           <span
-                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                              paymentMethod === 'promptpay'
-                                ? 'bg-[#1D4ED8] text-white'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
+                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${paymentMethod === 'promptpay'
+                              ? 'bg-[#1D4ED8] text-white'
+                              : 'bg-slate-100 text-slate-600'
+                              }`}
                           >
                             <QrCode className="h-5 w-5" />
                           </span>
@@ -1725,106 +1702,17 @@ export function BookingFlow() {
                     {paymentMethod === 'promptpay' &&
                       shopSettings.promptpay_enabled &&
                       shopSettings.promptpay_id &&
-                      netTotalPrice !== null && (
+                      finalPrice !== null &&
+                      finalPrice > 0 && (
                         <PromptPayPanel
                           promptpayId={shopSettings.promptpay_id}
                           promptpayName={shopSettings.promptpay_name || shopSettings.shop_name}
-                          amount={netTotalPrice}
+                          amount={finalPrice}
                           slipDataUrl={paymentSlipData}
                           onSlipChange={setPaymentSlipData}
                           onError={(msg) => setErrorMsg(msg)}
                         />
                       )}
-                  </div>
-
-                  {/* Loyalty Free Wash & Promo Code */}
-                  <div className="space-y-3 border-t border-slate-100 pt-4">
-                    {loyaltySummary && loyaltySummary.availableFreeWashes > 0 && (
-                      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5">
-                        <div className="flex items-center gap-2.5">
-                          <Award className="h-5 w-5 shrink-0 text-emerald-600" />
-                          <div>
-                            <p className="text-sm font-bold text-emerald-900">
-                              ใช้สิทธิ์ล้างฟรีสะสมแต้ม (คงเหลือ {loyaltySummary.availableFreeWashes} สิทธิ์)
-                            </p>
-                            <p className="text-xs text-emerald-700">
-                              ลดทันที ฿{formatCurrency(getServicePrice(selectedServices[0], carType))} สำหรับบริการแรก
-                            </p>
-                          </div>
-                        </div>
-                        <input
-                          type="checkbox"
-                          checked={redeemLoyaltyFree}
-                          onChange={(e) => setRedeemLoyaltyFree(e.target.checked)}
-                          className="h-5 w-5 accent-emerald-600"
-                        />
-                      </label>
-                    )}
-
-                    <div>
-                      <p className="mb-1.5 text-sm font-bold text-[#0F172A]">โค้ดส่วนลด / คูปองโปรโมชั่น</p>
-                      <div className="flex gap-2">
-                        <div className="relative flex-1">
-                          <Tag className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                          <input
-                            type="text"
-                            value={promoInput}
-                            onChange={(e) => {
-                              setPromoInput(e.target.value.toUpperCase());
-                              setPromoError(null);
-                            }}
-                            placeholder="กรอกโค้ดส่วนลด (ถ้ามี)"
-                            className="min-h-[46px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-3 text-sm font-bold uppercase text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
-                          />
-                        </div>
-                        {appliedPromo ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAppliedPromo(null);
-                              setPromoInput('');
-                            }}
-                            className="min-h-[46px] rounded-xl border border-rose-200 bg-rose-50 px-4 text-xs font-bold text-rose-700"
-                          >
-                            ยกเลิกโค้ด
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={checkingPromo || !promoInput.trim() || totalPrice === null}
-                            onClick={async () => {
-                              if (totalPrice === null) return;
-                              setCheckingPromo(true);
-                              setPromoError(null);
-                              try {
-                                const res = await validatePromoCode(
-                                  promoInput,
-                                  Math.max(0, totalPrice - loyaltyDiscount),
-                                );
-                                setAppliedPromo(res);
-                              } catch (err) {
-                                setPromoError(
-                                  err instanceof Error ? err.message : 'ใช้โค้ดส่วนลดไม่สำเร็จ',
-                                );
-                              } finally {
-                                setCheckingPromo(false);
-                              }
-                            }}
-                            className="min-h-[46px] rounded-xl bg-[#0F172A] px-4 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
-                          >
-                            {checkingPromo ? 'กำลังตรวจ...' : 'ใช้โค้ด'}
-                          </button>
-                        )}
-                      </div>
-                      {promoError && (
-                        <p className="mt-1.5 text-xs font-semibold text-rose-600">{promoError}</p>
-                      )}
-                      {appliedPromo && (
-                        <p className="mt-1.5 text-xs font-bold text-emerald-700">
-                          ใช้โค้ด {appliedPromo.promo.code} สำเร็จ • ลด ฿{formatCurrency(promoDiscount)}
-                        </p>
-                      )}
-                    </div>
                   </div>
                 </div>
               </div>
@@ -1902,35 +1790,97 @@ export function BookingFlow() {
 
                 <div className="my-4 border-t border-dashed border-slate-200" />
 
-                {(loyaltyDiscount > 0 || promoDiscount > 0) && totalPrice !== null && (
-                  <div className="mb-2 space-y-1 text-xs">
-                    <div className="flex justify-between text-slate-500">
-                      <span>ราคาบริการเต็ม</span>
-                      <span className="tabular-nums">฿{formatCurrency(totalPrice)}</span>
+                {/* Loyalty Free Wash Redemption */}
+                {customerLoyalty && customerLoyalty.availableFreeWashes > 0 && (
+                  <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
+                    <label className="flex cursor-pointer items-start gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={redeemFreeWash}
+                        onChange={(e) => {
+                          setRedeemFreeWash(e.target.checked);
+                          if (e.target.checked) setAppliedPromo(null);
+                        }}
+                        className="mt-1 h-4 w-4 accent-emerald-600"
+                      />
+                      <div>
+                        <p className="text-sm font-bold text-emerald-900">
+                          ใช้สิทธิ์ล้างรถฟรี (คงเหลือ {customerLoyalty.availableFreeWashes} สิทธิ์)
+                        </p>
+                        <p className="text-xs text-emerald-700">
+                          หัก {customerLoyalty.target} แต้มสะสม • ยอดชำระครั้งนี้เหลือ ฿0
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+                )}
+
+                {/* Promo Code Input */}
+                {!redeemFreeWash && (
+                  <div className="mb-4 space-y-2">
+                    <label className="block text-sm font-bold text-[#0F172A]">
+                      โค้ดส่วนลด (ถ้ามี)
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={promoInput}
+                        onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                        placeholder="เช่น CARCARE50"
+                        className="min-h-[46px] flex-1 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm font-semibold uppercase text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                      />
+                      {appliedPromo ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAppliedPromo(null);
+                            setPromoInput('');
+                            setPromoError(null);
+                          }}
+                          className="min-h-[46px] shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-3.5 text-sm font-bold text-rose-700 hover:bg-rose-100"
+                        >
+                          ยกเลิก
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={promoLoading || !promoInput.trim()}
+                          onClick={() => void handleApplyPromo()}
+                          className="min-h-[46px] shrink-0 rounded-xl bg-[#0F172A] px-4 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                        >
+                          {promoLoading ? 'ตรวจ...' : 'ใช้โค้ด'}
+                        </button>
+                      )}
                     </div>
-                    {loyaltyDiscount > 0 && (
-                      <div className="flex justify-between font-bold text-emerald-700">
-                        <span>สิทธิ์ล้างฟรีสะสมแต้ม</span>
-                        <span className="tabular-nums">-฿{formatCurrency(loyaltyDiscount)}</span>
-                      </div>
+                    {promoError && <p className="text-xs font-semibold text-rose-600">{promoError}</p>}
+                    {appliedPromo && (
+                      <p className="text-xs font-semibold text-emerald-700">
+                        ใช้โค้ด {appliedPromo.promo.code} สำเร็จ • ลด ฿
+                        {formatCurrency(appliedPromo.discountAmount)}
+                      </p>
                     )}
-                    {promoDiscount > 0 && (
-                      <div className="flex justify-between font-bold text-emerald-700">
-                        <span>โค้ด {appliedPromo?.promo.code}</span>
-                        <span className="tabular-nums">-฿{formatCurrency(promoDiscount)}</span>
-                      </div>
-                    )}
+                  </div>
+                )}
+
+                {totalPrice !== null && finalPrice !== null && finalPrice < totalPrice && (
+                  <div className="mb-2 flex items-center justify-between text-sm text-slate-500">
+                    <span>ราคาเต็ม</span>
+                    <span className="line-through tabular-nums">฿{formatCurrency(totalPrice)}</span>
                   </div>
                 )}
 
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium text-slate-600">ยอดชำระสุทธิ</span>
                   <span className="text-2xl font-bold text-[#1D4ED8] tabular-nums">
-                    ฿{netTotalPrice !== null ? formatCurrency(netTotalPrice) : '0'}
+                    ฿{finalPrice !== null ? formatCurrency(finalPrice) : '0'}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-slate-400">
-                  ไม่ต้องโอนมัดจำ ชำระเงินเมื่อมารับบริการที่ร้าน
+                  {finalPrice === 0
+                    ? 'ใช้สิทธิ์ล้างรถฟรีครบทั้งรายการ'
+                    : paymentMethod === 'promptpay'
+                      ? 'สแกนจ่าย PromptPay QR และแนบสลิปได้ทันที'
+                      : 'ชำระเงินสดเมื่อมารับบริการที่ร้าน'}
                 </p>
               </div>
             </aside>
@@ -2003,7 +1953,7 @@ export function BookingFlow() {
                       {selectedServices.length} บริการ • ~{totalDuration} นาที
                     </p>
                     <p className="text-base font-bold text-[#1D4ED8] tabular-nums">
-                      ฿{formatCurrency(totalPrice)}
+                      ฿{formatCurrency(finalPrice ?? totalPrice)}
                     </p>
                   </div>
                 ) : carType ? (

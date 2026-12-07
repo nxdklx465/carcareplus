@@ -162,7 +162,6 @@ export interface Booking {
   paid_at?: string | null;
   promo_code?: string;
   discount_amount?: number;
-  loyalty_redeemed?: boolean;
   assigned_staff?: string;
   status: BookingStatus;
   created_at: string;
@@ -285,30 +284,46 @@ export interface LoyaltySummary {
   remainingForFree: number;
 }
 
-export type PromoDiscountType = 'fixed' | 'percent';
-
 export interface PromoCode {
   id: string;
   code: string;
   description: string;
-  discount_type: PromoDiscountType;
+  discount_type: 'fixed' | 'percent';
   discount_value: number;
   min_spend: number;
-  max_uses: number | null;
-  used_count: number;
   is_active: boolean;
-  expires_at: string | null;
+  usage_count: number;
+  created_at?: string;
+}
+
+export interface LoyaltyRedemption {
+  id: string;
+  customer_phone: string;
+  points_used: number;
+  booking_code: string;
+  note: string;
+  redeemed_by: string;
   created_at: string;
 }
+
+export type ExpenseCategory = 'supplies' | 'utilities' | 'salary' | 'equipment' | 'other';
+
+export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
+  supplies: 'น้ำยา / อุปกรณ์ล้างรถ',
+  utilities: 'ค่าน้ำ / ค่าไฟ / ค่าเช่า',
+  salary: 'ค่าแรงพนักงาน / ช่าง',
+  equipment: 'ซ่อมบำรุงเครื่องมือ',
+  other: 'รายจ่ายอื่นๆ',
+};
 
 export interface ShopExpense {
   id: string;
   expense_date: string;
-  category: string;
+  category: ExpenseCategory;
   title: string;
   amount: number;
-  created_by: string;
-  created_at: string;
+  note: string;
+  created_at?: string;
 }
 
 export interface AnalyticsReport {
@@ -317,8 +332,6 @@ export interface AnalyticsReport {
   activeCount: number;
   cancelledCount: number;
   totalRevenue: number;
-  totalExpenses: number;
-  netProfit: number;
   avgTicket: number;
   repeatCustomers: number;
   dailySeries: Array<{ date: string; label: string; revenue: number; count: number }>;

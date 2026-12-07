@@ -9,34 +9,41 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  ExternalLink,
   KeyRound,
   Loader2,
+  Mail,
   Minus,
   Plus,
   QrCode,
   Save,
   Send,
   Store,
+  Tag,
   Trash2,
 } from 'lucide-react';
 import {
   addClosedDate,
+  deletePromoCode,
   getAdminShopSettings,
   listClosedDates,
+  listPromoCodes,
   removeClosedDate,
   stripSecretSettings,
   updateShopSettings,
+  upsertPromoCode,
 } from '@/lib/client-store';
 import { updateOwnerPassword } from '@/lib/admin-auth';
 import {
   THAI_WEEKDAYS_FULL,
+  formatCurrency,
   formatThaiDate,
   generateTimeSlots,
   getTodayBangkok,
 } from '@/lib/date-utils';
 import { downloadShopQrPosterPng, getPublicBookingUrl } from '@/lib/qr-poster';
 import { testTelegramConnection } from '@/lib/telegram';
-import type { ClosedDate, PublicShopSettings } from '@/types/booking';
+import type { ClosedDate, PromoCode, PublicShopSettings } from '@/types/booking';
 import { ThaiCalendar } from '../booking/ThaiCalendar';
 
 interface ShopSettingsManagerProps {
@@ -99,6 +106,14 @@ export function ShopSettingsManager({
   const [savingClosedDate, setSavingClosedDate] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
 
+  const [promos, setPromos] = useState<PromoCode[]>([]);
+  const [promoCodeInput, setPromoCodeInput] = useState('');
+  const [promoDescInput, setPromoDescInput] = useState('');
+  const [promoTypeInput, setPromoTypeInput] = useState<'fixed' | 'percent'>('fixed');
+  const [promoValueInput, setPromoValueInput] = useState('50');
+  const [promoMinSpendInput, setPromoMinSpendInput] = useState('200');
+  const [savingPromo, setSavingPromo] = useState(false);
+
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -106,7 +121,12 @@ export function ShopSettingsManager({
     setLoading(true);
     setError(null);
     try {
-      const [s, closedList] = await Promise.all([getAdminShopSettings(), listClosedDates()]);
+      const [s, closedList, promoList] = await Promise.all([
+        getAdminShopSettings(),
+        listClosedDates(),
+        listPromoCodes().catch(() => [] as PromoCode[]),
+      ]);
+      setPromos(promoList);
       setShopName(s.shop_name);
       setShopAddress(s.shop_address);
       setShopPhone(s.shop_phone);
@@ -1000,7 +1020,208 @@ export function ShopSettingsManager({
           )}
           <span>บันทึกรหัสผ่านเจ้าของร้าน</span>
         </button>
+
+        <div className="mt-5 flex flex-col gap-2 rounded-2xl border border-blue-200 bg-[#EFF6FF] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <Mail className="mt-0.5 h-5 w-5 shrink-0 text-[#1D4ED8]" />
+            <div>
+              <p className="text-sm font-bold text-[#0F172A]">
+                ตั้งค่า Custom SMTP (ส่งอีเมล OTP ไม่จำกัด)
+              </p>
+              <p className="text-xs text-slate-600">
+                ค่าเริ่มต้นของ Supabase ฟรีส่ง OTP ได้ 2 ฉบับ/ชม. หากต้องการส่งไม่จำกัดสามารถตั้งค่า SMTP (เช่น Resend/Gmail) ใน Supabase ได้เลย
+              </p>
+            </div>
+          </div>
+          <a
+            href="https://supabase.com/dashboard/project/sssfjeoryvzxtcaopazn/auth/smtp"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 text-sm font-bold text-white hover:bg-[#1E40AF]"
+          >
+            <span>เปิดหน้า SMTP</span>
+            <ExternalLink className="h-4 w-4" />
+          </a>
+        </div>
       </form>
+
+      {/* 6. Promo Codes Manager */}
+      <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6">
+        <div className="flex items-start gap-3">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-[#1D4ED8]">
+            <Tag className="h-6 w-6" />
+          </div>
+          <div>
+            <h2 className="text-xl font-bold text-[#0F172A]">
+              จัดการโค้ดส่วนลด / คูปองโปรโมชั่น
+            </h2>
+            <p className="mt-1 text-base text-slate-600">
+              สร้างโค้ดส่วนลดให้ลูกค้ากรอกในหน้าจองคิว (ลดเป็นบาท หรือ ลดเป็นเปอร์เซ็นต์)
+            </p>
+          </div>
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setError(null);
+            setNotice(null);
+            setSavingPromo(true);
+            try {
+              await upsertPromoCode({
+                code: promoCodeInput,
+                description: promoDescInput,
+                discount_type: promoTypeInput,
+                discount_value: Number(promoValueInput),
+                min_spend: Number(promoMinSpendInput || 0),
+                is_active: true,
+              });
+              setPromoCodeInput('');
+              setPromoDescInput('');
+              setPromos(await listPromoCodes());
+              setNotice('เพิ่มโค้ดส่วนลดเรียบร้อยแล้ว');
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'เพิ่มโค้ดส่วนลดไม่สำเร็จ');
+            } finally {
+              setSavingPromo(false);
+            }
+          }}
+          className="mt-5 grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 sm:grid-cols-12"
+        >
+          <div className="sm:col-span-3">
+            <label className="mb-1 block text-xs font-bold text-slate-600">รหัสโค้ด *</label>
+            <input
+              type="text"
+              required
+              value={promoCodeInput}
+              onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
+              placeholder="เช่น WASH100"
+              className="min-h-[46px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold uppercase text-[#0F172A]"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-bold text-slate-600">ประเภท</label>
+            <select
+              value={promoTypeInput}
+              onChange={(e) => setPromoTypeInput(e.target.value as 'fixed' | 'percent')}
+              className="min-h-[46px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-[#0F172A]"
+            >
+              <option value="fixed">ลด (บาท)</option>
+              <option value="percent">ลด (%)</option>
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-bold text-slate-600">มูลค่าลด *</label>
+            <input
+              type="number"
+              required
+              min={1}
+              value={promoValueInput}
+              onChange={(e) => setPromoValueInput(e.target.value)}
+              className="min-h-[46px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-[#0F172A] tabular-nums"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-bold text-slate-600">ขั้นต่ำ (บาท)</label>
+            <input
+              type="number"
+              min={0}
+              value={promoMinSpendInput}
+              onChange={(e) => setPromoMinSpendInput(e.target.value)}
+              className="min-h-[46px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-[#0F172A] tabular-nums"
+            />
+          </div>
+          <div className="sm:col-span-3">
+            <label className="mb-1 block text-xs font-bold text-slate-600">คำอธิบาย</label>
+            <input
+              type="text"
+              value={promoDescInput}
+              onChange={(e) => setPromoDescInput(e.target.value)}
+              placeholder="เช่น โปรวันหยุด"
+              className="min-h-[46px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-[#0F172A]"
+            />
+          </div>
+          <div className="sm:col-span-12">
+            <button
+              type="submit"
+              disabled={savingPromo}
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-5 text-sm font-bold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+            >
+              {savingPromo ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              <span>สร้างโค้ดส่วนลด</span>
+            </button>
+          </div>
+        </form>
+
+        {promos.length > 0 && (
+          <div className="mt-4 space-y-2.5">
+            {promos.map((p) => (
+              <div
+                key={p.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[#F8FAFC] px-4 py-3"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-lg bg-[#0F172A] px-2.5 py-0.5 text-sm font-bold tracking-wider text-white">
+                      {p.code}
+                    </span>
+                    <span className="text-sm font-bold text-[#1D4ED8] tabular-nums">
+                      {p.discount_type === 'percent'
+                        ? `ลด ${p.discount_value}%`
+                        : `ลด ฿${formatCurrency(p.discount_value)}`}
+                    </span>
+                    {p.min_spend > 0 && (
+                      <span className="text-xs text-slate-500 tabular-nums">
+                        (ขั้นต่ำ ฿{formatCurrency(p.min_spend)})
+                      </span>
+                    )}
+                    <span className="text-xs text-slate-400 tabular-nums">
+                      ใช้แล้ว {p.usage_count} ครั้ง
+                    </span>
+                  </div>
+                  {p.description && <p className="mt-0.5 text-xs text-slate-600">{p.description}</p>}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await upsertPromoCode({
+                        id: p.id,
+                        code: p.code,
+                        description: p.description,
+                        discount_type: p.discount_type,
+                        discount_value: p.discount_value,
+                        min_spend: p.min_spend,
+                        is_active: !p.is_active,
+                      });
+                      setPromos(await listPromoCodes());
+                    }}
+                    className={`min-h-[38px] rounded-xl border px-3 text-xs font-bold ${
+                      p.is_active
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-slate-200 bg-white text-slate-500'
+                    }`}
+                  >
+                    {p.is_active ? 'เปิดใช้งาน' : 'ปิดอยู่'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await deletePromoCode(p.id);
+                      setPromos(await listPromoCodes());
+                    }}
+                    aria-label="ลบโค้ดส่วนลด"
+                    className="flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }
