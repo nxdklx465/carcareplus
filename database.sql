@@ -133,7 +133,11 @@ ALTER TABLE public.bookings
   ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'cash',
   ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'unpaid',
   ADD COLUMN IF NOT EXISTS payment_slip_data TEXT NOT NULL DEFAULT '',
-  ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ;
+  ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS promo_code TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS discount_amount INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS loyalty_redeemed BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS assigned_staff TEXT NOT NULL DEFAULT '';
 
 -- เปิดใช้งาน Supabase Realtime สำหรับตาราง bookings (อัปเดตสถานะสดแบบ Real-time)
 DO $$
@@ -297,6 +301,12 @@ CREATE POLICY "Allow customer submit payment slip"
   ON public.bookings FOR UPDATE TO anon, authenticated
   USING (status IN ('pending', 'washing') AND payment_status IN ('unpaid', 'rejected'))
   WITH CHECK (payment_method = 'promptpay' AND payment_status = 'slip_uploaded');
+
+DROP POLICY IF EXISTS "Allow customer reschedule pending bookings" ON public.bookings;
+CREATE POLICY "Allow customer reschedule pending bookings"
+  ON public.bookings FOR UPDATE TO anon, authenticated
+  USING (status = 'pending')
+  WITH CHECK (status = 'pending');
 
 -- ============================================================================
 -- ข้อมูลตั้งต้น (ร้านเล็กคาร์แคร์และประดับยนต์ - ปิดทุกวันจันทร์)
@@ -548,3 +558,97 @@ CREATE POLICY "Allow app insert audit_logs"
 DROP POLICY IF EXISTS "Allow owner read audit_logs" ON public.audit_logs;
 CREATE POLICY "Allow owner read audit_logs"
   ON public.audit_logs FOR SELECT TO authenticated USING (public.is_shop_owner());
+
+-- ============================================================================
+-- 9) ตารางโค้ดส่วนลด / คูปองโปรโมชั่น (promo_codes)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.promo_codes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  code TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT '',
+  discount_type TEXT NOT NULL DEFAULT 'fixed' CHECK (discount_type IN ('fixed', 'percent')),
+  discount_value INTEGER NOT NULL CHECK (discount_value > 0),
+  min_spend INTEGER NOT NULL DEFAULT 0 CHECK (min_spend >= 0),
+  max_uses INTEGER,
+  used_count INTEGER NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  expires_at DATE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.promo_codes ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow public read promo_codes" ON public.promo_codes;
+CREATE POLICY "Allow public read promo_codes"
+  ON public.promo_codes FOR SELECT TO anon, authenticated USING (true);
+
+DROP POLICY IF EXISTS "Allow owner insert promo_codes" ON public.promo_codes;
+CREATE POLICY "Allow owner insert promo_codes"
+  ON public.promo_codes FOR INSERT TO authenticated WITH CHECK (public.is_shop_owner());
+
+DROP POLICY IF EXISTS "Allow owner update promo_codes" ON public.promo_codes;
+CREATE POLICY "Allow owner update promo_codes"
+  ON public.promo_codes FOR UPDATE TO authenticated USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
+
+DROP POLICY IF EXISTS "Allow app increment promo_codes" ON public.promo_codes;
+CREATE POLICY "Allow app increment promo_codes"
+  ON public.promo_codes FOR UPDATE TO anon, authenticated USING (is_active = true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow owner delete promo_codes" ON public.promo_codes;
+CREATE POLICY "Allow owner delete promo_codes"
+  ON public.promo_codes FOR DELETE TO authenticated USING (public.is_shop_owner());
+
+-- ตัวอย่างโค้ดโปรโมชั่นเริ่มต้น (ปิดไว้ก่อน เจ้าของร้านเปิดใช้งานได้ใน /admin)
+INSERT INTO public.promo_codes (code, description, discount_type, discount_value, min_spend, is_active)
+VALUES ('WELCOME50', 'ส่วนลดต้อนรับลูกค้าใหม่ 50 บาท (ขั้นต่ำ 250 บาท)', 'fixed', 50, 250, false)
+ON CONFLICT (code) DO NOTHING;
+
+-- ============================================================================
+-- 10) ตารางบันทึกการใช้สิทธิ์ล้างฟรีจากบัตรสะสมแต้ม (loyalty_redemptions)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.loyalty_redemptions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  phone TEXT NOT NULL,
+  booking_id UUID REFERENCES public.bookings(id) ON DELETE SET NULL,
+  booking_code TEXT NOT NULL DEFAULT '',
+  redeemed_by TEXT NOT NULL DEFAULT 'customer',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_loyalty_redemptions_phone ON public.loyalty_redemptions (phone);
+
+ALTER TABLE public.loyalty_redemptions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow public read loyalty_redemptions" ON public.loyalty_redemptions;
+CREATE POLICY "Allow public read loyalty_redemptions"
+  ON public.loyalty_redemptions FOR SELECT TO anon, authenticated USING (true);
+
+DROP POLICY IF EXISTS "Allow app insert loyalty_redemptions" ON public.loyalty_redemptions;
+CREATE POLICY "Allow app insert loyalty_redemptions"
+  ON public.loyalty_redemptions FOR INSERT TO anon, authenticated WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow owner delete loyalty_redemptions" ON public.loyalty_redemptions;
+CREATE POLICY "Allow owner delete loyalty_redemptions"
+  ON public.loyalty_redemptions FOR DELETE TO authenticated USING (public.is_shop_owner());
+
+-- ============================================================================
+-- 11) ตารางบันทึกรายจ่ายร้าน เพื่อคำนวณกำไรสุทธิ (shop_expenses)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.shop_expenses (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  expense_date DATE NOT NULL DEFAULT (NOW() AT TIME ZONE 'Asia/Bangkok')::date,
+  category TEXT NOT NULL DEFAULT 'ค่าน้ำยา/อุปกรณ์',
+  title TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK (amount > 0),
+  created_by TEXT NOT NULL DEFAULT 'เจ้าของร้าน',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_shop_expenses_date ON public.shop_expenses (expense_date DESC);
+
+ALTER TABLE public.shop_expenses ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow owner manage shop_expenses" ON public.shop_expenses;
+CREATE POLICY "Allow owner manage shop_expenses"
+  ON public.shop_expenses FOR ALL TO authenticated
+  USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());

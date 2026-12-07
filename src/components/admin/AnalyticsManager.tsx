@@ -7,13 +7,21 @@ import {
   Clock,
   Download,
   Loader2,
+  Plus,
+  Receipt,
+  Trash2,
   TrendingUp,
   Users,
 } from 'lucide-react';
-import { getAnalyticsReport } from '@/lib/client-store';
+import {
+  addExpense,
+  deleteExpense,
+  getAnalyticsReport,
+  listExpenses,
+} from '@/lib/client-store';
 import { downloadBookingsCsv } from '@/lib/csv-export';
-import { formatCurrency, getTodayBangkok } from '@/lib/date-utils';
-import type { AnalyticsReport, Booking } from '@/types/booking';
+import { formatCurrency, formatThaiDate, getDateRangeBangkok, getTodayBangkok } from '@/lib/date-utils';
+import type { AnalyticsReport, Booking, ShopExpense } from '@/types/booking';
 
 type PresetPeriod = 'today' | '7d' | 'month' | 'all';
 
@@ -28,16 +36,29 @@ export function AnalyticsManager() {
   const [period, setPeriod] = useState<PresetPeriod>('month');
   const [report, setReport] = useState<AnalyticsReport | null>(null);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [expenses, setExpenses] = useState<ShopExpense[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Add Expense Form
+  const [expDate, setExpDate] = useState<string>(() => getTodayBangkok());
+  const [expCategory, setExpCategory] = useState('ค่าน้ำยา/อุปกรณ์');
+  const [expTitle, setExpTitle] = useState('');
+  const [expAmount, setExpAmount] = useState('');
+  const [savingExp, setSavingExp] = useState(false);
 
   const loadReport = useCallback(async (selected: PresetPeriod) => {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await getAnalyticsReport(selected);
+      const { fromDate } = getDateRangeBangkok(selected);
+      const [res, expList] = await Promise.all([
+        getAnalyticsReport(selected),
+        listExpenses(fromDate ?? undefined),
+      ]);
       setReport(res.report);
       setBookings(res.bookings);
+      setExpenses(expList);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'โหลดรายงานยอดขายไม่สำเร็จ');
     } finally {
@@ -113,47 +134,59 @@ export function AnalyticsManager() {
         </div>
       ) : (
         <>
-          {/* 4 Big KPI Cards */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {/* 6 Big KPI Cards (Revenue, Expenses, Net Profit, Completed, Avg Ticket, Repeat) */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
               <p className="text-sm font-semibold text-slate-500">รายรับรวม (ไม่รวมยกเลิก)</p>
               <p className="mt-1 text-2xl font-bold text-emerald-700 sm:text-3xl tabular-nums">
                 ฿{formatCurrency(report.totalRevenue)}
               </p>
               <p className="mt-1 text-xs text-slate-400 tabular-nums">
-                {report.totalBookings} คิว
+                {report.totalBookings} คิว • เฉลี่ย ฿{formatCurrency(report.avgTicket)}/คัน
               </p>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
-              <p className="text-sm font-semibold text-slate-500">ทำเสร็จแล้ว</p>
-              <p className="mt-1 text-2xl font-bold text-[#0F172A] sm:text-3xl tabular-nums">
-                {report.completedCount}{' '}
-                <span className="text-sm font-medium text-slate-500">คัน</span>
+              <p className="text-sm font-semibold text-slate-500">รายจ่ายร้านรวม</p>
+              <p className="mt-1 text-2xl font-bold text-rose-700 sm:text-3xl tabular-nums">
+                ฿{formatCurrency(report.totalExpenses)}
               </p>
               <p className="mt-1 text-xs text-slate-400 tabular-nums">
-                กำลังคิว {report.activeCount} • ยกเลิก {report.cancelledCount}
+                {expenses.length} รายการในช่วงที่เลือก
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-5">
-              <p className="text-sm font-semibold text-slate-500">ยอดเฉลี่ยต่อคัน</p>
-              <p className="mt-1 text-2xl font-bold text-[#1D4ED8] sm:text-3xl tabular-nums">
-                ฿{formatCurrency(report.avgTicket)}
+            <div className="col-span-2 rounded-2xl border border-blue-200 bg-[#EFF6FF]/60 p-5 sm:col-span-1">
+              <p className="text-sm font-semibold text-[#1D4ED8]">กำไรสุทธิ (รายรับ - รายจ่าย)</p>
+              <p
+                className={`mt-1 text-2xl font-bold sm:text-3xl tabular-nums ${
+                  report.netProfit >= 0 ? 'text-[#0F172A]' : 'text-rose-700'
+                }`}
+              >
+                ฿{formatCurrency(report.netProfit)}
               </p>
-              <p className="mt-1 text-xs text-slate-400">ค่าบริการเฉลี่ย</p>
+              <p className="mt-1 text-xs text-slate-500 tabular-nums">
+                ทำเสร็จแล้ว {report.completedCount} คัน • ลูกค้าซ้ำ {report.repeatCustomers} คน
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-2">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <p className="text-xs font-semibold text-slate-500">สถานะคิวทั้งหมด</p>
+              <p className="mt-1 text-lg font-bold text-[#0F172A] tabular-nums">
+                เสร็จ {report.completedCount} • กำลังคิว {report.activeCount} • ยกเลิก {report.cancelledCount}
+              </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-5">
-              <p className="flex items-center gap-1 text-sm font-semibold text-slate-500">
-                <Users className="h-4 w-4 text-slate-400" />
-                ลูกค้าใช้ซ้ำ
+            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <p className="flex items-center gap-1 text-xs font-semibold text-slate-500">
+                <Users className="h-3.5 w-3.5 text-slate-400" />
+                ลูกค้ากลับมาใช้ซ้ำ
               </p>
-              <p className="mt-1 text-2xl font-bold text-[#0F172A] sm:text-3xl tabular-nums">
-                {report.repeatCustomers}{' '}
-                <span className="text-sm font-medium text-slate-500">คน</span>
+              <p className="mt-1 text-lg font-bold text-[#0F172A] tabular-nums">
+                {report.repeatCustomers} คน (จองตั้งแต่ 2 ครั้งขึ้นไป)
               </p>
-              <p className="mt-1 text-xs text-slate-400">จองตั้งแต่ 2 ครั้งขึ้นไป</p>
             </div>
           </div>
 
@@ -250,6 +283,117 @@ export function AnalyticsManager() {
               )}
             </section>
           </div>
+
+          {/* Shop Expenses & Net Profit Logger */}
+          <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6">
+            <h3 className="flex items-center gap-2 text-lg font-bold text-[#0F172A]">
+              <Receipt className="h-5 w-5 text-[#1D4ED8]" />
+              บันทึกรายจ่ายร้าน (ค่าน้ำยา / ค่าแรงช่าง / ค่าน้ำ-ไฟ)
+            </h3>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingExp(true);
+                setErrorMsg(null);
+                try {
+                  await addExpense({
+                    expense_date: expDate,
+                    category: expCategory,
+                    title: expTitle,
+                    amount: Number(expAmount),
+                  });
+                  setExpTitle('');
+                  setExpAmount('');
+                  await loadReport(period);
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'บันทึกรายจ่ายไม่สำเร็จ');
+                } finally {
+                  setSavingExp(false);
+                }
+              }}
+              className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-5"
+            >
+              <input
+                type="date"
+                value={expDate}
+                onChange={(e) => setExpDate(e.target.value)}
+                className="min-h-[48px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-sm font-semibold text-[#0F172A]"
+              />
+              <select
+                value={expCategory}
+                onChange={(e) => setExpCategory(e.target.value)}
+                className="min-h-[48px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-sm font-semibold text-[#0F172A]"
+              >
+                <option value="ค่าน้ำยา/อุปกรณ์">ค่าน้ำยา/อุปกรณ์</option>
+                <option value="ค่าแรงช่าง">ค่าแรงช่าง</option>
+                <option value="ค่าน้ำ/ค่าไฟ">ค่าน้ำ/ค่าไฟ</option>
+                <option value="อื่นๆ">อื่นๆ</option>
+              </select>
+              <input
+                type="text"
+                required
+                value={expTitle}
+                onChange={(e) => setExpTitle(e.target.value)}
+                placeholder="รายการ (เช่น ซื้อแชมพูโฟม)"
+                className="min-h-[48px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-sm text-[#0F172A] sm:col-span-1"
+              />
+              <input
+                type="number"
+                required
+                min={1}
+                value={expAmount}
+                onChange={(e) => setExpAmount(e.target.value)}
+                placeholder="จำนวนเงิน (บาท)"
+                className="min-h-[48px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-sm font-bold tabular-nums text-[#0F172A]"
+              />
+              <button
+                type="submit"
+                disabled={savingExp}
+                className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl bg-[#0F172A] px-4 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                {savingExp ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                <span>เพิ่มรายจ่าย</span>
+              </button>
+            </form>
+
+            {expenses.length > 0 && (
+              <div className="mt-4 space-y-2">
+                {expenses.slice(0, 15).map((exp) => (
+                  <div
+                    key={exp.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-[#F8FAFC] px-4 py-2.5 text-sm"
+                  >
+                    <div>
+                      <span className="font-bold text-[#0F172A]">{exp.title}</span>
+                      <span className="ml-2 rounded-md bg-slate-200/70 px-2 py-0.5 text-xs font-semibold text-slate-600">
+                        {exp.category}
+                      </span>
+                      <span className="ml-2 text-xs text-slate-500">
+                        {formatThaiDate(exp.expense_date, 'short')}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-rose-700 tabular-nums">
+                        -฿{formatCurrency(exp.amount)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await deleteExpense(exp.id);
+                          await loadReport(period);
+                        }}
+                        aria-label="ลบรายจ่าย"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </>
       )}
     </div>

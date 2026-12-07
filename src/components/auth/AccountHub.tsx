@@ -30,9 +30,12 @@ import { formatCurrency, formatPhoneDisplay, formatThaiDate } from '@/lib/date-u
 import {
   addMemberVehicle,
   removeMemberVehicle,
+  sendExistingMemberVerificationOtp,
   setDefaultMemberVehicle,
   updateMemberProfile,
+  verifyExistingMemberOtp,
 } from '@/lib/member-store';
+import { OtpDigitInput } from './OtpDigitInput';
 import {
   BOOKING_STATUS_META,
   CAR_TYPES,
@@ -100,6 +103,12 @@ export function AccountHub() {
   const [editPassword, setEditPassword] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
 
+  // Deferred email OTP verification inside /account
+  const [verifyEmailInput, setVerifyEmailInput] = useState('');
+  const [verifyOtpSent, setVerifyOtpSent] = useState(false);
+  const [verifyOtpCode, setVerifyOtpCode] = useState('');
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
+
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -123,6 +132,7 @@ export function AccountHub() {
     if (member) {
       setEditName(member.full_name);
       setEditEmail(member.email);
+      setVerifyEmailInput(member.email);
       void loadMemberBookings(member.phone);
     }
   }, [member, loadMemberBookings]);
@@ -281,6 +291,11 @@ export function AccountHub() {
               <span className="flex items-center gap-1.5 font-semibold text-blue-200">
                 <Award className="h-4 w-4" />
                 แต้มสะสมรอบนี้: <AnimatedCounter value={loyalty.currentStamps} /> / {loyalty.target} แต้ม
+                {loyalty.availableFreeWashes > 0 && (
+                  <span className="ml-1 rounded-full bg-emerald-500/25 px-2 py-0.5 text-[11px] font-bold text-emerald-200">
+                    ฟรี {loyalty.availableFreeWashes} สิทธิ์
+                  </span>
+                )}
               </span>
               <span className="text-slate-300">{tier.nextLabel}</span>
             </div>
@@ -297,6 +312,85 @@ export function AccountHub() {
           </div>
         )}
       </motion.section>
+
+      {/* Deferred Email Verification Banner */}
+      {!member.email_verified && (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-amber-950">
+                บัญชีของคุณยังไม่ได้ยืนยันอีเมลด้วย OTP
+              </h2>
+              <p className="text-xs text-amber-800">
+                ยืนยันอีเมลเพื่อเพิ่มความปลอดภัยและรับสิทธิพิเศษสมาชิกครบถ้วน
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+            <input
+              type="email"
+              value={verifyEmailInput}
+              onChange={(e) => setVerifyEmailInput(e.target.value)}
+              placeholder="กรอกอีเมลของคุณ"
+              className="min-h-[44px] flex-1 rounded-xl border border-amber-200 bg-white px-3.5 text-sm text-[#0F172A] outline-none focus:border-[#1D4ED8]"
+            />
+            <button
+              type="button"
+              disabled={verifyingEmail || !verifyEmailInput.trim()}
+              onClick={async () => {
+                setErrorMsg(null);
+                setNoticeMsg(null);
+                setVerifyingEmail(true);
+                try {
+                  await sendExistingMemberVerificationOtp(verifyEmailInput);
+                  setVerifyOtpSent(true);
+                  setNoticeMsg(`ส่งรหัส OTP ไปที่ ${verifyEmailInput.trim()} แล้ว`);
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'ส่ง OTP ไม่สำเร็จ');
+                } finally {
+                  setVerifyingEmail(false);
+                }
+              }}
+              className="min-h-[44px] rounded-xl bg-[#1D4ED8] px-4 py-2 text-sm font-bold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+            >
+              {verifyingEmail ? 'กำลังส่ง...' : verifyOtpSent ? 'ส่ง OTP อีกครั้ง' : 'ส่งรหัส OTP ยืนยันอีเมล'}
+            </button>
+          </div>
+
+          {verifyOtpSent && (
+            <div className="mt-3 space-y-3 rounded-xl border border-amber-200 bg-white p-3.5">
+              <OtpDigitInput
+                value={verifyOtpCode}
+                onChange={setVerifyOtpCode}
+                disabled={verifyingEmail}
+              />
+              <button
+                type="button"
+                disabled={verifyingEmail || verifyOtpCode.trim().length < 6}
+                onClick={async () => {
+                  setErrorMsg(null);
+                  setNoticeMsg(null);
+                  setVerifyingEmail(true);
+                  try {
+                    await verifyExistingMemberOtp(member.id, verifyEmailInput, verifyOtpCode);
+                    setVerifyOtpSent(false);
+                    setVerifyOtpCode('');
+                    setNoticeMsg('ยืนยันอีเมลเรียบร้อยแล้ว!');
+                  } catch (err) {
+                    setErrorMsg(err instanceof Error ? err.message : 'ยืนยัน OTP ไม่สำเร็จ');
+                  } finally {
+                    setVerifyingEmail(false);
+                  }
+                }}
+                className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                ยืนยันรหัส OTP
+              </button>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Quick App Actions */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">

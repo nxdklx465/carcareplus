@@ -592,20 +592,29 @@ export async function updateMemberProfile(
   }
 
   if (sb) {
-    const { data, error } = await sb
+    let res = await sb
       .from('member_accounts')
       .update(payload)
       .eq('id', memberId)
-      .select('id, full_name, phone, email, avatar_color, created_at')
+      .select('id, full_name, phone, email, email_verified, avatar_color, created_at')
       .single();
 
-    if (!error && data) {
-      const updated = toPublicMember(data as Record<string, unknown>);
+    if (res.error && String(res.error.message ?? '').toLowerCase().includes('email_verified')) {
+      res = await sb
+        .from('member_accounts')
+        .update(payload)
+        .eq('id', memberId)
+        .select('id, full_name, phone, email, avatar_color, created_at')
+        .single();
+    }
+
+    if (!res.error && res.data) {
+      const updated = toPublicMember(res.data as Record<string, unknown>);
       setMemberSession(updated);
       return updated;
     }
-    if (error && !isMissingTableErr(error)) {
-      throw new Error(error.message);
+    if (res.error && !isMissingTableErr(res.error)) {
+      throw new Error(res.error.message);
     }
   }
 
@@ -624,6 +633,67 @@ export async function updateMemberProfile(
   const pub = toPublicMember(next as unknown as Record<string, unknown>);
   setMemberSession(pub);
   return pub;
+}
+
+export async function sendExistingMemberVerificationOtp(emailRaw: string): Promise<void> {
+  const email = emailRaw.trim().toLowerCase();
+  if (!isValidEmail(email)) throw new Error('กรุณากรอกอีเมลให้ถูกต้อง');
+  if (!isSupabaseConfigured()) {
+    throw new Error('ระบบยังไม่ได้เชื่อมต่อ Supabase Auth');
+  }
+
+  const otpClient = getEphemeralAuthClient();
+  const { error } = await otpClient.auth.signInWithOtp({
+    email,
+    options: { shouldCreateUser: true },
+  });
+  if (error) {
+    const msg = error.message.toLowerCase();
+    if (msg.includes('rate limit') || msg.includes('429')) {
+      throw new Error('ระบบส่งอีเมลฟรีของ Supabase เต็มโควตาชั่วคราว (จำกัด 2 ฉบับ/ชม.) กรุณาลองใหม่ภายหลัง');
+    }
+    throw new Error(error.message);
+  }
+}
+
+export async function verifyExistingMemberOtp(
+  memberId: string,
+  emailRaw: string,
+  otpCodeRaw: string,
+): Promise<MemberAccount> {
+  const email = emailRaw.trim().toLowerCase();
+  const otpCode = otpCodeRaw.replace(/\s+/g, '').trim();
+  if (!isValidEmail(email)) throw new Error('อีเมลไม่ถูกต้อง');
+  if (otpCode.length < 6) throw new Error('กรุณากรอกรหัส OTP ให้ครบถ้วน');
+  if (!isSupabaseConfigured()) throw new Error('ระบบยังไม่ได้เชื่อมต่อ Supabase Auth');
+
+  const otpClient = getEphemeralAuthClient();
+  let verified = false;
+  let lastErr = '';
+  for (const otpType of ['email', 'signup', 'magiclink'] as const) {
+    const { data, error } = await otpClient.auth.verifyOtp({
+      email,
+      token: otpCode,
+      type: otpType,
+    });
+    if (!error && data.user) {
+      verified = true;
+      break;
+    }
+    if (error) lastErr = error.message;
+  }
+
+  if (!verified) {
+    throw new Error(
+      lastErr.toLowerCase().includes('expired')
+        ? 'รหัส OTP หมดอายุแล้ว กรุณากดส่งรหัสใหม่'
+        : 'รหัส OTP ไม่ถูกต้อง กรุณาตรวจสอบจากอีเมลล่าสุด',
+    );
+  }
+
+  const updated = await adminUpdateMember(memberId, { email, emailVerified: true });
+  setMemberSession(updated);
+  return updated;
 }
 
 export async function listMemberVehicles(memberId: string): Promise<MemberVehicle[]> {

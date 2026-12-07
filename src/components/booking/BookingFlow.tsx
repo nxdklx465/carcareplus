@@ -30,6 +30,7 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
+  Tag,
   Trash2,
   Truck,
   User,
@@ -40,12 +41,14 @@ import {
   getAnnouncement,
   getDailyAvailability,
   getDataMode,
+  getLoyaltySummaryByPhone,
   getTodayLiveSnapshot,
   isSupabaseSchemaReady,
   listActiveServices,
   listClosedDates,
   listGalleryItems,
   subscribeBookingsRealtime,
+  validatePromoCode,
 } from '@/lib/client-store';
 import {
   formatCurrency,
@@ -72,8 +75,10 @@ import {
   type ClosedDate,
   type DailyAvailability,
   type GalleryItem,
+  type LoyaltySummary,
   type MemberVehicle,
   type PaymentMethod,
+  type PromoCode,
   type SavedVehicle,
   type ServiceCategory,
   type ServicePackage,
@@ -142,6 +147,14 @@ export function BookingFlow() {
   const [rememberVehicle, setRememberVehicle] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [paymentSlipData, setPaymentSlipData] = useState('');
+
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState<{ promo: PromoCode; discountAmount: number } | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [checkingPromo, setCheckingPromo] = useState(false);
+
+  const [loyaltySummary, setLoyaltySummary] = useState<LoyaltySummary | null>(null);
+  const [redeemLoyaltyFree, setRedeemLoyaltyFree] = useState(false);
 
   const [availability, setAvailability] = useState<DailyAvailability | null>(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -244,6 +257,49 @@ export function BookingFlow() {
     if (selectedServices.length === 0 || !carType) return null;
     return selectedServices.reduce((sum, svc) => sum + getServicePrice(svc, carType), 0);
   }, [selectedServices, carType]);
+
+  const loyaltyDiscount = useMemo(() => {
+    if (!redeemLoyaltyFree || !carType || selectedServices.length === 0) return 0;
+    return getServicePrice(selectedServices[0], carType);
+  }, [redeemLoyaltyFree, carType, selectedServices]);
+
+  const promoDiscount = useMemo(() => {
+    if (!appliedPromo || totalPrice === null) return 0;
+    const afterLoyalty = Math.max(0, totalPrice - loyaltyDiscount);
+    const raw =
+      appliedPromo.promo.discount_type === 'percent'
+        ? Math.round((afterLoyalty * appliedPromo.promo.discount_value) / 100)
+        : appliedPromo.promo.discount_value;
+    return Math.min(afterLoyalty, Math.max(0, raw));
+  }, [appliedPromo, totalPrice, loyaltyDiscount]);
+
+  const netTotalPrice = useMemo(() => {
+    if (totalPrice === null) return null;
+    return Math.max(0, totalPrice - loyaltyDiscount - promoDiscount);
+  }, [totalPrice, loyaltyDiscount, promoDiscount]);
+
+  useEffect(() => {
+    if (!shopSettings.loyalty_enabled || !isValidThaiPhone(customerPhone)) {
+      setLoyaltySummary(null);
+      setRedeemLoyaltyFree(false);
+      return;
+    }
+    let active = true;
+    void getLoyaltySummaryByPhone(customerPhone)
+      .then((res) => {
+        if (!active) return;
+        setLoyaltySummary(res);
+        if (!res || res.availableFreeWashes <= 0) {
+          setRedeemLoyaltyFree(false);
+        }
+      })
+      .catch(() => {
+        if (active) setLoyaltySummary(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [customerPhone, shopSettings.loyalty_enabled]);
 
   const totalDuration = useMemo(() => {
     return selectedServices.reduce((sum, svc) => sum + svc.duration_minutes, 0);
@@ -408,6 +464,8 @@ export function BookingFlow() {
         bookingSource: 'online',
         paymentMethod,
         paymentSlipData: paymentMethod === 'promptpay' ? paymentSlipData : '',
+        promoCode: appliedPromo?.promo.code,
+        redeemLoyaltyFree,
       });
 
       if (rememberVehicle) {
@@ -466,6 +524,10 @@ export function BookingFlow() {
     setCustomerNote('');
     setPaymentMethod('cash');
     setPaymentSlipData('');
+    setPromoInput('');
+    setAppliedPromo(null);
+    setPromoError(null);
+    setRedeemLoyaltyFree(false);
     setErrorMsg(null);
     void refreshLiveSnapshot();
   };
@@ -1663,16 +1725,106 @@ export function BookingFlow() {
                     {paymentMethod === 'promptpay' &&
                       shopSettings.promptpay_enabled &&
                       shopSettings.promptpay_id &&
-                      totalPrice !== null && (
+                      netTotalPrice !== null && (
                         <PromptPayPanel
                           promptpayId={shopSettings.promptpay_id}
                           promptpayName={shopSettings.promptpay_name || shopSettings.shop_name}
-                          amount={totalPrice}
+                          amount={netTotalPrice}
                           slipDataUrl={paymentSlipData}
                           onSlipChange={setPaymentSlipData}
                           onError={(msg) => setErrorMsg(msg)}
                         />
                       )}
+                  </div>
+
+                  {/* Loyalty Free Wash & Promo Code */}
+                  <div className="space-y-3 border-t border-slate-100 pt-4">
+                    {loyaltySummary && loyaltySummary.availableFreeWashes > 0 && (
+                      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+                        <div className="flex items-center gap-2.5">
+                          <Award className="h-5 w-5 shrink-0 text-emerald-600" />
+                          <div>
+                            <p className="text-sm font-bold text-emerald-900">
+                              ใช้สิทธิ์ล้างฟรีสะสมแต้ม (คงเหลือ {loyaltySummary.availableFreeWashes} สิทธิ์)
+                            </p>
+                            <p className="text-xs text-emerald-700">
+                              ลดทันที ฿{formatCurrency(getServicePrice(selectedServices[0], carType))} สำหรับบริการแรก
+                            </p>
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={redeemLoyaltyFree}
+                          onChange={(e) => setRedeemLoyaltyFree(e.target.checked)}
+                          className="h-5 w-5 accent-emerald-600"
+                        />
+                      </label>
+                    )}
+
+                    <div>
+                      <p className="mb-1.5 text-sm font-bold text-[#0F172A]">โค้ดส่วนลด / คูปองโปรโมชั่น</p>
+                      <div className="flex gap-2">
+                        <div className="relative flex-1">
+                          <Tag className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                          <input
+                            type="text"
+                            value={promoInput}
+                            onChange={(e) => {
+                              setPromoInput(e.target.value.toUpperCase());
+                              setPromoError(null);
+                            }}
+                            placeholder="กรอกโค้ดส่วนลด (ถ้ามี)"
+                            className="min-h-[46px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-3 text-sm font-bold uppercase text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                          />
+                        </div>
+                        {appliedPromo ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAppliedPromo(null);
+                              setPromoInput('');
+                            }}
+                            className="min-h-[46px] rounded-xl border border-rose-200 bg-rose-50 px-4 text-xs font-bold text-rose-700"
+                          >
+                            ยกเลิกโค้ด
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={checkingPromo || !promoInput.trim() || totalPrice === null}
+                            onClick={async () => {
+                              if (totalPrice === null) return;
+                              setCheckingPromo(true);
+                              setPromoError(null);
+                              try {
+                                const res = await validatePromoCode(
+                                  promoInput,
+                                  Math.max(0, totalPrice - loyaltyDiscount),
+                                );
+                                setAppliedPromo(res);
+                              } catch (err) {
+                                setPromoError(
+                                  err instanceof Error ? err.message : 'ใช้โค้ดส่วนลดไม่สำเร็จ',
+                                );
+                              } finally {
+                                setCheckingPromo(false);
+                              }
+                            }}
+                            className="min-h-[46px] rounded-xl bg-[#0F172A] px-4 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                          >
+                            {checkingPromo ? 'กำลังตรวจ...' : 'ใช้โค้ด'}
+                          </button>
+                        )}
+                      </div>
+                      {promoError && (
+                        <p className="mt-1.5 text-xs font-semibold text-rose-600">{promoError}</p>
+                      )}
+                      {appliedPromo && (
+                        <p className="mt-1.5 text-xs font-bold text-emerald-700">
+                          ใช้โค้ด {appliedPromo.promo.code} สำเร็จ • ลด ฿{formatCurrency(promoDiscount)}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1750,10 +1902,31 @@ export function BookingFlow() {
 
                 <div className="my-4 border-t border-dashed border-slate-200" />
 
+                {(loyaltyDiscount > 0 || promoDiscount > 0) && totalPrice !== null && (
+                  <div className="mb-2 space-y-1 text-xs">
+                    <div className="flex justify-between text-slate-500">
+                      <span>ราคาบริการเต็ม</span>
+                      <span className="tabular-nums">฿{formatCurrency(totalPrice)}</span>
+                    </div>
+                    {loyaltyDiscount > 0 && (
+                      <div className="flex justify-between font-bold text-emerald-700">
+                        <span>สิทธิ์ล้างฟรีสะสมแต้ม</span>
+                        <span className="tabular-nums">-฿{formatCurrency(loyaltyDiscount)}</span>
+                      </div>
+                    )}
+                    {promoDiscount > 0 && (
+                      <div className="flex justify-between font-bold text-emerald-700">
+                        <span>โค้ด {appliedPromo?.promo.code}</span>
+                        <span className="tabular-nums">-฿{formatCurrency(promoDiscount)}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-slate-600">ยอดประมาณการ</span>
+                  <span className="text-sm font-medium text-slate-600">ยอดชำระสุทธิ</span>
                   <span className="text-2xl font-bold text-[#1D4ED8] tabular-nums">
-                    ฿{totalPrice !== null ? formatCurrency(totalPrice) : '0'}
+                    ฿{netTotalPrice !== null ? formatCurrency(netTotalPrice) : '0'}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-slate-400">

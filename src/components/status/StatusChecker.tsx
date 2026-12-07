@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
@@ -9,13 +9,16 @@ import {
   Award,
   Ban,
   Banknote,
+  Bell,
   BellRing,
   Calendar,
+  CalendarClock,
   CarFront,
   Check,
   CheckCircle2,
   Clock,
   Droplets,
+  FileText,
   Loader2,
   MapPin,
   MessageSquareText,
@@ -26,22 +29,32 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  UserCheck,
   Wrench,
   XCircle,
 } from 'lucide-react';
 import {
   cancelBookingByCustomer,
   findBookingsByPhoneOrCode,
+  getDailyAvailability,
   getLoyaltySummaryByPhone,
+  rescheduleBooking,
   submitBookingPaymentSlip,
   subscribeBookingsRealtime,
 } from '@/lib/client-store';
+import {
+  getNotificationPermission,
+  requestStatusNotificationPermission,
+  showBookingStatusNotification,
+} from '@/lib/notifications';
+import { downloadBookingReceiptPng } from '@/lib/receipt-image';
 import { listSavedVehicles } from '@/lib/saved-vehicles';
 import {
   canCustomerCancelBooking,
   formatCurrency,
   formatPhoneDisplay,
   formatThaiDate,
+  getTodayBangkok,
   normalizePhone,
 } from '@/lib/date-utils';
 import { toTelHref } from '@/lib/shop-info';
@@ -50,6 +63,7 @@ import {
   CAR_TYPE_LABELS,
   PAYMENT_STATUS_META,
   type Booking,
+  type DailyAvailability,
   type LoyaltySummary,
   type SavedVehicle,
 } from '@/types/booking';
@@ -91,11 +105,22 @@ export function StatusChecker() {
   const [payOpenId, setPayOpenId] = useState<string | null>(null);
   const [slipDrafts, setSlipDrafts] = useState<Record<string, string>>({});
   const [uploadingSlipId, setUploadingSlipId] = useState<string | null>(null);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>('default');
+  const prevStatusMapRef = useRef<Map<string, Booking['status']>>(new Map());
+
+  const [rescheduleId, setRescheduleId] = useState<string | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState<string>(() => getTodayBangkok());
+  const [rescheduleTime, setRescheduleTime] = useState<string>('');
+  const [rescheduleAvail, setRescheduleAvail] = useState<DailyAvailability | null>(null);
+  const [rescheduleLoading, setRescheduleLoading] = useState(false);
+  const [rescheduling, setRescheduling] = useState(false);
+
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setSavedVehicles(listSavedVehicles());
+    setNotifPermission(getNotificationPermission());
   }, []);
 
   const runSearch = useCallback(async (rawValue: string, silent = false) => {
@@ -118,6 +143,27 @@ export function StatusChecker() {
       const results = await findBookingsByPhoneOrCode(
         isCode ? { code: trimmed.toUpperCase() } : { phone: phoneLookup },
       );
+
+      // Fire native browser/PWA notification when status advances live
+      const prevMap = prevStatusMapRef.current;
+      for (const item of results) {
+        const prev = prevMap.get(item.id);
+        if (prev && prev !== item.status) {
+          if (item.status === 'washing') {
+            void showBookingStatusNotification(
+              `${item.booking_code} กำลังล้างรถแล้ว`,
+              `${item.service_name}${item.bay_number ? ` • ช่องบริการ ${item.bay_number}` : ''}`,
+            );
+          } else if (item.status === 'completed') {
+            void showBookingStatusNotification(
+              `รถของคุณเสร็จพร้อมรับแล้ว! (${item.booking_code})`,
+              `${item.service_name} • สามารถมารับรถที่ร้านได้เลยครับ`,
+            );
+          }
+        }
+        prevMap.set(item.id, item.status);
+      }
+
       setBookings(results);
       setActiveQuery(trimmed);
       setSearched(true);
@@ -213,6 +259,57 @@ export function StatusChecker() {
       setErrorMsg(err instanceof Error ? err.message : 'ส่งสลิปไม่สำเร็จ');
     } finally {
       setUploadingSlipId(null);
+    }
+  };
+
+  const openReschedule = async (booking: Booking) => {
+    setRescheduleId(booking.id);
+    setRescheduleDate(booking.booking_date);
+    setRescheduleTime(booking.time_slot);
+    setRescheduleLoading(true);
+    try {
+      const avail = await getDailyAvailability(booking.booking_date, booking.duration_minutes);
+      setRescheduleAvail(avail);
+    } catch {
+      setRescheduleAvail(null);
+    } finally {
+      setRescheduleLoading(false);
+    }
+  };
+
+  const handleRescheduleDateChange = async (booking: Booking, nextDate: string) => {
+    setRescheduleDate(nextDate);
+    setRescheduleTime('');
+    setRescheduleLoading(true);
+    try {
+      const avail = await getDailyAvailability(nextDate, booking.duration_minutes);
+      setRescheduleAvail(avail);
+      const firstOpen = avail.slots.find((s) => s.status === 'available');
+      if (firstOpen) setRescheduleTime(firstOpen.time);
+    } finally {
+      setRescheduleLoading(false);
+    }
+  };
+
+  const handleConfirmReschedule = async (booking: Booking) => {
+    if (!rescheduleTime) {
+      setErrorMsg('กรุณาเลือกรอบเวลาใหม่');
+      return;
+    }
+    setRescheduling(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      await rescheduleBooking(booking, rescheduleDate, rescheduleTime);
+      setRescheduleId(null);
+      setNoticeMsg(
+        `เลื่อนคิว ${booking.booking_code} ไปวันที่ ${formatThaiDate(rescheduleDate, 'short')} เวลา ${rescheduleTime} น. เรียบร้อย`,
+      );
+      await runSearch(activeQuery || queryInput, true);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'เลื่อนคิวไม่สำเร็จ');
+    } finally {
+      setRescheduling(false);
     }
   };
 
@@ -405,14 +502,32 @@ export function StatusChecker() {
                 <span>อัปเดตสด (Real-time){liveUpdatedAt ? ` • ${liveUpdatedAt}` : ''}</span>
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => void runSearch(activeQuery || queryInput)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              รีเฟรชสถานะ
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {notifPermission !== 'unsupported' && notifPermission !== 'granted' && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const perm = await requestStatusNotificationPermission();
+                    setNotifPermission(perm);
+                    if (perm === 'granted') {
+                      setNoticeMsg('เปิดรับการแจ้งเตือนบนมือถือแล้ว ระบบจะเด้งแจ้งทันทีเมื่อรถล้างเสร็จครับ');
+                    }
+                  }}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-blue-200 bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
+                >
+                  <Bell className="h-3.5 w-3.5" />
+                  <span>เปิดแจ้งเตือนเมื่อรถเสร็จ</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void runSearch(activeQuery || queryInput)}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                รีเฟรชสถานะ
+              </button>
+            </div>
           </div>
 
           {bookings.map((booking) => {
@@ -546,8 +661,17 @@ export function StatusChecker() {
                     <span>
                       {booking.customer_name} ({formatPhoneDisplay(booking.customer_phone)}) • ฿
                       {formatCurrency(booking.total_price)}
+                      {(booking.discount_amount ?? 0) > 0
+                        ? ` (ลด ฿${formatCurrency(booking.discount_amount ?? 0)})`
+                        : ''}
                     </span>
                   </div>
+                  {booking.assigned_staff && (
+                    <div className="flex items-center gap-2 text-slate-600 sm:col-span-2">
+                      <UserCheck className="h-4 w-4 text-[#1D4ED8]" />
+                      <span>ช่างผู้ดูแล: {booking.assigned_staff}</span>
+                    </div>
+                  )}
                 </dl>
 
                 {booking.admin_note?.trim() && (
@@ -644,9 +768,48 @@ export function StatusChecker() {
                   </div>
                 )}
 
-                {canCancel && (
-                  <div className="mt-4 border-t border-slate-100 pt-3">
-                    {isConfirming ? (
+                {(canCancel || booking.status === 'completed' || booking.payment_status === 'paid') && (
+                  <div className="mt-4 space-y-3 border-t border-slate-100 pt-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(booking.status === 'completed' || booking.payment_status === 'paid') && (
+                        <button
+                          type="button"
+                          onClick={() => void downloadBookingReceiptPng(booking, shop)}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-1.5 text-xs font-bold text-[#0F172A] hover:bg-slate-100"
+                        >
+                          <FileText className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                          <span>ดาวน์โหลดใบเสร็จ (.png)</span>
+                        </button>
+                      )}
+
+                      {canCancel && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            rescheduleId === booking.id
+                              ? setRescheduleId(null)
+                              : void openReschedule(booking)
+                          }
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-blue-200 bg-[#EFF6FF] px-3.5 py-1.5 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
+                        >
+                          <CalendarClock className="h-3.5 w-3.5" />
+                          <span>{rescheduleId === booking.id ? 'ปิดหน้าต่างเลื่อนคิว' : 'เลื่อนวัน / เวลา'}</span>
+                        </button>
+                      )}
+
+                      {canCancel && !isConfirming && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCancelId(booking.id)}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                        >
+                          <Ban className="h-3.5 w-3.5" />
+                          <span>ยกเลิกคิวนี้ (ล่วงหน้า 2 ชม.)</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {canCancel && isConfirming && (
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-semibold text-rose-700">
                           ยืนยันยกเลิกคิวนี้หรือไม่?
@@ -667,15 +830,56 @@ export function StatusChecker() {
                           ไม่ยกเลิก
                         </button>
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmCancelId(booking.id)}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
-                      >
-                        <Ban className="h-3.5 w-3.5" />
-                        <span>ยกเลิกคิวนี้ (ล่วงหน้า 2 ชม.)</span>
-                      </button>
+                    )}
+
+                    {rescheduleId === booking.id && (
+                      <div className="space-y-3 rounded-2xl border border-blue-200 bg-[#EFF6FF]/60 p-4">
+                        <p className="text-sm font-bold text-[#0F172A]">
+                          เลือกวันและเวลาใหม่ (ล่วงหน้าอย่างน้อย 2 ชม.)
+                        </p>
+                        <input
+                          type="date"
+                          min={getTodayBangkok()}
+                          value={rescheduleDate}
+                          onChange={(e) => void handleRescheduleDateChange(booking, e.target.value)}
+                          className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-[#0F172A]"
+                        />
+                        {rescheduleLoading ? (
+                          <p className="text-xs text-slate-500">กำลังเช็กคิวว่าง...</p>
+                        ) : rescheduleAvail?.isClosed ? (
+                          <p className="text-xs font-semibold text-rose-700">
+                            วันที่เลือกปิดให้บริการ ({rescheduleAvail.closedReason})
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                            {(rescheduleAvail?.slots ?? [])
+                              .filter((s) => s.status === 'available')
+                              .map((s) => (
+                                <button
+                                  key={s.time}
+                                  type="button"
+                                  onClick={() => setRescheduleTime(s.time)}
+                                  className={`min-h-[40px] rounded-xl border text-xs font-bold tabular-nums ${
+                                    rescheduleTime === s.time
+                                      ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                                      : 'border-slate-200 bg-white text-[#0F172A]'
+                                  }`}
+                                >
+                                  {s.time}
+                                </button>
+                              ))}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          disabled={rescheduling || !rescheduleTime}
+                          onClick={() => void handleConfirmReschedule(booking)}
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#0F172A] px-4 py-2 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                        >
+                          {rescheduling ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                          <span>ยืนยันเลื่อนคิว</span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 )}

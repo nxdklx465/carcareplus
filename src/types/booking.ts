@@ -160,6 +160,10 @@ export interface Booking {
   payment_status?: PaymentStatus;
   payment_slip_data?: string;
   paid_at?: string | null;
+  promo_code?: string;
+  discount_amount?: number;
+  loyalty_redeemed?: boolean;
+  assigned_staff?: string;
   status: BookingStatus;
   created_at: string;
   updated_at?: string;
@@ -276,7 +280,35 @@ export interface LoyaltySummary {
   target: number;
   currentStamps: number;
   freeWashesEarned: number;
+  redeemedCount: number;
+  availableFreeWashes: number;
   remainingForFree: number;
+}
+
+export type PromoDiscountType = 'fixed' | 'percent';
+
+export interface PromoCode {
+  id: string;
+  code: string;
+  description: string;
+  discount_type: PromoDiscountType;
+  discount_value: number;
+  min_spend: number;
+  max_uses: number | null;
+  used_count: number;
+  is_active: boolean;
+  expires_at: string | null;
+  created_at: string;
+}
+
+export interface ShopExpense {
+  id: string;
+  expense_date: string;
+  category: string;
+  title: string;
+  amount: number;
+  created_by: string;
+  created_at: string;
 }
 
 export interface AnalyticsReport {
@@ -285,6 +317,8 @@ export interface AnalyticsReport {
   activeCount: number;
   cancelledCount: number;
   totalRevenue: number;
+  totalExpenses: number;
+  netProfit: number;
   avgTicket: number;
   repeatCustomers: number;
   dailySeries: Array<{ date: string; label: string; revenue: number; count: number }>;

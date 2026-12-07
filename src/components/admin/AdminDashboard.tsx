@@ -7,12 +7,16 @@ import {
   Banknote,
   BarChart3,
   BellRing,
+  CalendarClock,
   Camera,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Columns3,
   Droplets,
   Eye,
+  FileText,
   ListChecks,
   Loader2,
   LogOut,
@@ -30,6 +34,8 @@ import {
   Settings,
   ShieldAlert,
   Sparkles,
+  Tag,
+  UserCheck,
   Users,
   Wrench,
   X,
@@ -41,15 +47,18 @@ import {
 } from '@/lib/admin-auth';
 import {
   getBookingsByDate,
+  getDailyAvailability,
   getDataMode,
   getPublicShopSettings,
   isSupabaseSchemaReady,
   listClosedDates,
+  rescheduleBooking,
   subscribeBookingsRealtime,
   updateBookingDetails,
   updateBookingPaymentStatus,
   updateBookingStatus,
 } from '@/lib/client-store';
+import { downloadBookingReceiptPng } from '@/lib/receipt-image';
 import {
   THAI_WEEKDAYS_FULL,
   addDays,
@@ -78,6 +87,7 @@ import { AuditLogManager } from './AuditLogManager';
 import { GalleryManager } from './GalleryManager';
 import { MembersManager } from './MembersManager';
 import { OwnerEmailLogin } from './OwnerEmailLogin';
+import { PromoManager } from './PromoManager';
 import { ServiceManager } from './ServiceManager';
 import { ShopSettingsManager } from './ShopSettingsManager';
 import { WalkInBookingModal } from './WalkInBookingModal';
@@ -85,6 +95,7 @@ import { WalkInBookingModal } from './WalkInBookingModal';
 type AdminTab =
   | 'bookings'
   | 'analytics'
+  | 'promos'
   | 'members'
   | 'logs'
   | 'announcement'
@@ -92,6 +103,7 @@ type AdminTab =
   | 'gallery'
   | 'settings';
 type StatusFilter = 'all' | BookingStatus;
+type BookingsViewMode = 'list' | 'bays';
 
 const ADMIN_NOTE_PRESETS = [
   'กำลังเริ่มล้างรถให้ครับ',
@@ -112,7 +124,9 @@ export function AdminDashboard() {
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayBangkok());
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [viewMode, setViewMode] = useState<BookingsViewMode>('list');
   const [adminNoteDrafts, setAdminNoteDrafts] = useState<Record<string, string>>({});
+  const [staffDrafts, setStaffDrafts] = useState<Record<string, string>>({});
   const [lastLiveSync, setLastLiveSync] = useState<string | null>(null);
 
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -130,6 +144,11 @@ export function AdminDashboard() {
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [showWalkInModal, setShowWalkInModal] = useState(false);
   const [previewSlipBooking, setPreviewSlipBooking] = useState<Booking | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState<Booking | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState<string>(() => getTodayBangkok());
+  const [rescheduleTime, setRescheduleTime] = useState<string>('');
+  const [rescheduleSlots, setRescheduleSlots] = useState<string[]>([]);
+  const [rescheduling, setRescheduling] = useState(false);
 
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -288,6 +307,58 @@ export function AdminDashboard() {
     }
   };
 
+  const handleStaffSave = async (bookingId: string, staffName: string) => {
+    setUpdatingBookingId(bookingId);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      await updateBookingDetails(bookingId, { assigned_staff: staffName.trim() });
+      setNoticeMsg(
+        staffName.trim()
+          ? `มอบหมายช่าง "${staffName.trim()}" เรียบร้อย`
+          : 'ลบชื่อช่างผู้ดูแลแล้ว',
+      );
+      await fetchBookings(selectedDate);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'บันทึกชื่อช่างไม่สำเร็จ');
+    } finally {
+      setUpdatingBookingId(null);
+    }
+  };
+
+  const openAdminReschedule = async (booking: Booking) => {
+    setRescheduleTarget(booking);
+    setRescheduleDate(booking.booking_date);
+    setRescheduleTime(booking.time_slot);
+    try {
+      const avail = await getDailyAvailability(booking.booking_date, booking.duration_minutes);
+      setRescheduleSlots(avail.slots.map((s) => s.time));
+    } catch {
+      setRescheduleSlots([booking.time_slot]);
+    }
+  };
+
+  const handleConfirmAdminReschedule = async () => {
+    if (!rescheduleTarget || !rescheduleTime) return;
+    setRescheduling(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      await rescheduleBooking(rescheduleTarget, rescheduleDate, rescheduleTime, {
+        bypassLeadTime: true,
+      });
+      setNoticeMsg(
+        `เลื่อนคิว ${rescheduleTarget.booking_code} ไปวันที่ ${formatThaiDate(rescheduleDate, 'short')} เวลา ${rescheduleTime} น. เรียบร้อย`,
+      );
+      setRescheduleTarget(null);
+      await fetchBookings(selectedDate);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'เลื่อนคิวไม่สำเร็จ');
+    } finally {
+      setRescheduling(false);
+    }
+  };
+
   const handleLogout = async () => {
     await signOutOwner();
     setAuthenticated(false);
@@ -344,7 +415,8 @@ export function AdminDashboard() {
 
   const tabs: Array<{ id: AdminTab; label: string; icon: typeof ListChecks }> = [
     { id: 'bookings', label: 'รายการคิว', icon: ListChecks },
-    { id: 'analytics', label: 'รายงานยอดขาย', icon: BarChart3 },
+    { id: 'analytics', label: 'ยอดขาย/กำไร', icon: BarChart3 },
+    { id: 'promos', label: 'โค้ดส่วนลด', icon: Tag },
     { id: 'members', label: 'สมาชิก/รหัสผ่าน', icon: Users },
     { id: 'logs', label: 'Log กันโกง', icon: ShieldAlert },
     { id: 'announcement', label: 'ประกาศหน้าร้าน', icon: Megaphone },
@@ -446,8 +518,8 @@ export function AdminDashboard() {
         </div>
       )}
 
-      {/* 8 Big Thumb-Friendly Navigation Tabs */}
-      <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      {/* 9 Big Thumb-Friendly Navigation Tabs */}
+      <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-5">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -611,31 +683,128 @@ export function AdminDashboard() {
             )}
           </div>
 
-          {/* Status Filter Pills */}
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                { id: 'all', label: `ทั้งหมด (${bookings.length})` },
-                { id: 'pending', label: `รอรับบริการ (${summary.pending})` },
-                { id: 'washing', label: `กำลังล้าง (${summary.washing})` },
-                { id: 'completed', label: `เสร็จแล้ว (${summary.completed})` },
-                { id: 'cancelled', label: `ยกเลิก (${summary.cancelled})` },
-              ] as const
-            ).map((pill) => (
+          {/* Status Filter Pills + View Toggle (List vs Bay Timeline) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { id: 'all', label: `ทั้งหมด (${bookings.length})` },
+                  { id: 'pending', label: `รอรับบริการ (${summary.pending})` },
+                  { id: 'washing', label: `กำลังล้าง (${summary.washing})` },
+                  { id: 'completed', label: `เสร็จแล้ว (${summary.completed})` },
+                  { id: 'cancelled', label: `ยกเลิก (${summary.cancelled})` },
+                ] as const
+              ).map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setStatusFilter(pill.id)}
+                  className={`min-h-[44px] rounded-xl border px-4 py-2 text-sm font-bold transition-colors tabular-nums ${
+                    statusFilter === pill.id
+                      ? 'border-[#0F172A] bg-[#0F172A] text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
               <button
-                key={pill.id}
                 type="button"
-                onClick={() => setStatusFilter(pill.id)}
-                className={`min-h-[44px] rounded-xl border px-4 py-2 text-sm font-bold transition-colors tabular-nums ${
-                  statusFilter === pill.id
-                    ? 'border-[#0F172A] bg-[#0F172A] text-white'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                onClick={() => setViewMode('list')}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold ${
+                  viewMode === 'list' ? 'bg-[#1D4ED8] text-white' : 'text-slate-600'
                 }`}
               >
-                {pill.label}
+                <ListChecks className="h-4 w-4" />
+                <span>รายการคิว</span>
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => setViewMode('bays')}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold ${
+                  viewMode === 'bays' ? 'bg-[#1D4ED8] text-white' : 'text-slate-600'
+                }`}
+              >
+                <Columns3 className="h-4 w-4" />
+                <span>ตารางแยกช่อง</span>
+              </button>
+            </div>
           </div>
+
+          {/* Bay Timeline View */}
+          {viewMode === 'bays' && filteredBookings.length > 0 && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {[
+                ...Array.from(
+                  { length: Math.max(1, shopSettings.capacity_per_slot || 2) },
+                  (_, i) => ({
+                    key: `bay-${i + 1}`,
+                    title: `ช่องบริการที่ ${i + 1}`,
+                    items: filteredBookings.filter(
+                      (b) => b.status !== 'cancelled' && b.bay_number === i + 1,
+                    ),
+                  }),
+                ),
+                {
+                  key: 'unassigned',
+                  title: 'ยังไม่ระบุช่อง',
+                  items: filteredBookings.filter(
+                    (b) => b.status !== 'cancelled' && !b.bay_number,
+                  ),
+                },
+              ].map((col) => (
+                <div
+                  key={col.key}
+                  className="rounded-2xl border border-slate-200 bg-white p-4"
+                >
+                  <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
+                    <h3 className="text-sm font-bold text-[#0F172A]">{col.title}</h3>
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600 tabular-nums">
+                      {col.items.length} คิว
+                    </span>
+                  </div>
+                  {col.items.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-slate-400">ไม่มีคิวในช่องนี้</p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {col.items.map((b) => {
+                        const m = BOOKING_STATUS_META[b.status];
+                        return (
+                          <div
+                            key={b.id}
+                            className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-[#1D4ED8] tabular-nums">
+                                {b.time_slot} น.
+                              </span>
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${m.badgeClass}`}
+                              >
+                                {m.label}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-sm font-bold text-[#0F172A]">
+                              {b.customer_name} {b.license_plate ? `• ${b.license_plate}` : ''}
+                            </p>
+                            <p className="text-slate-600">{b.service_name}</p>
+                            {b.assigned_staff && (
+                              <p className="mt-1 font-semibold text-slate-500">
+                                ช่าง: {b.assigned_staff}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Booking Cards List */}
           {loadingBookings && bookings.length === 0 ? (
@@ -839,6 +1008,58 @@ export function AdminDashboard() {
                             </button>
                           </div>
                         </div>
+                        {/* Assigned Staff & Quick Tools (Reschedule / Receipt) */}
+                        <div className="flex flex-col gap-2 border-t border-slate-200/80 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex flex-1 items-center gap-2">
+                            <UserCheck className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                            <input
+                              type="text"
+                              value={staffDrafts[booking.id] ?? booking.assigned_staff ?? ''}
+                              onChange={(e) =>
+                                setStaffDrafts((prev) => ({
+                                  ...prev,
+                                  [booking.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="ชื่อช่างผู้ดูแล (เช่น ช่างเอ)"
+                              className="min-h-[40px] flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#1D4ED8]"
+                            />
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleStaffSave(
+                                  booking.id,
+                                  staffDrafts[booking.id] ?? booking.assigned_staff ?? '',
+                                )
+                              }
+                              className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-[#0F172A] hover:bg-slate-100"
+                            >
+                              <Check className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                              <span>บันทึกช่าง</span>
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void openAdminReschedule(booking)}
+                              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 text-xs font-bold text-[#1D4ED8] hover:bg-blue-50"
+                            >
+                              <CalendarClock className="h-3.5 w-3.5" />
+                              <span>เลื่อนวัน/เวลา</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void downloadBookingReceiptPng(booking, shopSettings)}
+                              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-[#0F172A] hover:bg-slate-100"
+                            >
+                              <FileText className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                              <span>ใบเสร็จ (.png)</span>
+                            </button>
+                          </div>
+                        </div>
+
                         {/* Payment Verification & Cash/PromptPay Controls */}
                         <div className="border-t border-slate-200/80 pt-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1029,6 +1250,13 @@ export function AdminDashboard() {
         </div>
       )}
 
+      {/* TAB 3: PROMO CODES */}
+      {activeTab === 'promos' && (
+        <div className="mt-5">
+          <PromoManager />
+        </div>
+      )}
+
       {/* TAB 3: MEMBER EMAIL & PASSWORD RESET MANAGER */}
       {activeTab === 'members' && (
         <div className="mt-5">
@@ -1130,6 +1358,79 @@ export function AdminDashboard() {
               >
                 <Ban className="h-4 w-4" />
                 <span>สลิปไม่ถูกต้อง</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Reschedule Modal */}
+      {rescheduleTarget && (
+        <div
+          onClick={() => setRescheduleTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-lg font-bold text-[#0F172A]">
+                  เลื่อนคิว • {rescheduleTarget.booking_code}
+                </h3>
+                <p className="text-sm text-slate-600">{rescheduleTarget.customer_name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRescheduleTarget(null)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-500"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              <div>
+                <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">วันที่ใหม่</label>
+                <input
+                  type="date"
+                  value={rescheduleDate}
+                  onChange={async (e) => {
+                    const d = e.target.value;
+                    setRescheduleDate(d);
+                    if (d) {
+                      const avail = await getDailyAvailability(d, rescheduleTarget.duration_minutes);
+                      setRescheduleSlots(avail.slots.map((s) => s.time));
+                    }
+                  }}
+                  className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-base font-bold text-[#0F172A]"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">เวลาใหม่</label>
+                <select
+                  value={rescheduleTime}
+                  onChange={(e) => setRescheduleTime(e.target.value)}
+                  className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-base font-bold text-[#0F172A]"
+                >
+                  {rescheduleSlots.map((slot) => (
+                    <option key={slot} value={slot}>
+                      {slot} น.
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                disabled={rescheduling}
+                onClick={() => void handleConfirmAdminReschedule()}
+                className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 py-2.5 text-base font-bold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+              >
+                {rescheduling ? <Loader2 className="h-5 w-5 animate-spin" /> : <Check className="h-5 w-5" />}
+                <span>ยืนยันเลื่อนคิวนี้</span>
               </button>
             </div>
           </div>
