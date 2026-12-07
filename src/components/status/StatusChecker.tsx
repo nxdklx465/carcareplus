@@ -1155,41 +1155,6 @@ export function StatusChecker() {
           })}
         </div>
       )}
-
-      {/* Compact Shop Contact & Directions Card */}
-      <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <p className="text-sm font-bold text-[#0F172A]">{shop.shop_name}</p>
-            {shop.shop_address && (
-              <p className="flex items-start gap-1.5 text-xs text-slate-600">
-                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-                <span>{shop.shop_address}</span>
-              </p>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <a
-              href={toTelHref(shop.shop_phone)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-100 tabular-nums"
-            >
-              <PhoneCall className="h-3.5 w-3.5 text-[#1D4ED8]" />
-              <span>โทร {shop.shop_phone}</span>
-            </a>
-            {shop.google_maps_url && (
-              <a
-                href={shop.google_maps_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
-              >
-                <Navigation className="h-3.5 w-3.5" />
-                <span>เปิดแผนที่นำทาง</span>
-              </a>
-            )}
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

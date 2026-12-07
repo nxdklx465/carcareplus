@@ -43,7 +43,7 @@ export function PageTransition({ children }: { children: ReactNode }) {
       initial={{ opacity: 0, y: 14, scale: 0.985 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ type: 'spring', stiffness: 360, damping: 24, mass: 0.75 }}
-      className="flex-1 will-change-transform"
+      className="flex-1"
     >
       {children}
     </motion.div>

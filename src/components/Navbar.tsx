@@ -144,10 +144,10 @@ export function Navbar() {
               type="button"
               onClick={() => void triggerInstall()}
               aria-label="ติดตั้งแอปลงมือถือ"
-              className="inline-flex h-9 items-center gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs font-bold text-[#0F172A] active:scale-95"
+              title="ติดตั้งแอปลงมือถือ"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-[#F8FAFC] text-[#1D4ED8] active:scale-95"
             >
-              <Download className="h-3.5 w-3.5 text-[#1D4ED8]" />
-              <span>โหลดแอป</span>
+              <Download className="h-4 w-4" />
             </button>
           )}
 
@@ -161,7 +161,7 @@ export function Navbar() {
             <PhoneCall className="h-4 w-4" />
           </a>
 
-          {member ? (
+          {member && (
             <Link
               href="/account"
               aria-label="บัญชีสมาชิก"
@@ -169,14 +169,6 @@ export function Navbar() {
               style={{ backgroundColor: member.avatar_color || '#1D4ED8' }}
             >
               {memberInitial}
-            </Link>
-          ) : (
-            <Link
-              href="/login"
-              className="inline-flex h-9 items-center gap-1 rounded-xl bg-[#1D4ED8] px-2.5 text-xs font-bold text-white active:scale-95"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              <span>ล็อกอิน</span>
             </Link>
           )}
         </div>
