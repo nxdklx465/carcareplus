@@ -27,10 +27,13 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
       - name: Compute GitHub Pages Base Path
         id: pages_base
         run: |
-          REPO_NAME="${{ github.event.repository.name }}"
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
           if [[ "$REPO_NAME" == *.github.io ]]; then
             echo "base_path=" >> "$GITHUB_OUTPUT"
           else

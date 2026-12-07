@@ -9,7 +9,7 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['var(--font-anuphan)', 'system-ui', 'sans-serif'],
+        sans: ['"Anuphan"', 'system-ui', 'sans-serif'],
       },
       colors: {
         brand: {
