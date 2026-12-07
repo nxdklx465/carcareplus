@@ -14,6 +14,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { toTelHref } from '@/lib/shop-info';
 import { useAuth } from './AuthProvider';
+import { CustomerNotificationBell } from './CustomerNotificationBell';
 import { usePwaInstall } from './PwaManager';
 import { useShop } from './ShopProvider';
 
@@ -106,6 +107,8 @@ export function Navbar() {
             </button>
           )}
 
+          <CustomerNotificationBell />
+
           {member ? (
             <Link
               href="/account"
@@ -147,6 +150,8 @@ export function Navbar() {
               <span>โหลดแอป</span>
             </button>
           )}
+
+          <CustomerNotificationBell />
 
           <a
             href={toTelHref(shop.shop_phone)}
