@@ -24,8 +24,21 @@
     overflow-x: clip;
   }
 
+  /* ออโต้ปรับสเกลตัวอักษรและปุ่มตามขนาดหน้าจออุปกรณ์สัมผัส (มือถือ/แท็บเล็ต) ให้อ่านง่ายทุกเครื่อง */
+  @media (pointer: coarse) and (max-width: 480px) {
+    html {
+      font-size: 16.5px;
+    }
+  }
+
+  @media (pointer: coarse) and (min-width: 481px) and (max-width: 1024px) {
+    html {
+      font-size: clamp(18px, 2.4vw, 22px);
+    }
+  }
+
   /* ป้องกัน iOS Safari ซูมหน้าจออัตโนมัติเวลาแตะช่องกรอกข้อความ */
-  @media (max-width: 767px) {
+  @media (max-width: 1023px) {
     input:not([type='checkbox']):not([type='radio']),
     select,
     textarea {

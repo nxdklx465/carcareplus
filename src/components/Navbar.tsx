@@ -69,7 +69,7 @@ export function Navbar() {
         </Link>
 
         {/* Desktop Nav */}
-        <div className="hidden items-center gap-1.5 md:flex">
+        <div className="hidden items-center gap-1.5 lg:flex">
           <nav className="flex items-center gap-1" aria-label="เมนูหลัก">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -138,7 +138,7 @@ export function Navbar() {
         </div>
 
         {/* Mobile App Top Actions */}
-        <div className="flex shrink-0 items-center gap-1.5 md:hidden">
+        <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
           {!isStandalone && (
             <button
               type="button"

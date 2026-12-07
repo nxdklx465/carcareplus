@@ -542,7 +542,7 @@ export function BookingFlow() {
   const neededSpan = totalDuration > 0 ? Math.max(1, Math.ceil(totalDuration / slotInterval)) : 1;
 
   return (
-    <div className="mx-auto max-w-4xl px-4 pb-36 pt-5 md:pb-16 sm:pt-7">
+    <div className="mx-auto max-w-4xl px-4 pb-36 pt-5 lg:pb-16 sm:pt-7">
       {/* Dynamic Store Announcement Banner */}
       <AnnouncementBanner announcement={announcement} />
 
@@ -1929,7 +1929,7 @@ export function BookingFlow() {
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 24, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 440, damping: 22 }}
-            className="fixed inset-x-3 bottom-[74px] z-30 rounded-2xl border border-slate-200/90 bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-md md:hidden"
+            className="fixed inset-x-3 bottom-[74px] z-30 rounded-2xl border border-slate-200/90 bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-md lg:hidden"
           >
             <div className="mx-auto flex max-w-4xl items-center gap-3">
               {step > 1 && (

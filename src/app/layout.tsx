@@ -59,7 +59,7 @@ export default function RootLayout({
                 <main className="flex flex-1 flex-col">
                   <PageTransition>{children}</PageTransition>
                 </main>
-                <div className="pb-20 md:pb-0">
+                <div className="pb-20 lg:pb-0">
                   <SiteFooter />
                 </div>
                 <MobileBottomNav />
