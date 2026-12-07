@@ -1,0 +1,382 @@
+-- ============================================================================
+-- ร้านเล็กคาร์แคร์และประดับยนต์ : Database Schema, RLS Policies & Seed Data
+-- นำไฟล์นี้ไปวางใน Supabase > SQL Editor แล้วกด Run ได้ทันที (รันซ้ำได้ปลอดภัย)
+-- ============================================================================
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- 1. ตารางแพ็กเกจบริการและราคาตามขนาดรถ (รองรับทั้งคาร์แคร์และประดับยนต์)
+CREATE TABLE IF NOT EXISTS public.services (
+  id TEXT PRIMARY KEY,
+  category TEXT NOT NULL DEFAULT 'carcare' CHECK (category IN ('carcare', 'accessories')),
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  duration_minutes INTEGER NOT NULL DEFAULT 45 CHECK (duration_minutes > 0),
+  features JSONB NOT NULL DEFAULT '[]'::jsonb,
+  price_eco INTEGER NOT NULL CHECK (price_eco >= 0),
+  price_sedan INTEGER NOT NULL CHECK (price_sedan >= 0),
+  price_suv INTEGER NOT NULL CHECK (price_suv >= 0),
+  price_pickup_van INTEGER NOT NULL CHECK (price_pickup_van >= 0),
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.services
+  ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'carcare';
+
+-- 2. ตารางตั้งค่าหน้าร้าน ข้อมูลติดต่อ ช่วงเวลารับคิว และวันหยุดประจำสัปดาห์ (เก็บ 1 แถว id = 1)
+CREATE TABLE IF NOT EXISTS public.shop_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  shop_name TEXT NOT NULL DEFAULT 'ร้านเล็กคาร์แคร์และประดับยนต์',
+  shop_address TEXT NOT NULL DEFAULT '424 หมู่ 6 ต.สามควายเผือก อ.เมืองนครปฐม จ.นครปฐม 73000',
+  shop_phone TEXT NOT NULL DEFAULT '088-187-6998',
+  google_maps_url TEXT NOT NULL DEFAULT 'https://maps.app.goo.gl/G9kRnF6ApuxXJ2as8',
+  business_hours_text TEXT NOT NULL DEFAULT 'เปิดบริการ 07:00 – 17:00 น. (หยุดทุกวันจันทร์)',
+  open_time TEXT NOT NULL DEFAULT '07:00',
+  close_time TEXT NOT NULL DEFAULT '17:00',
+  slot_start_time TEXT NOT NULL DEFAULT '07:30',
+  slot_end_time TEXT NOT NULL DEFAULT '16:30',
+  slot_interval_minutes INTEGER NOT NULL DEFAULT 60 CHECK (slot_interval_minutes IN (30, 60)),
+  capacity_per_slot INTEGER NOT NULL DEFAULT 2 CHECK (capacity_per_slot >= 1 AND capacity_per_slot <= 20),
+  closed_weekdays JSONB NOT NULL DEFAULT '[1]'::jsonb,
+  admin_pin TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- กรณีเคยสร้างตาราง shop_settings ไว้ก่อนหน้า ให้เพิ่มคอลัมน์ใหม่อัตโนมัติ
+ALTER TABLE public.shop_settings
+  ADD COLUMN IF NOT EXISTS shop_name TEXT NOT NULL DEFAULT 'ร้านเล็กคาร์แคร์และประดับยนต์',
+  ADD COLUMN IF NOT EXISTS shop_address TEXT NOT NULL DEFAULT '424 หมู่ 6 ต.สามควายเผือก อ.เมืองนครปฐม จ.นครปฐม 73000',
+  ADD COLUMN IF NOT EXISTS shop_phone TEXT NOT NULL DEFAULT '088-187-6998',
+  ADD COLUMN IF NOT EXISTS google_maps_url TEXT NOT NULL DEFAULT 'https://maps.app.goo.gl/G9kRnF6ApuxXJ2as8',
+  ADD COLUMN IF NOT EXISTS business_hours_text TEXT NOT NULL DEFAULT 'เปิดบริการ 07:00 – 17:00 น. (หยุดทุกวันจันทร์)',
+  ADD COLUMN IF NOT EXISTS slot_start_time TEXT NOT NULL DEFAULT '07:30',
+  ADD COLUMN IF NOT EXISTS slot_end_time TEXT NOT NULL DEFAULT '16:30',
+  ADD COLUMN IF NOT EXISTS slot_interval_minutes INTEGER NOT NULL DEFAULT 60,
+  ADD COLUMN IF NOT EXISTS closed_weekdays JSONB NOT NULL DEFAULT '[1]'::jsonb,
+  ADD COLUMN IF NOT EXISTS admin_pin TEXT;
+
+-- 3. ตารางประกาศหน้าร้าน (เก็บ 1 แถว id = 1)
+CREATE TABLE IF NOT EXISTS public.announcements (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  message TEXT NOT NULL DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT false,
+  theme TEXT NOT NULL DEFAULT 'blue' CHECK (theme IN ('blue', 'orange', 'red')),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 4. ตารางวันที่ร้านหยุดพิเศษ / ปิดรับคิว
+CREATE TABLE IF NOT EXISTS public.closed_dates (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  closed_date DATE NOT NULL UNIQUE,
+  reason TEXT NOT NULL DEFAULT 'วันหยุดร้าน',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 5. ตารางรายการจองคิว
+CREATE TABLE IF NOT EXISTS public.bookings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  booking_code TEXT NOT NULL UNIQUE,
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL,
+  license_plate TEXT NOT NULL DEFAULT '',
+  car_type TEXT NOT NULL CHECK (car_type IN ('eco', 'sedan', 'suv', 'pickup_van')),
+  service_id TEXT REFERENCES public.services(id) ON UPDATE CASCADE ON DELETE SET NULL,
+  service_name TEXT NOT NULL,
+  total_price INTEGER NOT NULL CHECK (total_price >= 0),
+  duration_minutes INTEGER NOT NULL DEFAULT 45 CHECK (duration_minutes > 0),
+  booking_date DATE NOT NULL,
+  time_slot TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'washing', 'completed', 'cancelled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ปรับ constraint ของ service_id ให้ลบแพ็กเกจบริการได้โดยไม่กระทบประวัติการจองเก่า
+ALTER TABLE public.bookings ALTER COLUMN service_id DROP NOT NULL;
+ALTER TABLE public.bookings DROP CONSTRAINT IF EXISTS bookings_service_id_fkey;
+ALTER TABLE public.bookings
+  ADD CONSTRAINT bookings_service_id_fkey
+  FOREIGN KEY (service_id) REFERENCES public.services(id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+-- Indexes สำหรับค้นหาคิวและตรวจสอบสล็อตเวลาแบบ Real-time
+CREATE INDEX IF NOT EXISTS idx_bookings_date_slot ON public.bookings (booking_date, time_slot);
+CREATE INDEX IF NOT EXISTS idx_bookings_phone ON public.bookings (customer_phone);
+CREATE INDEX IF NOT EXISTS idx_bookings_code ON public.bookings (booking_code);
+CREATE INDEX IF NOT EXISTS idx_closed_dates_date ON public.closed_dates (closed_date);
+
+-- Trigger อัปเดต updated_at อัตโนมัติ
+CREATE OR REPLACE FUNCTION public.set_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+  NEW.updated_at = NOW();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_bookings_updated_at ON public.bookings;
+CREATE TRIGGER trg_bookings_updated_at
+  BEFORE UPDATE ON public.bookings
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_shop_settings_updated_at ON public.shop_settings;
+CREATE TRIGGER trg_shop_settings_updated_at
+  BEFORE UPDATE ON public.shop_settings
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_announcements_updated_at ON public.announcements;
+CREATE TRIGGER trg_announcements_updated_at
+  BEFORE UPDATE ON public.announcements
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+-- ============================================================================
+-- Row Level Security (RLS)
+-- ============================================================================
+
+ALTER TABLE public.services ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.shop_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.announcements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.closed_dates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.bookings ENABLE ROW LEVEL SECURITY;
+
+-- Services: อ่าน เพิ่ม แก้ไข ลบ ผ่านแอป
+DROP POLICY IF EXISTS "Allow public read services" ON public.services;
+CREATE POLICY "Allow public read services"
+  ON public.services FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "Allow app insert services" ON public.services;
+CREATE POLICY "Allow app insert services"
+  ON public.services FOR INSERT
+  TO anon, authenticated
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow app update services" ON public.services;
+CREATE POLICY "Allow app update services"
+  ON public.services FOR UPDATE
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow app delete services" ON public.services;
+CREATE POLICY "Allow app delete services"
+  ON public.services FOR DELETE
+  TO anon, authenticated
+  USING (true);
+
+-- Shop Settings: อ่าน เพิ่ม แก้ไข ผ่านแอป
+DROP POLICY IF EXISTS "Allow app read shop_settings" ON public.shop_settings;
+CREATE POLICY "Allow app read shop_settings"
+  ON public.shop_settings FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "Allow app update shop_settings" ON public.shop_settings;
+CREATE POLICY "Allow app update shop_settings"
+  ON public.shop_settings FOR UPDATE
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow app insert shop_settings" ON public.shop_settings;
+CREATE POLICY "Allow app insert shop_settings"
+  ON public.shop_settings FOR INSERT
+  TO anon, authenticated
+  WITH CHECK (true);
+
+-- Announcements: อ่าน เพิ่ม แก้ไข ผ่านแอป
+DROP POLICY IF EXISTS "Allow app read announcements" ON public.announcements;
+CREATE POLICY "Allow app read announcements"
+  ON public.announcements FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "Allow app insert announcements" ON public.announcements;
+CREATE POLICY "Allow app insert announcements"
+  ON public.announcements FOR INSERT
+  TO anon, authenticated
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow app update announcements" ON public.announcements;
+CREATE POLICY "Allow app update announcements"
+  ON public.announcements FOR UPDATE
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
+
+-- Closed Dates: อ่าน เพิ่ม ลบ ผ่านแอป
+DROP POLICY IF EXISTS "Allow app read closed_dates" ON public.closed_dates;
+CREATE POLICY "Allow app read closed_dates"
+  ON public.closed_dates FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "Allow app insert closed_dates" ON public.closed_dates;
+CREATE POLICY "Allow app insert closed_dates"
+  ON public.closed_dates FOR INSERT
+  TO anon, authenticated
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow app delete closed_dates" ON public.closed_dates;
+CREATE POLICY "Allow app delete closed_dates"
+  ON public.closed_dates FOR DELETE
+  TO anon, authenticated
+  USING (true);
+
+-- Bookings: อ่าน จองใหม่ และอัปเดตสถานะผ่านแอป
+DROP POLICY IF EXISTS "Allow app read bookings" ON public.bookings;
+CREATE POLICY "Allow app read bookings"
+  ON public.bookings FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "Allow app insert bookings" ON public.bookings;
+CREATE POLICY "Allow app insert bookings"
+  ON public.bookings FOR INSERT
+  TO anon, authenticated
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow app update bookings" ON public.bookings;
+CREATE POLICY "Allow app update bookings"
+  ON public.bookings FOR UPDATE
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
+
+-- ============================================================================
+-- ข้อมูลตั้งต้น (ร้านเล็กคาร์แคร์และประดับยนต์ - ปิดทุกวันจันทร์)
+-- ============================================================================
+
+INSERT INTO public.shop_settings (
+  id, shop_name, shop_address, shop_phone, google_maps_url, business_hours_text,
+  open_time, close_time, slot_start_time, slot_end_time, slot_interval_minutes,
+  capacity_per_slot, closed_weekdays
+)
+VALUES (
+  1,
+  'ร้านเล็กคาร์แคร์และประดับยนต์',
+  '424 หมู่ 6 ต.สามควายเผือก อ.เมืองนครปฐม จ.นครปฐม 73000',
+  '088-187-6998',
+  'https://maps.app.goo.gl/G9kRnF6ApuxXJ2as8',
+  'เปิดบริการ 07:00 – 17:00 น. (หยุดทุกวันจันทร์)',
+  '07:00',
+  '17:00',
+  '07:30',
+  '16:30',
+  60,
+  2,
+  '[1]'::jsonb
+)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.announcements (id, message, is_active, theme)
+VALUES (1, '', false, 'blue')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.services (
+  id, category, name, description, duration_minutes, features,
+  price_eco, price_sedan, price_suv, price_pickup_van, is_active, sort_order
+)
+VALUES
+  (
+    'wash-vacuum',
+    'carcare',
+    'ล้างสี - ดูดฝุ่น',
+    'ล้างทำความสะอาดภายนอกด้วยโฟมถนอมสีรถ พร้อมดูดฝุ่นและเช็ดเบาะคอนโซลภายใน',
+    45,
+    '["ล้างโฟม pH Balance ไม่กัดสี", "เช็ดแห้งด้วยผ้าไมโครไฟเบอร์", "ดูดฝุ่นพรมและช่องเก็บของ", "ทายางดำเงางาม"]'::jsonb,
+    180, 220, 260, 300, true, 1
+  ),
+  (
+    'wash-wax',
+    'carcare',
+    'ล้างสี - ดูดฝุ่น + เคลือบสี',
+    'ล้างดูดฝุ่นครบชุด พร้อมลงแวกซ์เคลือบสีช่วยเพิ่มความเงาฉ่ำและลดการเกาะตัวของฝุ่น',
+    60,
+    '["รวมล้างสี - ดูดฝุ่นมาตรฐาน", "เคลือบสี Liquid Wax เกรดพรีเมียม", "เช็ดกระจกใสไร้คราบน้ำ", "บำรุงคอนโซลและพลาสติกภายใน"]'::jsonb,
+    350, 420, 490, 550, true, 2
+  ),
+  (
+    'engine-bay',
+    'carcare',
+    'ล้างห้องเครื่อง',
+    'ขจัดคราบน้ำมันและฝุ่นสะสมในห้องเครื่องอย่างปลอดภัย พร้อมเคลือบปกป้องสายไฟและท่อยาง',
+    45,
+    '["คลุมจุดสำคัญและกล่องไฟก่อนล้าง", "น้ำยาขจัดคราบน้ำมันเฉพาะทาง", "เป่าแห้งสนิททุกจุด", "เคลือบเงาพลาสติกและท่อยางห้องเครื่อง"]'::jsonb,
+    300, 350, 400, 450, true, 3
+  ),
+  (
+    'interior-deep-clean',
+    'carcare',
+    'ซักเบาะพรม - ฟอกภายใน',
+    'ฟื้นฟูห้องโดยสารล้ำลึก ขจัดคราบฝังแน่น กลิ่นอับ และฆ่าเชื้อแบคทีเรียด้วยเครื่องสกัดร้อน',
+    150,
+    '["ซักเบาะผ้า / ทำความสะอาดและบำรุงเบาะหนัง", "ฟอกพรมพื้นและแผงประตู", "ทำความสะอาดเพดานและช่องแอร์", "อบโอโซนฆ่าเชื้อและดับกลิ่นอับ"]'::jsonb,
+    1200, 1400, 1650, 1900, true, 4
+  ),
+  (
+    'full-detailing',
+    'carcare',
+    'แพ็กเกจดูแลครบวงจร',
+    'รวมล้างสี ดูดฝุ่น เคลือบสี และล้างห้องเครื่องในครั้งเดียว คุ้มค่าและดูแลรถได้ครบทุกจุด',
+    120,
+    '["ล้างสี - ดูดฝุ่นเต็มรูปแบบ", "เคลือบสีเงาฉ่ำปกป้องผิวสีรถ", "ล้างทำความสะอาดห้องเครื่องพร้อมเคลือบ", "อบโอโซนฆ่าเชื้อภายในห้องโดยสาร"]'::jsonb,
+    790, 890, 1050, 1190, true, 5
+  ),
+  (
+    'acc-headlight-polish',
+    'accessories',
+    'ขัดโคมไฟหน้า + เคลือบใส',
+    'แก้ไขปัญหาโคมไฟหน้าเหลือง ขุ่นมัว ให้กลับมาใสสว่าง เพิ่มทัศนวิสัยในการขับขี่เวลากลางคืน',
+    60,
+    '["ขัดลอกคราบเหลืองและความหมองคล้ำทั้ง 2 ข้าง", "ขัดเงาไล่ความละเอียดหลายขั้นตอน", "เคลือบน้ำยาป้องกันรังสี UV ลดการกลับมาเหลือง", "ตรวจเช็กความสว่างหลังทำเสร็จ"]'::jsonb,
+    500, 550, 600, 650, true, 6
+  ),
+  (
+    'acc-install-check',
+    'accessories',
+    'ติดตั้ง / ตรวจเช็กอุปกรณ์ประดับยนต์',
+    'จองคิวเข้าติดตั้งหรือตรวจเช็กอุปกรณ์ประดับยนต์ (ค่าบริการเริ่มต้น ตรวจเช็กและประเมินราคาหน้างาน)',
+    60,
+    '["ติดตั้งกล้องหน้ารถ-หลังรถ และเดินเก็บสายไฟเรียบร้อย", "เปลี่ยนหลอดไฟหน้า LED / ไฟตัดหมอก / แตรรถ", "ติดตั้งใบปัดน้ำฝน กันสาด พรมปูพื้น และอุปกรณ์เสริม", "ตรวจเช็กไฟสัญญาณและระบบอุปกรณ์ประดับยนต์"]'::jsonb,
+    300, 300, 350, 350, true, 7
+  ),
+  (
+    'acc-glass-coating',
+    'accessories',
+    'ขจัดคราบน้ำกระจก + เคลือบกระจกกันน้ำ',
+    'ขจัดคราบหินปูนและคราบน้ำฝังแน่นบนกระจกรถ พร้อมเคลือบสารไล่น้ำเพื่อทัศนวิสัยคมชัดขณะฝนตก',
+    45,
+    '["ขจัดคราบน้ำ คราบหินปูน และฟิล์มน้ำมันบนกระจก", "เคลือบกระจกกันน้ำเกาะ (Water Repellent) รอบคัน", "เช็ดทำความสะอาดใบปัดน้ำฝน", "ช่วยลดคราบฝุ่นและเพิ่มความปลอดภัยเวลาฝนตก"]'::jsonb,
+    350, 400, 450, 500, true, 8
+  )
+ON CONFLICT (id) DO NOTHING;
+
+-- ข้อมูลตัวอย่างรายการจองของวันนี้ (อิงเวลาประเทศไทย) เพื่อทดสอบหน้า /status และ /admin
+INSERT INTO public.bookings (
+  booking_code, customer_name, customer_phone, license_plate,
+  car_type, service_id, service_name, total_price, duration_minutes,
+  booking_date, time_slot, status
+)
+VALUES
+  (
+    'CC-DEMO-001', 'คุณต้น', '0812345678', 'กข 1234 นครปฐม',
+    'sedan', 'wash-wax', 'ล้างสี - ดูดฝุ่น + เคลือบสี', 420, 60,
+    (NOW() AT TIME ZONE 'Asia/Bangkok')::date, '09:30', 'completed'
+  ),
+  (
+    'CC-DEMO-002', 'คุณเมย์', '0898765432', 'ขค 5678 นครปฐม',
+    'suv', 'full-detailing', 'แพ็กเกจดูแลครบวงจร', 1050, 120,
+    (NOW() AT TIME ZONE 'Asia/Bangkok')::date, '10:30', 'washing'
+  ),
+  (
+    'CC-DEMO-003', 'คุณบอย', '0812345678', '1กง 9900',
+    'eco', 'acc-headlight-polish', 'ขัดโคมไฟหน้า + เคลือบใส', 500, 60,
+    (NOW() AT TIME ZONE 'Asia/Bangkok')::date, '13:30', 'pending'
+  )
+ON CONFLICT (booking_code) DO NOTHING;

@@ -1,0 +1,256 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import {
+  Calendar,
+  CarFront,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Download,
+  MapPin,
+  Navigation,
+  Phone,
+  PhoneCall,
+  RotateCcw,
+  SearchCheck,
+  Sparkles,
+} from 'lucide-react';
+import { formatCurrency, formatPhoneDisplay, formatThaiDate } from '@/lib/date-utils';
+import { toTelHref } from '@/lib/shop-info';
+import { downloadBookingTicketPng } from '@/lib/ticket-image';
+import {
+  BOOKING_STATUS_META,
+  CAR_TYPE_LABELS,
+  type Booking,
+  type PublicShopSettings,
+} from '@/types/booking';
+
+interface BookingTicketProps {
+  booking: Booking;
+  shopSettings: PublicShopSettings;
+  onBookAnother: () => void;
+}
+
+export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingTicketProps) {
+  const [copied, setCopied] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+
+  const statusMeta = BOOKING_STATUS_META[booking.status];
+  const statusRelativeUrl = `/status?phone=${encodeURIComponent(booking.customer_phone)}&code=${encodeURIComponent(booking.booking_code)}`;
+
+  const handleCopyLink = async () => {
+    try {
+      const fullUrl =
+        typeof window !== 'undefined'
+          ? `${window.location.origin}${statusRelativeUrl}`
+          : statusRelativeUrl;
+      await navigator.clipboard.writeText(fullUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      // Fallback if clipboard API blocked
+    }
+  };
+
+  const handleDownloadImage = async () => {
+    setDownloading(true);
+    try {
+      await downloadBookingTicketPng(booking, shopSettings);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-lg px-4 py-8">
+      <div className="mb-6 text-center">
+        <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-600">
+          <CheckCircle2 className="h-8 w-8" />
+        </div>
+        <h1 className="text-2xl font-bold text-[#0F172A]">จองคิวสำเร็จเรียบร้อย</h1>
+        <p className="mt-1 text-sm text-slate-600">
+          บันทึกภาพตั๋วคิวหรือคัดลอกลิงก์ไว้เช็กสถานะรถได้ตลอดเวลา
+        </p>
+      </div>
+
+      {/* Digital Ticket Card */}
+      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+        <div className="bg-[#1D4ED8] px-6 py-5 text-white">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold text-blue-100">{shopSettings.shop_name}</p>
+              <p className="mt-0.5 text-lg font-bold">บัตรคิวล้างรถและประดับยนต์</p>
+            </div>
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white">
+              <span className="h-2 w-2 rounded-full bg-emerald-300" />
+              {statusMeta.label}
+            </span>
+          </div>
+        </div>
+
+        <div className="p-6">
+          <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] px-4 py-3.5 text-center">
+            <p className="text-xs font-medium text-slate-500">รหัสคิวของคุณ</p>
+            <p className="mt-1 text-2xl font-bold tracking-wide text-[#0F172A] tabular-nums">
+              {booking.booking_code}
+            </p>
+          </div>
+
+          <dl className="mt-5 space-y-3.5 text-sm">
+            <div className="flex items-start justify-between gap-4">
+              <dt className="flex items-center gap-2 text-slate-500">
+                <Calendar className="h-4 w-4 shrink-0 text-slate-400" />
+                <span>วันที่นัดหมาย</span>
+              </dt>
+              <dd className="text-right font-semibold text-[#0F172A]">
+                {formatThaiDate(booking.booking_date, 'long')}
+              </dd>
+            </div>
+
+            <div className="flex items-start justify-between gap-4">
+              <dt className="flex items-center gap-2 text-slate-500">
+                <Clock className="h-4 w-4 shrink-0 text-slate-400" />
+                <span>เวลา</span>
+              </dt>
+              <dd className="text-right font-semibold text-[#0F172A] tabular-nums">
+                {booking.time_slot} น. (~{booking.duration_minutes} นาที)
+              </dd>
+            </div>
+
+            <div className="flex items-start justify-between gap-4">
+              <dt className="flex items-center gap-2 text-slate-500">
+                <Sparkles className="h-4 w-4 shrink-0 text-slate-400" />
+                <span>บริการที่จอง</span>
+              </dt>
+              <dd className="text-right font-semibold text-[#0F172A]">{booking.service_name}</dd>
+            </div>
+
+            <div className="flex items-start justify-between gap-4">
+              <dt className="flex items-center gap-2 text-slate-500">
+                <CarFront className="h-4 w-4 shrink-0 text-slate-400" />
+                <span>ประเภทรถ / ทะเบียน</span>
+              </dt>
+              <dd className="text-right font-semibold text-[#0F172A]">
+                {CAR_TYPE_LABELS[booking.car_type]}
+                {booking.license_plate ? ` (${booking.license_plate})` : ''}
+              </dd>
+            </div>
+
+            <div className="flex items-start justify-between gap-4">
+              <dt className="flex items-center gap-2 text-slate-500">
+                <Phone className="h-4 w-4 shrink-0 text-slate-400" />
+                <span>ผู้ติดต่อ</span>
+              </dt>
+              <dd className="text-right font-semibold text-[#0F172A] tabular-nums">
+                {booking.customer_name} • {formatPhoneDisplay(booking.customer_phone)}
+              </dd>
+            </div>
+          </dl>
+
+          <div className="my-5 border-t border-dashed border-slate-300" />
+
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-xs font-medium text-slate-500">ค่าบริการโดยประมาณ</p>
+              <p className="text-xs text-slate-400">ชำระเงินที่หน้าร้านหลังรับบริการ</p>
+            </div>
+            <p className="text-2xl font-bold text-[#1D4ED8] tabular-nums">
+              ฿{formatCurrency(booking.total_price)}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Location & Directions Card */}
+      <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+        <div className="flex items-start gap-2.5">
+          <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-[#1D4ED8]" />
+          <div className="text-sm">
+            <p className="font-bold text-[#0F172A]">{shopSettings.shop_name}</p>
+            {shopSettings.shop_address && (
+              <p className="mt-0.5 text-slate-600">{shopSettings.shop_address}</p>
+            )}
+            <p className="mt-1 text-xs font-medium text-slate-500">
+              {shopSettings.business_hours_text}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {shopSettings.google_maps_url && (
+            <a
+              href={shopSettings.google_maps_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF]"
+            >
+              <Navigation className="h-4 w-4" />
+              <span>เปิดแผนที่นำทาง</span>
+            </a>
+          )}
+
+          <a
+            href={toTelHref(shopSettings.shop_phone)}
+            className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 py-2.5 text-sm font-semibold text-[#0F172A] transition-colors hover:bg-slate-100 tabular-nums"
+          >
+            <PhoneCall className="h-4 w-4 text-[#1D4ED8]" />
+            <span>โทร {shopSettings.shop_phone}</span>
+          </a>
+        </div>
+      </div>
+
+      {/* Ticket Action Buttons */}
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={handleDownloadImage}
+          disabled={downloading}
+          className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-[#1D4ED8] bg-[#EFF6FF] px-4 py-3 text-base font-semibold text-[#1D4ED8] transition-colors hover:bg-blue-100 disabled:opacity-60"
+        >
+          <Download className="h-5 w-5" />
+          <span>{downloading ? 'กำลังสร้างรูป...' : 'บันทึกรูปตั๋วคิว'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleCopyLink}
+          className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold text-[#0F172A] transition-colors hover:bg-slate-50"
+        >
+          {copied ? (
+            <>
+              <Check className="h-5 w-5 text-emerald-600" />
+              <span className="text-emerald-700">คัดลอกลิงก์แล้ว</span>
+            </>
+          ) : (
+            <>
+              <Copy className="h-5 w-5 text-slate-500" />
+              <span>คัดลอกลิงก์เช็กสถานะ</span>
+            </>
+          )}
+        </button>
+      </div>
+
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+        <Link
+          href={statusRelativeUrl}
+          className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#0F172A] transition-colors hover:bg-slate-50"
+        >
+          <SearchCheck className="h-4 w-4 text-[#1D4ED8]" />
+          <span>ไปหน้าเช็กสถานะรถตอนนี้</span>
+        </Link>
+
+        <button
+          type="button"
+          onClick={onBookAnother}
+          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-200/60"
+        >
+          <RotateCcw className="h-4 w-4" />
+          <span>จองคิวเพิ่ม</span>
+        </button>
+      </div>
+    </div>
+  );
+}

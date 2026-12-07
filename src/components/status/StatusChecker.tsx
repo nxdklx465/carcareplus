@@ -1,0 +1,364 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import {
+  AlertCircle,
+  Calendar,
+  CarFront,
+  CheckCircle2,
+  Clock,
+  Droplets,
+  Loader2,
+  MapPin,
+  Navigation,
+  Phone,
+  PhoneCall,
+  RefreshCw,
+  Search,
+  Sparkles,
+  XCircle,
+} from 'lucide-react';
+import {
+  formatCurrency,
+  formatPhoneDisplay,
+  formatThaiDate,
+  normalizePhone,
+} from '@/lib/date-utils';
+import { toTelHref } from '@/lib/shop-info';
+import {
+  BOOKING_STATUS_META,
+  CAR_TYPE_LABELS,
+  type Booking,
+  type PublicShopSettings,
+} from '@/types/booking';
+
+const PROGRESS_STEPS = [
+  { key: 'pending', label: 'รอรับบริการ', icon: Clock },
+  { key: 'washing', label: 'กำลังล้าง', icon: Droplets },
+  { key: 'completed', label: 'เสร็จพร้อมรับรถ', icon: CheckCircle2 },
+] as const;
+
+function getStepIndex(status: Booking['status']): number {
+  if (status === 'pending') return 0;
+  if (status === 'washing') return 1;
+  if (status === 'completed') return 2;
+  return -1;
+}
+
+export function StatusChecker({ shop }: { shop: PublicShopSettings }) {
+  const searchParams = useSearchParams();
+  const initialPhone = searchParams.get('phone') ?? '';
+  const initialCode = searchParams.get('code') ?? '';
+
+  const [queryInput, setQueryInput] = useState(initialPhone || initialCode);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [searched, setSearched] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const runSearch = useCallback(async (rawValue: string, silent = false) => {
+    const trimmed = rawValue.trim();
+    if (!trimmed) {
+      setErrorMsg('กรุณากรอกเบอร์โทรศัพท์หรือรหัสคิวของคุณ');
+      return;
+    }
+
+    if (!silent) setLoading(true);
+    setErrorMsg(null);
+
+    try {
+      const isCode = trimmed.toUpperCase().startsWith('CC-');
+      const param = isCode
+        ? `code=${encodeURIComponent(trimmed.toUpperCase())}`
+        : `phone=${encodeURIComponent(normalizePhone(trimmed) || trimmed)}`;
+
+      const res = await fetch(`/api/bookings/status?${param}`, { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'ไม่สามารถค้นหาข้อมูลได้');
+      }
+
+      setBookings((data.bookings ?? []) as Booking[]);
+      setSearched(true);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการค้นหา');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (initialPhone || initialCode) {
+      void runSearch(initialPhone || initialCode);
+    }
+  }, [initialPhone, initialCode, runSearch]);
+
+  // Auto-refresh every 20 seconds when there is an active booking
+  useEffect(() => {
+    const hasActive = bookings.some((b) => b.status === 'pending' || b.status === 'washing');
+    if (!hasActive || !queryInput.trim()) return;
+
+    const timer = setInterval(() => {
+      void runSearch(queryInput, true);
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [bookings, queryInput, runSearch]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void runSearch(queryInput);
+  };
+
+  return (
+    <div className="mx-auto max-w-2xl px-4 py-8 sm:py-10">
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+          เช็กสถานะคิวล้างรถ
+        </h1>
+        <p className="mt-1 text-sm text-slate-600 sm:text-base">
+          กรอกเบอร์โทรศัพท์ที่ใช้จอง (หรือรหัสคิว เช่น CC-DEMO-002) เพื่อดูสถานะรถแบบ Real-time
+        </p>
+      </div>
+
+      {/* Search Box */}
+      <form
+        onSubmit={handleSubmit}
+        className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
+      >
+        <label htmlFor="statusQuery" className="mb-2 block text-sm font-semibold text-[#0F172A]">
+          เบอร์โทรศัพท์ หรือ รหัสคิว
+        </label>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <div className="relative flex-1">
+            <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+            <input
+              id="statusQuery"
+              type="text"
+              inputMode="tel"
+              value={queryInput}
+              onChange={(e) => setQueryInput(e.target.value)}
+              placeholder="เช่น 0812345678"
+              className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base tabular-nums text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8] focus:bg-white"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-6 py-3 text-base font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-60"
+          >
+            {loading ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : (
+              <Search className="h-5 w-5" />
+            )}
+            <span>ตรวจสอบสถานะ</span>
+          </button>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          <span>ทดลองค้นหาด้วยเบอร์ตัวอย่าง:</span>
+          <button
+            type="button"
+            onClick={() => {
+              setQueryInput('0812345678');
+              void runSearch('0812345678');
+            }}
+            className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 font-semibold text-[#1D4ED8] hover:bg-blue-50 tabular-nums"
+          >
+            0812345678
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQueryInput('0898765432');
+              void runSearch('0898765432');
+            }}
+            className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 font-semibold text-[#1D4ED8] hover:bg-blue-50 tabular-nums"
+          >
+            0898765432
+          </button>
+        </div>
+      </form>
+
+      {errorMsg && (
+        <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-sm font-medium text-rose-800">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {/* Results */}
+      {searched && !loading && bookings.length === 0 && (
+        <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-8 text-center">
+          <p className="text-base font-bold text-[#0F172A]">ไม่พบรายการจองคิว</p>
+          <p className="mt-1 text-sm text-slate-500">
+            กรุณาตรวจสอบเบอร์โทรศัพท์หรือรหัสคิวอีกครั้ง หรือจองคิวใหม่ได้เลย
+          </p>
+          <Link
+            href="/"
+            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#1D4ED8] px-5 py-2 text-sm font-semibold text-white hover:bg-[#1E40AF]"
+          >
+            จองคิวล้างรถ
+          </Link>
+        </div>
+      )}
+
+      {bookings.length > 0 && (
+        <div className="mt-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-semibold text-slate-600">
+              พบรายการจอง {bookings.length} รายการ
+            </p>
+            <button
+              type="button"
+              onClick={() => void runSearch(queryInput)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              รีเฟรชสถานะ
+            </button>
+          </div>
+
+          {bookings.map((booking) => {
+            const meta = BOOKING_STATUS_META[booking.status];
+            const currentStep = getStepIndex(booking.status);
+
+            return (
+              <article
+                key={booking.id}
+                className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                      รหัสคิว: {booking.booking_code}
+                    </span>
+                    <h2 className="mt-0.5 text-lg font-bold text-[#0F172A]">
+                      {booking.service_name}
+                    </h2>
+                  </div>
+
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold ${meta.badgeClass}`}
+                  >
+                    <span className={`h-2 w-2 rounded-full ${meta.dotClass}`} />
+                    {meta.label}
+                  </span>
+                </div>
+
+                {/* Progress Stepper (for non-cancelled bookings) */}
+                {booking.status === 'cancelled' ? (
+                  <div className="mt-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
+                    <XCircle className="h-5 w-5 shrink-0 text-rose-600" />
+                    <span>{meta.description}</span>
+                  </div>
+                ) : (
+                  <div className="mt-5 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-4">
+                    <div className="grid grid-cols-3 gap-2">
+                      {PROGRESS_STEPS.map((st, idx) => {
+                        const Icon = st.icon;
+                        const reached = idx <= currentStep;
+                        const isActive = idx === currentStep;
+                        return (
+                          <div key={st.key} className="flex flex-col items-center text-center">
+                            <div
+                              className={`flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${
+                                isActive
+                                  ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                                  : reached
+                                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                                    : 'border-slate-200 bg-white text-slate-400'
+                              }`}
+                            >
+                              <Icon className="h-5 w-5" />
+                            </div>
+                            <span
+                              className={`mt-2 text-xs font-semibold sm:text-sm ${
+                                reached ? 'text-[#0F172A]' : 'text-slate-400'
+                              }`}
+                            >
+                              {st.label}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-3 border-t border-slate-200/70 pt-3 text-center text-xs font-medium text-slate-600">
+                      {meta.description}
+                    </p>
+                  </div>
+                )}
+
+                {/* Details */}
+                <dl className="mt-4 grid grid-cols-1 gap-2.5 text-sm sm:grid-cols-2">
+                  <div className="flex items-center gap-2 text-slate-600">
+                    <Calendar className="h-4 w-4 text-slate-400" />
+                    <span>{formatThaiDate(booking.booking_date, 'short')}</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-slate-600 tabular-nums">
+                    <Clock className="h-4 w-4 text-slate-400" />
+                    <span>
+                      เวลา {booking.time_slot} น. (~{booking.duration_minutes} นาที)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-slate-600">
+                    <CarFront className="h-4 w-4 text-slate-400" />
+                    <span>
+                      {CAR_TYPE_LABELS[booking.car_type]}
+                      {booking.license_plate ? ` • ${booking.license_plate}` : ''}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 font-semibold text-[#1D4ED8] tabular-nums">
+                    <Sparkles className="h-4 w-4" />
+                    <span>
+                      {booking.customer_name} ({formatPhoneDisplay(booking.customer_phone)}) • ฿
+                      {formatCurrency(booking.total_price)}
+                    </span>
+                  </div>
+                </dl>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Compact Shop Contact & Directions Card */}
+      <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <p className="text-sm font-bold text-[#0F172A]">{shop.shop_name}</p>
+            {shop.shop_address && (
+              <p className="flex items-start gap-1.5 text-xs text-slate-600">
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <span>{shop.shop_address}</span>
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <a
+              href={toTelHref(shop.shop_phone)}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-100 tabular-nums"
+            >
+              <PhoneCall className="h-3.5 w-3.5 text-[#1D4ED8]" />
+              <span>โทร {shop.shop_phone}</span>
+            </a>
+            {shop.google_maps_url && (
+              <a
+                href={shop.google_maps_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]"
+              >
+                <Navigation className="h-3.5 w-3.5" />
+                <span>เปิดแผนที่นำทาง</span>
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,210 @@
+export type CarType = 'eco' | 'sedan' | 'suv' | 'pickup_van';
+
+export type BookingStatus = 'pending' | 'washing' | 'completed' | 'cancelled';
+
+export type ServiceCategory = 'carcare' | 'accessories';
+
+export type AnnouncementTheme = 'blue' | 'orange' | 'red';
+
+export const SERVICE_CATEGORY_LABELS: Record<ServiceCategory, string> = {
+  carcare: 'ล้างรถ / ดูแลสี',
+  accessories: 'ประดับยนต์ / ตรวจเช็ก',
+};
+
+export interface CarTypeOption {
+  id: CarType;
+  label: string;
+  subtitle: string;
+  examples: string;
+}
+
+export const CAR_TYPES: CarTypeOption[] = [
+  {
+    id: 'eco',
+    label: 'รถเก๋งเล็ก / Eco Car',
+    subtitle: 'ขนาดกะทัดรัด 5 ประตู / ซีดานเล็ก',
+    examples: 'Yaris, City, Swift, March, Brio',
+  },
+  {
+    id: 'sedan',
+    label: 'รถเก๋งใหญ่ / Sedan',
+    subtitle: 'ซีดานขนาดกลาง-ใหญ่',
+    examples: 'Civic, Altis, Camry, Accord, EV Sedan',
+  },
+  {
+    id: 'suv',
+    label: 'รถ SUV / PPV',
+    subtitle: 'รถอเนกประสงค์ยกสูง 5–7 ที่นั่ง',
+    examples: 'CR-V, Fortuner, Pajero, HR-V, BYD Atto 3',
+  },
+  {
+    id: 'pickup_van',
+    label: 'รถกระบะ / รถตู้',
+    subtitle: 'กระบะ 4 ประตู แค็บ และรถตู้ MPV',
+    examples: 'Revo, D-Max, Ranger, Alphard, Commuter',
+  },
+];
+
+export const CAR_TYPE_LABELS: Record<CarType, string> = {
+  eco: 'รถเก๋งเล็ก / Eco Car',
+  sedan: 'รถเก๋งใหญ่ / Sedan',
+  suv: 'รถ SUV / PPV',
+  pickup_van: 'รถกระบะ / รถตู้',
+};
+
+export interface ServicePackage {
+  id: string;
+  category: ServiceCategory;
+  name: string;
+  description: string;
+  duration_minutes: number;
+  features: string[];
+  price_eco: number;
+  price_sedan: number;
+  price_suv: number;
+  price_pickup_van: number;
+  is_active: boolean;
+  sort_order: number;
+}
+
+export interface ShopSettings {
+  id: number;
+  shop_name: string;
+  shop_address: string;
+  shop_phone: string;
+  google_maps_url: string;
+  business_hours_text: string;
+  open_time: string;
+  close_time: string;
+  slot_start_time: string;
+  slot_end_time: string;
+  slot_interval_minutes: 30 | 60;
+  capacity_per_slot: number;
+  closed_weekdays: number[];
+  admin_pin?: string | null;
+  updated_at?: string;
+}
+
+export type PublicShopSettings = Omit<ShopSettings, 'admin_pin'>;
+
+export interface StoreAnnouncement {
+  id: number;
+  message: string;
+  is_active: boolean;
+  theme: AnnouncementTheme;
+  updated_at?: string;
+}
+
+export interface ClosedDate {
+  id: string;
+  closed_date: string;
+  reason: string;
+  created_at?: string;
+}
+
+export interface Booking {
+  id: string;
+  booking_code: string;
+  customer_name: string;
+  customer_phone: string;
+  license_plate: string;
+  car_type: CarType;
+  service_id: string | null;
+  service_name: string;
+  total_price: number;
+  duration_minutes: number;
+  booking_date: string;
+  time_slot: string;
+  status: BookingStatus;
+  created_at: string;
+  updated_at?: string;
+}
+
+export type SlotStatus = 'available' | 'full' | 'closed' | 'past';
+
+export interface TimeSlotAvailability {
+  time: string;
+  bookedCount: number;
+  capacity: number;
+  remaining: number;
+  status: SlotStatus;
+}
+
+export interface DailyAvailability {
+  date: string;
+  isClosed: boolean;
+  closedReason: string | null;
+  capacityPerSlot: number;
+  slotIntervalMinutes: number;
+  closedWeekdays: number[];
+  slots: TimeSlotAvailability[];
+}
+
+export interface AdminBookingsSummary {
+  total: number;
+  pending: number;
+  washing: number;
+  completed: number;
+  cancelled: number;
+  estimatedRevenue: number;
+}
+
+export const BOOKING_STATUS_META: Record<
+  BookingStatus,
+  {
+    label: string;
+    description: string;
+    badgeClass: string;
+    dotClass: string;
+  }
+> = {
+  pending: {
+    label: 'รอรับบริการ',
+    description: 'คิวของคุณได้รับการยืนยันแล้ว กรุณานำรถเข้ามาตามเวลานัดหมาย',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    dotClass: 'bg-amber-500',
+  },
+  washing: {
+    label: 'กำลังล้าง',
+    description: 'ทีมงานกำลังดูแลทำความสะอาดรถของคุณอยู่',
+    badgeClass: 'bg-blue-50 text-blue-800 border-blue-200',
+    dotClass: 'bg-blue-600',
+  },
+  completed: {
+    label: 'เสร็จพร้อมรับรถ',
+    description: 'รถเสร็จเรียบร้อยแล้ว สามารถรับรถได้เลยครับ',
+    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    dotClass: 'bg-emerald-600',
+  },
+  cancelled: {
+    label: 'ยกเลิกคิว',
+    description: 'รายการจองนี้ถูกยกเลิกแล้ว',
+    badgeClass: 'bg-rose-50 text-rose-800 border-rose-200',
+    dotClass: 'bg-rose-500',
+  },
+};
+
+export function getServicePrice(service: ServicePackage, carType: CarType): number {
+  switch (carType) {
+    case 'eco':
+      return service.price_eco;
+    case 'sedan':
+      return service.price_sedan;
+    case 'suv':
+      return service.price_suv;
+    case 'pickup_van':
+      return service.price_pickup_van;
+  }
+}
+
+export function isValidCarType(value: string): value is CarType {
+  return value === 'eco' || value === 'sedan' || value === 'suv' || value === 'pickup_van';
+}
+
+export function isValidBookingStatus(value: string): value is BookingStatus {
+  return value === 'pending' || value === 'washing' || value === 'completed' || value === 'cancelled';
+}
+
+export function isValidAnnouncementTheme(value: string): value is AnnouncementTheme {
+  return value === 'blue' || value === 'orange' || value === 'red';
+}
