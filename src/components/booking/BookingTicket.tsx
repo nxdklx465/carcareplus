@@ -39,13 +39,14 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
   const [downloading, setDownloading] = useState(false);
 
   const statusMeta = BOOKING_STATUS_META[booking.status];
+  const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/+$/, '');
   const statusRelativeUrl = `/status?phone=${encodeURIComponent(booking.customer_phone)}&code=${encodeURIComponent(booking.booking_code)}`;
 
   const handleCopyLink = async () => {
     try {
       const fullUrl =
         typeof window !== 'undefined'
-          ? `${window.location.origin}${statusRelativeUrl}`
+          ? `${window.location.origin}${basePath}/status/?phone=${encodeURIComponent(booking.customer_phone)}&code=${encodeURIComponent(booking.booking_code)}`
           : statusRelativeUrl;
       await navigator.clipboard.writeText(fullUrl);
       setCopied(true);

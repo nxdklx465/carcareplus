@@ -1,6 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import crypto from 'node:crypto';
 import type {
   AdminBookingsSummary,
   AnnouncementTheme,
@@ -33,62 +30,87 @@ import { createInitialDemoState, INITIAL_SERVICES, type DemoStoreState } from '.
 import { DEFAULT_ANNOUNCEMENT, DEFAULT_SHOP_SETTINGS } from './shop-info';
 import { getSupabaseClient, isSupabaseConfigured } from './supabase';
 
-const DATA_DIR = path.join(process.cwd(), '.data');
-const STORE_FILE = path.join(DATA_DIR, 'demo-store.json');
+const LOCAL_STORAGE_KEY = 'lek_carcare_demo_store_v1';
+const ADMIN_SESSION_KEY = 'lek_carcare_admin_session_v1';
+const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
+const DEFAULT_FALLBACK_PIN = '123456';
 
-let memoryStore: DemoStoreState | null = null;
+const MISSING_SCHEMA_MESSAGE =
+  'ยังไม่ได้สร้างตารางใน Supabase กรุณานำไฟล์ database.sql ไปรันใน Supabase SQL Editor ก่อนใช้งาน';
 
-async function loadDemoStore(): Promise<DemoStoreState> {
-  if (memoryStore) return memoryStore;
+let memoryDemoStore: DemoStoreState | null = null;
 
-  try {
-    const raw = await fs.readFile(STORE_FILE, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<DemoStoreState>;
-    if (parsed && Array.isArray(parsed.services) && Array.isArray(parsed.bookings)) {
-      const defaults = createInitialDemoState();
-      memoryStore = {
-        services: parsed.services,
-        shop_settings: {
-          ...DEFAULT_SHOP_SETTINGS,
-          ...(parsed.shop_settings ?? {}),
-        },
-        announcement: {
-          ...DEFAULT_ANNOUNCEMENT,
-          ...(parsed.announcement ?? {}),
-        },
-        closed_dates: Array.isArray(parsed.closed_dates) ? parsed.closed_dates : [],
-        bookings: parsed.bookings,
-      };
-      if (!Array.isArray(memoryStore.shop_settings.closed_weekdays)) {
-        memoryStore.shop_settings.closed_weekdays = defaults.shop_settings.closed_weekdays;
-      }
-      return memoryStore;
-    }
-  } catch {
-    // File does not exist yet or FS is read-only
+function createUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
   }
-
-  memoryStore = createInitialDemoState();
-  await saveDemoStore(memoryStore);
-  return memoryStore;
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16);
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
 }
 
-async function saveDemoStore(state: DemoStoreState): Promise<void> {
-  memoryStore = state;
-  try {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.writeFile(STORE_FILE, JSON.stringify(state, null, 2), 'utf8');
-  } catch {
-    // Read-only filesystem fallback
+function randomHex4(): string {
+  return Math.floor(0x10000000 + Math.random() * 0xefffffff)
+    .toString(16)
+    .slice(0, 8);
+}
+
+function loadDemoStore(): DemoStoreState {
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<DemoStoreState>;
+        if (parsed && Array.isArray(parsed.services) && Array.isArray(parsed.bookings)) {
+          const defaults = createInitialDemoState();
+          const hydrated: DemoStoreState = {
+            services: parsed.services,
+            shop_settings: {
+              ...DEFAULT_SHOP_SETTINGS,
+              ...(parsed.shop_settings ?? {}),
+            },
+            announcement: {
+              ...DEFAULT_ANNOUNCEMENT,
+              ...(parsed.announcement ?? {}),
+            },
+            closed_dates: Array.isArray(parsed.closed_dates) ? parsed.closed_dates : [],
+            bookings: parsed.bookings,
+          };
+          if (!Array.isArray(hydrated.shop_settings.closed_weekdays)) {
+            hydrated.shop_settings.closed_weekdays = defaults.shop_settings.closed_weekdays;
+          }
+          memoryDemoStore = hydrated;
+          return hydrated;
+        }
+      }
+    } catch {
+      // Ignore storage error
+    }
+  }
+
+  if (!memoryDemoStore) {
+    memoryDemoStore = createInitialDemoState();
+    saveDemoStore(memoryDemoStore);
+  }
+  return memoryDemoStore;
+}
+
+function saveDemoStore(state: DemoStoreState): void {
+  memoryDemoStore = state;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore quota/storage errors
+    }
   }
 }
 
 export function getDataMode(): 'supabase' | 'demo' {
   return isSupabaseConfigured() ? 'supabase' : 'demo';
 }
-
-const MISSING_SCHEMA_MESSAGE =
-  'ยังไม่ได้สร้างตารางใน Supabase กรุณานำไฟล์ database.sql ไปรันใน Supabase SQL Editor ก่อนใช้งาน';
 
 function isMissingTableError(
   error: { code?: string; message?: string } | null | undefined,
@@ -223,7 +245,7 @@ export async function listAllServices(): Promise<ServicePackage[]> {
     return (data ?? []).map((row) => normalizeServiceRow(row as Record<string, unknown>));
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   return [...store.services].sort((a, b) => a.sort_order - b.sort_order);
 }
 
@@ -275,7 +297,7 @@ export async function createService(input: ServiceMutationInput): Promise<Servic
   const all = await listAllServices();
   const maxOrder = all.reduce((acc, item) => Math.max(acc, item.sort_order), 0);
   const prefix = input.category === 'accessories' ? 'acc-' : 'svc-';
-  const id = `${prefix}${crypto.randomBytes(4).toString('hex')}`;
+  const id = `${prefix}${randomHex4()}`;
 
   const cleanPayload: ServicePackage = {
     id,
@@ -307,9 +329,9 @@ export async function createService(input: ServiceMutationInput): Promise<Servic
     return normalizeServiceRow(data as Record<string, unknown>);
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   store.services.push(cleanPayload);
-  await saveDemoStore(store);
+  saveDemoStore(store);
   return cleanPayload;
 }
 
@@ -358,7 +380,7 @@ export async function updateService(
     return normalizeServiceRow(data as Record<string, unknown>);
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   const idx = store.services.findIndex((s) => s.id === id);
   if (idx < 0) {
     throw new Error('ไม่พบบริการที่ต้องการแก้ไข');
@@ -368,7 +390,7 @@ export async function updateService(
     ...store.services[idx],
     ...(updates as Partial<ServicePackage>),
   };
-  await saveDemoStore(store);
+  saveDemoStore(store);
   return store.services[idx];
 }
 
@@ -383,13 +405,13 @@ export async function deleteService(id: string): Promise<void> {
     return;
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   const before = store.services.length;
   store.services = store.services.filter((s) => s.id !== id);
   if (store.services.length === before) {
     throw new Error('ไม่พบบริการที่ต้องการลบ');
   }
-  await saveDemoStore(store);
+  saveDemoStore(store);
 }
 
 // ============================================================================
@@ -412,7 +434,7 @@ export async function getShopSettings(): Promise<ShopSettings> {
     return normalizeShopSettingsRow(data as Record<string, unknown> | null);
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   return normalizeShopSettingsRow(store.shop_settings as unknown as Record<string, unknown>);
 }
 
@@ -427,12 +449,56 @@ export async function getEffectiveAdminPin(): Promise<string> {
     const dbPin = settings.admin_pin?.trim();
     if (dbPin) return dbPin;
   } catch {
-    // Fallback to env PIN if DB not ready yet
+    // Fallback
   }
-  return (process.env.ADMIN_PIN ?? '123456').trim();
+  return DEFAULT_FALLBACK_PIN;
 }
 
-export async function updateAdminPin(newPin: string): Promise<void> {
+export async function verifyAdminPin(pinInput: string): Promise<boolean> {
+  const expected = await getEffectiveAdminPin();
+  return pinInput.trim() === expected;
+}
+
+export function isAdminSessionValid(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = window.sessionStorage.getItem(ADMIN_SESSION_KEY);
+    if (!raw) return false;
+    const expiresAt = Number(raw);
+    if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) {
+      window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function setAdminSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(ADMIN_SESSION_KEY, String(Date.now() + ADMIN_SESSION_TTL_MS));
+  } catch {
+    // Ignore
+  }
+}
+
+export function clearAdminSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+export async function changeAdminPin(currentPin: string, newPin: string): Promise<void> {
+  const validCurrent = await verifyAdminPin(currentPin);
+  if (!validCurrent) {
+    throw new Error('รหัส PIN ปัจจุบันไม่ถูกต้อง');
+  }
+
   const cleanPin = newPin.trim();
   if (!/^\d{4,10}$/.test(cleanPin)) {
     throw new Error('รหัส PIN ใหม่ต้องเป็นตัวเลข 4–10 หลัก');
@@ -453,16 +519,18 @@ export async function updateAdminPin(newPin: string): Promise<void> {
       if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
       throw new Error(`บันทึกรหัส PIN ใหม่ไม่สำเร็จ: ${error.message}`);
     }
+    setAdminSession();
     return;
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   store.shop_settings = {
     ...store.shop_settings,
     admin_pin: cleanPin,
     updated_at: new Date().toISOString(),
   };
-  await saveDemoStore(store);
+  saveDemoStore(store);
+  setAdminSession();
 }
 
 export type ShopSettingsUpdateInput = Partial<Omit<PublicShopSettings, 'id' | 'updated_at'>>;
@@ -556,12 +624,12 @@ export async function updateShopSettings(
     return stripSecretSettings(normalizeShopSettingsRow(data as Record<string, unknown>));
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   store.shop_settings = {
     ...next,
     updated_at: new Date().toISOString(),
   };
-  await saveDemoStore(store);
+  saveDemoStore(store);
   return stripSecretSettings(store.shop_settings);
 }
 
@@ -578,11 +646,9 @@ export async function getAnnouncement(): Promise<StoreAnnouncement> {
       .eq('id', 1)
       .maybeSingle();
 
-    if (error) {
-      // If table not yet created, degrade gracefully
+    if (error || !data) {
       return { ...DEFAULT_ANNOUNCEMENT };
     }
-    if (!data) return { ...DEFAULT_ANNOUNCEMENT };
 
     const rawTheme = String(data.theme ?? 'blue');
     return {
@@ -594,7 +660,7 @@ export async function getAnnouncement(): Promise<StoreAnnouncement> {
     };
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   return store.announcement ?? { ...DEFAULT_ANNOUNCEMENT };
 }
 
@@ -634,7 +700,7 @@ export async function updateAnnouncement(input: {
     return data as StoreAnnouncement;
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   store.announcement = {
     id: 1,
     message: cleanMessage,
@@ -642,7 +708,7 @@ export async function updateAnnouncement(input: {
     theme,
     updated_at: new Date().toISOString(),
   };
-  await saveDemoStore(store);
+  saveDemoStore(store);
   return store.announcement;
 }
 
@@ -665,7 +731,7 @@ export async function listClosedDates(): Promise<ClosedDate[]> {
     return (data ?? []) as ClosedDate[];
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   return [...store.closed_dates].sort((a, b) => a.closed_date.localeCompare(b.closed_date));
 }
 
@@ -696,10 +762,10 @@ export async function addClosedDate(date: string, reason?: string): Promise<Clos
     return data as ClosedDate;
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   const existingIndex = store.closed_dates.findIndex((item) => item.closed_date === date);
   const record: ClosedDate = {
-    id: existingIndex >= 0 ? store.closed_dates[existingIndex].id : crypto.randomUUID(),
+    id: existingIndex >= 0 ? store.closed_dates[existingIndex].id : createUuid(),
     closed_date: date,
     reason: cleanReason,
     created_at: new Date().toISOString(),
@@ -710,7 +776,7 @@ export async function addClosedDate(date: string, reason?: string): Promise<Clos
   } else {
     store.closed_dates.push(record);
   }
-  await saveDemoStore(store);
+  saveDemoStore(store);
   return record;
 }
 
@@ -729,9 +795,9 @@ export async function removeClosedDate(date: string): Promise<void> {
     return;
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   store.closed_dates = store.closed_dates.filter((item) => item.closed_date !== date);
-  await saveDemoStore(store);
+  saveDemoStore(store);
 }
 
 // ============================================================================
@@ -774,7 +840,7 @@ export async function getDailyAvailability(date: string): Promise<DailyAvailabil
       bookedRows = (data ?? []) as Array<{ time_slot: string; status: BookingStatus }>;
     }
   } else {
-    const store = await loadDemoStore();
+    const store = loadDemoStore();
     bookedRows = store.bookings
       .filter((b) => b.booking_date === date && b.status !== 'cancelled')
       .map((b) => ({ time_slot: b.time_slot, status: b.status }));
@@ -912,10 +978,10 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
     return data as Booking;
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   const nowIso = new Date().toISOString();
   const newBooking: Booking = {
-    id: crypto.randomUUID(),
+    id: createUuid(),
     booking_code: bookingCode,
     customer_name: cleanName,
     customer_phone: cleanPhone,
@@ -933,7 +999,7 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
   };
 
   store.bookings.push(newBooking);
-  await saveDemoStore(store);
+  saveDemoStore(store);
   return newBooking;
 }
 
@@ -970,7 +1036,7 @@ export async function findBookingsByPhoneOrCode(params: {
     return (data ?? []) as Booking[];
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   return store.bookings
     .filter((b) => {
       if (cleanCode) {
@@ -1034,7 +1100,7 @@ export async function getBookingsByDate(date: string): Promise<{
       bookings = (data ?? []) as Booking[];
     }
   } else {
-    const store = await loadDemoStore();
+    const store = loadDemoStore();
     bookings = store.bookings
       .filter((b) => b.booking_date === date)
       .sort((a, b) => {
@@ -1070,7 +1136,7 @@ export async function updateBookingStatus(id: string, status: BookingStatus): Pr
     return data as Booking;
   }
 
-  const store = await loadDemoStore();
+  const store = loadDemoStore();
   const idx = store.bookings.findIndex((b) => b.id === id);
   if (idx < 0) {
     throw new Error('ไม่พบรายการจองที่ต้องการแก้ไข');
@@ -1081,6 +1147,6 @@ export async function updateBookingStatus(id: string, status: BookingStatus): Pr
     status,
     updated_at: new Date().toISOString(),
   };
-  await saveDemoStore(store);
+  saveDemoStore(store);
   return store.bookings[idx];
 }

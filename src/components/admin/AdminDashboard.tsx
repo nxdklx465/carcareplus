@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   Ban,
@@ -20,6 +19,16 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
+  clearAdminSession,
+  getBookingsByDate,
+  getDataMode,
+  getPublicShopSettings,
+  isAdminSessionValid,
+  isSupabaseSchemaReady,
+  listClosedDates,
+  updateBookingStatus,
+} from '@/lib/client-store';
+import {
   THAI_WEEKDAYS_FULL,
   addDays,
   formatCurrency,
@@ -28,6 +37,7 @@ import {
   getTodayBangkok,
   getWeekdayIndex,
 } from '@/lib/date-utils';
+import { getSupabaseSqlEditorUrl } from '@/lib/supabase';
 import {
   BOOKING_STATUS_META,
   CAR_TYPE_LABELS,
@@ -35,8 +45,8 @@ import {
   type Booking,
   type BookingStatus,
   type ClosedDate,
-  type PublicShopSettings,
 } from '@/types/booking';
+import { useShop } from '../ShopProvider';
 import { AnnouncementManager } from './AnnouncementManager';
 import { PinLogin } from './PinLogin';
 import { ServiceManager } from './ServiceManager';
@@ -45,23 +55,15 @@ import { ShopSettingsManager } from './ShopSettingsManager';
 type AdminTab = 'bookings' | 'announcement' | 'services' | 'settings';
 type StatusFilter = 'all' | BookingStatus;
 
-interface AdminDashboardProps {
-  initialShopSettings: PublicShopSettings;
-  supabaseReady: boolean;
-  sqlEditorUrl: string | null;
-}
+export function AdminDashboard() {
+  const { shop: shopSettings, setShopLocal } = useShop();
+  const dataMode = getDataMode();
+  const sqlEditorUrl = useMemo(() => getSupabaseSqlEditorUrl(), []);
 
-export function AdminDashboard({
-  initialShopSettings,
-  supabaseReady,
-  sqlEditorUrl,
-}: AdminDashboardProps) {
-  const router = useRouter();
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
-  const [dataMode, setDataMode] = useState<'supabase' | 'demo'>('demo');
+  const [supabaseReady, setSupabaseReady] = useState(true);
 
-  const [shopSettings, setShopSettings] = useState<PublicShopSettings>(initialShopSettings);
   const [activeTab, setActiveTab] = useState<AdminTab>('bookings');
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayBangkok());
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -83,36 +85,19 @@ export function AdminDashboard({
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const checkSession = useCallback(async () => {
-    try {
-      const res = await fetch('/api/admin/auth', { cache: 'no-store' });
-      const data = await res.json();
-      setAuthenticated(Boolean(data.authenticated));
-      if (data.mode) setDataMode(data.mode);
-    } catch {
-      setAuthenticated(false);
-    } finally {
-      setAuthChecked(true);
-    }
+  useEffect(() => {
+    setAuthenticated(isAdminSessionValid());
+    setAuthChecked(true);
+    void isSupabaseSchemaReady().then(setSupabaseReady);
   }, []);
 
   const fetchBookings = useCallback(async (dateStr: string) => {
     setLoadingBookings(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/admin/bookings?date=${encodeURIComponent(dateStr)}`, {
-        cache: 'no-store',
-      });
-      if (res.status === 401) {
-        setAuthenticated(false);
-        return;
-      }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'โหลดข้อมูลคิวไม่สำเร็จ');
-
-      setBookings((data.bookings ?? []) as Booking[]);
-      setSummary(data.summary as AdminBookingsSummary);
-      if (data.mode) setDataMode(data.mode);
+      const result = await getBookingsByDate(dateStr);
+      setBookings(result.bookings);
+      setSummary(result.summary);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการโหลดคิว');
     } finally {
@@ -122,24 +107,16 @@ export function AdminDashboard({
 
   const fetchMetaSettings = useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/settings', { cache: 'no-store' });
-      if (res.status === 401) {
-        setAuthenticated(false);
-        return;
-      }
-      const data = await res.json();
-      if (res.ok && data.settings) {
-        setShopSettings(data.settings as PublicShopSettings);
-        setClosedDates((data.closedDates ?? []) as ClosedDate[]);
-      }
+      const [settings, closedList] = await Promise.all([
+        getPublicShopSettings(),
+        listClosedDates(),
+      ]);
+      setShopLocal(settings);
+      setClosedDates(closedList);
     } catch {
       // Ignore silent sync error
     }
-  }, []);
-
-  useEffect(() => {
-    void checkSession();
-  }, [checkSession]);
+  }, [setShopLocal]);
 
   useEffect(() => {
     if (authenticated) {
@@ -155,14 +132,7 @@ export function AdminDashboard({
     setConfirmCancelId(null);
 
     try {
-      const res = await fetch(`/api/admin/bookings/${encodeURIComponent(bookingId)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'เปลี่ยนสถานะไม่สำเร็จ');
-
+      await updateBookingStatus(bookingId, nextStatus);
       setNoticeMsg(`อัปเดตสถานะเป็น "${BOOKING_STATUS_META[nextStatus].label}" เรียบร้อย`);
       await fetchBookings(selectedDate);
     } catch (err) {
@@ -172,8 +142,8 @@ export function AdminDashboard({
     }
   };
 
-  const handleLogout = async () => {
-    await fetch('/api/admin/auth', { method: 'DELETE' });
+  const handleLogout = () => {
+    clearAdminSession();
     setAuthenticated(false);
   };
 
@@ -232,7 +202,7 @@ export function AdminDashboard({
                 ? supabaseReady
                   ? 'เชื่อมต่อ Supabase แล้ว'
                   : 'รอสร้างตาราง database.sql'
-                : 'โหมดทดสอบ (Demo)'}
+                : 'โหมดทดสอบ (Local)'}
             </span>
           </div>
           <p className="mt-1 text-base text-slate-600">
@@ -254,7 +224,7 @@ export function AdminDashboard({
 
           <button
             type="button"
-            onClick={() => void handleLogout()}
+            onClick={handleLogout}
             className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2 text-base font-semibold text-rose-700 hover:bg-rose-50"
           >
             <LogOut className="h-5 w-5" />
@@ -263,14 +233,15 @@ export function AdminDashboard({
         </div>
       </div>
 
-      {/* 4 Big Thumb-Friendly Navigation Tabs */}
       {dataMode === 'supabase' && !supabaseReady && (
         <div className="mt-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-base text-amber-950">
-          <p className="font-bold">
-            ยังไม่ได้รันไฟล์ database.sql ใน Supabase
-          </p>
+          <p className="font-bold">ยังไม่ได้รันไฟล์ database.sql ใน Supabase</p>
           <p className="mt-1 text-sm text-amber-900">
-            คัดลอกโค้ดทั้งหมดจากไฟล์ <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">database.sql</code> ไปวางใน Supabase SQL Editor แล้วกด Run จากนั้นรีเฟรชหน้านี้
+            คัดลอกโค้ดทั้งหมดจากไฟล์{' '}
+            <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">
+              database.sql
+            </code>{' '}
+            ไปวางใน Supabase SQL Editor แล้วกด Run จากนั้นรีเฟรชหน้านี้
           </p>
           {sqlEditorUrl && (
             <a
@@ -285,6 +256,7 @@ export function AdminDashboard({
         </div>
       )}
 
+      {/* 4 Big Thumb-Friendly Navigation Tabs */}
       <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {tabs.map((tab) => {
           const Icon = tab.icon;
@@ -627,10 +599,7 @@ export function AdminDashboard({
         <div className="mt-5">
           <ShopSettingsManager
             onUnauthorized={() => setAuthenticated(false)}
-            onSettingsUpdated={(updated) => {
-              setShopSettings(updated);
-              router.refresh();
-            }}
+            onSettingsUpdated={(updated) => setShopLocal(updated)}
           />
         </div>
       )}

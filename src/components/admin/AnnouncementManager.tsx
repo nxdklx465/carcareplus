@@ -10,6 +10,7 @@ import {
   Megaphone,
   Save,
 } from 'lucide-react';
+import { getAnnouncement, updateAnnouncement } from '@/lib/client-store';
 import type { AnnouncementTheme, StoreAnnouncement } from '@/types/booking';
 import { AnnouncementBanner } from '../AnnouncementBanner';
 
@@ -53,7 +54,8 @@ interface AnnouncementManagerProps {
   onUnauthorized: () => void;
 }
 
-export function AnnouncementManager({ onUnauthorized }: AnnouncementManagerProps) {
+export function AnnouncementManager({ onUnauthorized: _onUnauthorized }: AnnouncementManagerProps) {
+  void _onUnauthorized;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -68,14 +70,7 @@ export function AnnouncementManager({ onUnauthorized }: AnnouncementManagerProps
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/admin/announcement', { cache: 'no-store' });
-      if (res.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'โหลดประกาศไม่สำเร็จ');
-      const ann = data.announcement as StoreAnnouncement;
+      const ann = await getAnnouncement();
       setMessage(ann.message ?? '');
       setIsActive(Boolean(ann.is_active));
       setTheme(ann.theme ?? 'blue');
@@ -84,7 +79,7 @@ export function AnnouncementManager({ onUnauthorized }: AnnouncementManagerProps
     } finally {
       setLoading(false);
     }
-  }, [onUnauthorized]);
+  }, []);
 
   useEffect(() => {
     void loadAnnouncement();
@@ -97,23 +92,11 @@ export function AnnouncementManager({ onUnauthorized }: AnnouncementManagerProps
     setError(null);
 
     try {
-      const res = await fetch('/api/admin/announcement', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message,
-          is_active: activeToSave,
-          theme,
-        }),
+      const saved: StoreAnnouncement = await updateAnnouncement({
+        message,
+        is_active: activeToSave,
+        theme,
       });
-      if (res.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'บันทึกประกาศไม่สำเร็จ');
-
-      const saved = data.announcement as StoreAnnouncement;
       setMessage(saved.message);
       setIsActive(saved.is_active);
       setTheme(saved.theme);

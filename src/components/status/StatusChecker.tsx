@@ -20,6 +20,7 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
+import { findBookingsByPhoneOrCode } from '@/lib/client-store';
 import {
   formatCurrency,
   formatPhoneDisplay,
@@ -27,12 +28,8 @@ import {
   normalizePhone,
 } from '@/lib/date-utils';
 import { toTelHref } from '@/lib/shop-info';
-import {
-  BOOKING_STATUS_META,
-  CAR_TYPE_LABELS,
-  type Booking,
-  type PublicShopSettings,
-} from '@/types/booking';
+import { BOOKING_STATUS_META, CAR_TYPE_LABELS, type Booking } from '@/types/booking';
+import { useShop } from '../ShopProvider';
 
 const PROGRESS_STEPS = [
   { key: 'pending', label: 'รอรับบริการ', icon: Clock },
@@ -47,7 +44,8 @@ function getStepIndex(status: Booking['status']): number {
   return -1;
 }
 
-export function StatusChecker({ shop }: { shop: PublicShopSettings }) {
+export function StatusChecker() {
+  const { shop } = useShop();
   const searchParams = useSearchParams();
   const initialPhone = searchParams.get('phone') ?? '';
   const initialCode = searchParams.get('code') ?? '';
@@ -70,17 +68,13 @@ export function StatusChecker({ shop }: { shop: PublicShopSettings }) {
 
     try {
       const isCode = trimmed.toUpperCase().startsWith('CC-');
-      const param = isCode
-        ? `code=${encodeURIComponent(trimmed.toUpperCase())}`
-        : `phone=${encodeURIComponent(normalizePhone(trimmed) || trimmed)}`;
+      const results = await findBookingsByPhoneOrCode(
+        isCode
+          ? { code: trimmed.toUpperCase() }
+          : { phone: normalizePhone(trimmed) || trimmed },
+      );
 
-      const res = await fetch(`/api/bookings/status?${param}`, { cache: 'no-store' });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'ไม่สามารถค้นหาข้อมูลได้');
-      }
-
-      setBookings((data.bookings ?? []) as Booking[]);
+      setBookings(results);
       setSearched(true);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการค้นหา');
@@ -95,7 +89,6 @@ export function StatusChecker({ shop }: { shop: PublicShopSettings }) {
     }
   }, [initialPhone, initialCode, runSearch]);
 
-  // Auto-refresh every 20 seconds when there is an active booking
   useEffect(() => {
     const hasActive = bookings.some((b) => b.status === 'pending' || b.status === 'washing');
     if (!hasActive || !queryInput.trim()) return;
@@ -249,7 +242,6 @@ export function StatusChecker({ shop }: { shop: PublicShopSettings }) {
                   </span>
                 </div>
 
-                {/* Progress Stepper (for non-cancelled bookings) */}
                 {booking.status === 'cancelled' ? (
                   <div className="mt-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
                     <XCircle className="h-5 w-5 shrink-0 text-rose-600" />
@@ -292,7 +284,6 @@ export function StatusChecker({ shop }: { shop: PublicShopSettings }) {
                   </div>
                 )}
 
-                {/* Details */}
                 <dl className="mt-4 grid grid-cols-1 gap-2.5 text-sm sm:grid-cols-2">
                   <div className="flex items-center gap-2 text-slate-600">
                     <Calendar className="h-4 w-4 text-slate-400" />

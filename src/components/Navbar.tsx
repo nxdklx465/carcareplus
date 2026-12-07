@@ -4,14 +4,11 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { CalendarCheck2, CarFront, PhoneCall, SearchCheck, ShieldCheck } from 'lucide-react';
 import { toTelHref } from '@/lib/shop-info';
-import type { PublicShopSettings } from '@/types/booking';
+import { useShop } from './ShopProvider';
 
-interface NavbarProps {
-  shop: PublicShopSettings;
-}
-
-export function Navbar({ shop }: NavbarProps) {
-  const pathname = usePathname();
+export function Navbar() {
+  const pathname = usePathname() ?? '/';
+  const { shop } = useShop();
 
   const navItems = [
     {

@@ -23,12 +23,23 @@ import {
   Wrench,
 } from 'lucide-react';
 import {
+  createBooking,
+  getAnnouncement,
+  getDailyAvailability,
+  getDataMode,
+  isSupabaseSchemaReady,
+  listActiveServices,
+  listClosedDates,
+} from '@/lib/client-store';
+import {
   formatCurrency,
   formatThaiDate,
   getTodayBangkok,
   isValidThaiPhone,
 } from '@/lib/date-utils';
-import { toTelHref } from '@/lib/shop-info';
+import { INITIAL_SERVICES } from '@/lib/demo-seed';
+import { DEFAULT_ANNOUNCEMENT, toTelHref } from '@/lib/shop-info';
+import { getSupabaseSqlEditorUrl } from '@/lib/supabase';
 import {
   CAR_TYPES,
   CAR_TYPE_LABELS,
@@ -38,24 +49,14 @@ import {
   type CarType,
   type ClosedDate,
   type DailyAvailability,
-  type PublicShopSettings,
   type ServiceCategory,
   type ServicePackage,
   type StoreAnnouncement,
 } from '@/types/booking';
 import { AnnouncementBanner } from '../AnnouncementBanner';
+import { useShop } from '../ShopProvider';
 import { BookingTicket } from './BookingTicket';
 import { ThaiCalendar } from './ThaiCalendar';
-
-interface BookingFlowProps {
-  initialServices: ServicePackage[];
-  initialClosedDates: ClosedDate[];
-  shopSettings: PublicShopSettings;
-  announcement: StoreAnnouncement;
-  dataMode: 'supabase' | 'demo';
-  supabaseReady: boolean;
-  sqlEditorUrl: string | null;
-}
 
 const STEPS = [
   { num: 1, label: 'ประเภทรถ' },
@@ -79,18 +80,18 @@ function CarIcon({ type, className }: { type: CarType; className?: string }) {
   }
 }
 
-export function BookingFlow({
-  initialServices,
-  initialClosedDates,
-  shopSettings,
-  announcement,
-  dataMode,
-  supabaseReady,
-  sqlEditorUrl,
-}: BookingFlowProps) {
+export function BookingFlow() {
+  const { shop: shopSettings, refreshShop } = useShop();
+  const dataMode = getDataMode();
+  const sqlEditorUrl = useMemo(() => getSupabaseSqlEditorUrl(), []);
+
   const [step, setStep] = useState<number>(1);
-  const [services] = useState<ServicePackage[]>(initialServices);
-  const [closedDates, setClosedDates] = useState<ClosedDate[]>(initialClosedDates);
+  const [services, setServices] = useState<ServicePackage[]>(INITIAL_SERVICES);
+  const [closedDates, setClosedDates] = useState<ClosedDate[]>([]);
+  const [announcement, setAnnouncement] = useState<StoreAnnouncement>(DEFAULT_ANNOUNCEMENT);
+  const [supabaseReady, setSupabaseReady] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
 
   const [carType, setCarType] = useState<CarType | null>(null);
@@ -107,6 +108,34 @@ export function BookingFlow({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdBooking, setCreatedBooking] = useState<Booking | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadInitial = async () => {
+      try {
+        const [svcList, closedList, ann, ready] = await Promise.all([
+          listActiveServices(),
+          listClosedDates(),
+          getAnnouncement(),
+          isSupabaseSchemaReady(),
+        ]);
+        if (!active) return;
+        setServices(svcList);
+        setClosedDates(closedList);
+        setAnnouncement(ann);
+        setSupabaseReady(ready);
+        await refreshShop();
+      } catch {
+        // Keep initial defaults on transient load failure
+      } finally {
+        if (active) setInitialLoading(false);
+      }
+    };
+    void loadInitial();
+    return () => {
+      active = false;
+    };
+  }, [refreshShop]);
 
   const selectedService = useMemo(
     () => services.find((s) => s.id === serviceId) ?? null,
@@ -136,33 +165,18 @@ export function BookingFlow({
     setLoadingSlots(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/availability?date=${encodeURIComponent(dateStr)}`, {
-        cache: 'no-store',
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'โหลดตารางเวลาไม่สำเร็จ');
-      }
-      setAvailability({
-        date: data.date,
-        isClosed: data.isClosed,
-        closedReason: data.closedReason,
-        capacityPerSlot: data.capacityPerSlot,
-        slotIntervalMinutes: data.slotIntervalMinutes ?? shopSettings.slot_interval_minutes,
-        closedWeekdays: Array.isArray(data.closedWeekdays)
-          ? data.closedWeekdays
-          : shopSettings.closed_weekdays,
-        slots: data.slots,
-      });
-      if (Array.isArray(data.closedDates)) {
-        setClosedDates(data.closedDates);
-      }
+      const [availData, closedList] = await Promise.all([
+        getDailyAvailability(dateStr),
+        listClosedDates(),
+      ]);
+      setAvailability(availData);
+      setClosedDates(closedList);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ไม่สามารถตรวจสอบคิวว่างได้');
     } finally {
       setLoadingSlots(false);
     }
-  }, [shopSettings.slot_interval_minutes, shopSettings.closed_weekdays]);
+  }, []);
 
   useEffect(() => {
     if (step === 3) {
@@ -226,31 +240,24 @@ export function BookingFlow({
 
     setSubmitting(true);
     try {
-      const res = await fetch('/api/bookings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          carType,
-          serviceId: selectedService.id,
-          bookingDate: selectedDate,
-          timeSlot: selectedTime,
-          customerName: customerName.trim(),
-          customerPhone: customerPhone.trim(),
-          licensePlate: licensePlate.trim(),
-        }),
+      const booking = await createBooking({
+        carType,
+        serviceId: selectedService.id,
+        bookingDate: selectedDate,
+        timeSlot: selectedTime,
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        licensePlate: licensePlate.trim(),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        if (res.status === 409) {
-          void fetchAvailability(selectedDate);
-        }
-        throw new Error(data.error || 'ไม่สามารถยืนยันการจองได้');
-      }
 
-      setCreatedBooking(data.booking as Booking);
+      setCreatedBooking(booking);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการจอง');
+      const message = err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการจอง';
+      setErrorMsg(message);
+      if (message.includes('เต็มแล้ว') || message.includes('ปิดให้บริการ')) {
+        void fetchAvailability(selectedDate);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -291,7 +298,11 @@ export function BookingFlow({
             เชื่อมต่อโปรเจกต์ Supabase แล้ว — เหลือขั้นตอนสร้างตารางข้อมูล (database.sql)
           </p>
           <p className="mt-1 text-amber-900">
-            กรุณานำโค้ดในไฟล์ <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">database.sql</code> ไปวางและกด Run ใน Supabase SQL Editor เพื่อให้ระบบบันทึกการจองและตั้งค่าจริงได้ทันที
+            กรุณานำโค้ดในไฟล์{' '}
+            <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">
+              database.sql
+            </code>{' '}
+            ไปวางและกด Run ใน Supabase SQL Editor เพื่อให้ระบบบันทึกการจองและตั้งค่าจริงได้ทันที
           </p>
           {sqlEditorUrl && (
             <a
@@ -317,7 +328,13 @@ export function BookingFlow({
               </span>
               {dataMode === 'demo' && (
                 <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">
-                  โหมดทดสอบ (Demo)
+                  โหมดทดสอบ (Local)
+                </span>
+              )}
+              {initialLoading && (
+                <span className="inline-flex items-center gap-1 text-xs text-slate-400">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  กำลังอัปเดตข้อมูลล่าสุด...
                 </span>
               )}
             </div>

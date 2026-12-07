@@ -16,6 +16,12 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import {
+  createService,
+  deleteService,
+  listAllServices,
+  updateService,
+} from '@/lib/client-store';
 import { formatCurrency } from '@/lib/date-utils';
 import {
   SERVICE_CATEGORY_LABELS,
@@ -53,7 +59,8 @@ const EMPTY_FORM: ServiceFormState = {
   is_active: true,
 };
 
-export function ServiceManager({ onUnauthorized }: ServiceManagerProps) {
+export function ServiceManager({ onUnauthorized: _onUnauthorized }: ServiceManagerProps) {
+  void _onUnauthorized;
   const [services, setServices] = useState<ServicePackage[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -72,20 +79,14 @@ export function ServiceManager({ onUnauthorized }: ServiceManagerProps) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/admin/services', { cache: 'no-store' });
-      if (res.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'โหลดแพ็กเกจบริการไม่สำเร็จ');
-      setServices((data.services ?? []) as ServicePackage[]);
+      const list = await listAllServices();
+      setServices(list);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'โหลดแพ็กเกจบริการไม่สำเร็จ');
     } finally {
       setLoading(false);
     }
-  }, [onUnauthorized]);
+  }, []);
 
   useEffect(() => {
     void loadServices();
@@ -141,22 +142,11 @@ export function ServiceManager({ onUnauthorized }: ServiceManagerProps) {
     };
 
     try {
-      const url = editingId
-        ? `/api/admin/services/${encodeURIComponent(editingId)}`
-        : '/api/admin/services';
-      const method = editingId ? 'PATCH' : 'POST';
-
-      const res = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (res.status === 401) {
-        onUnauthorized();
-        return;
+      if (editingId) {
+        await updateService(editingId, payload);
+      } else {
+        await createService(payload);
       }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'บันทึกบริการไม่สำเร็จ');
 
       setShowForm(false);
       setEditingId(null);
@@ -174,17 +164,7 @@ export function ServiceManager({ onUnauthorized }: ServiceManagerProps) {
     setError(null);
     setNotice(null);
     try {
-      const res = await fetch(`/api/admin/services/${encodeURIComponent(svc.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: !svc.is_active }),
-      });
-      if (res.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'เปลี่ยนสถานะบริการไม่สำเร็จ');
+      await updateService(svc.id, { is_active: !svc.is_active });
 
       setNotice(
         !svc.is_active
@@ -206,15 +186,7 @@ export function ServiceManager({ onUnauthorized }: ServiceManagerProps) {
     setConfirmDeleteId(null);
 
     try {
-      const res = await fetch(`/api/admin/services/${encodeURIComponent(svc.id)}`, {
-        method: 'DELETE',
-      });
-      if (res.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ลบบริการไม่สำเร็จ');
+      await deleteService(svc.id);
 
       setNotice(`ลบบริการ "${svc.name}" เรียบร้อยแล้ว`);
       await loadServices();

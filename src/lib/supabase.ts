@@ -1,8 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 export function isSupabaseConfigured(): boolean {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ?? '';
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ?? '';
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').trim();
+  const key = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '').trim();
 
   if (!url || !key) return false;
   if (!url.startsWith('https://')) return false;
@@ -13,7 +13,7 @@ export function isSupabaseConfigured(): boolean {
 }
 
 export function getSupabaseSqlEditorUrl(): string | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ?? '';
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').trim();
   const match = url.match(/^https:\/\/([a-z0-9-]+)\.supabase\.co/i);
   if (!match) return null;
   return `https://supabase.com/dashboard/project/${match[1]}/sql/new`;
@@ -23,8 +23,8 @@ let cachedClient: SupabaseClient | null = null;
 let cachedKeySignature = '';
 
 export function getSupabaseClient(): SupabaseClient {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ?? '';
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ?? '';
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').trim();
+  const key = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '').trim();
   const signature = `${url}|${key}`;
 
   if (!cachedClient || cachedKeySignature !== signature) {

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { AlertCircle, Delete, Loader2, LockKeyhole } from 'lucide-react';
+import { setAdminSession, verifyAdminPin } from '@/lib/client-store';
 
 interface PinLoginProps {
   shopName: string;
@@ -22,15 +23,11 @@ export function PinLogin({ shopName, onSuccess }: PinLoginProps) {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/admin/auth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: pinToSubmit }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'รหัส PIN ไม่ถูกต้อง');
+      const ok = await verifyAdminPin(pinToSubmit);
+      if (!ok) {
+        throw new Error('รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่');
       }
+      setAdminSession();
       onSuccess();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'เข้าสู่ระบบไม่สำเร็จ');

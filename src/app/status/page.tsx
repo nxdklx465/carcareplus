@@ -1,14 +1,8 @@
 import { Suspense } from 'react';
 import { Loader2 } from 'lucide-react';
 import { StatusChecker } from '@/components/status/StatusChecker';
-import { getPublicShopSettings } from '@/lib/data-store';
-import { DEFAULT_SHOP_SETTINGS } from '@/lib/shop-info';
 
-export const dynamic = 'force-dynamic';
-
-export default async function StatusPage() {
-  const shop = await getPublicShopSettings().catch(() => DEFAULT_SHOP_SETTINGS);
-
+export default function StatusPage() {
   return (
     <Suspense
       fallback={
@@ -18,7 +12,7 @@ export default async function StatusPage() {
         </div>
       }
     >
-      <StatusChecker shop={shop} />
+      <StatusChecker />
     </Suspense>
   );
 }

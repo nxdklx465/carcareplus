@@ -63,12 +63,18 @@
 
 ---
 
-## ขั้นตอนที่ 3: นำโปรเจกต์ขึ้น Vercel (Deploy ออนไลน์ฟรี)
+## ขั้นตอนที่ 3: นำโปรเจกต์ขึ้น GitHub Pages (ออนไลน์ฟรี 100%)
 
-1. อัปโหลดโค้ดขึ้น GitHub Repository ของคุณ
-2. เข้าสู่ระบบที่ [https://vercel.com](https://vercel.com) แล้วกด **Add New... → Project**
-3. เลือก Repository แล้วเพิ่ม **Environment Variables** ทั้ง 3 ตัว:
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `ADMIN_PIN`
-4. กด **Deploy** รอ 1–2 นาที ก็พร้อมใช้งานออนไลน์ทันที
+โปรเจกต์ตั้งค่า `output: 'export'` และมี GitHub Actions Workflow ([`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml)) พร้อมใช้งานไว้แล้ว:
+
+1. สร้าง Repository ใหม่บน GitHub (เช่น `lek-carcare`)
+2. Push โค้ดจากเครื่องขึ้น GitHub:
+   ```bash
+   git remote add origin https://github.com/<USERNAME>/<REPO_NAME>.git
+   git push -u origin main
+   ```
+3. เปิด GitHub Repository ของคุณ → ไปที่ **Settings** → **Pages**
+4. ในหัวข้อ **Build and deployment → Source** เลือก **GitHub Actions**
+5. รอประมาณ 1–2 นาที GitHub Actions จะ Build และเผยแพร่เว็บไซต์ออนไลน์ให้ทันที (ลิงก์จะเป็น `https://<USERNAME>.github.io/<REPO_NAME>/`)
+
+> *(เสริม)* หากต้องการเปลี่ยนค่า Supabase URL/Key ภายหลัง สามารถเพิ่มใน **Settings → Secrets and variables → Actions → Variables** ชื่อ `NEXT_PUBLIC_SUPABASE_URL` และ `NEXT_PUBLIC_SUPABASE_ANON_KEY` ได้เลย

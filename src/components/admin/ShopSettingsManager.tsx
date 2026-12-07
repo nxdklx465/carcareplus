@@ -15,6 +15,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  addClosedDate,
+  changeAdminPin,
+  getPublicShopSettings,
+  listClosedDates,
+  removeClosedDate,
+  updateShopSettings,
+} from '@/lib/client-store';
+import {
   THAI_WEEKDAYS_FULL,
   formatThaiDate,
   generateTimeSlots,
@@ -39,9 +47,10 @@ const WEEKDAY_BUTTONS = [
 ];
 
 export function ShopSettingsManager({
-  onUnauthorized,
+  onUnauthorized: _onUnauthorized,
   onSettingsUpdated,
 }: ShopSettingsManagerProps) {
+  void _onUnauthorized;
   const [loading, setLoading] = useState(true);
 
   const [shopName, setShopName] = useState('');
@@ -76,15 +85,7 @@ export function ShopSettingsManager({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/admin/settings', { cache: 'no-store' });
-      if (res.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'โหลดการตั้งค่าร้านไม่สำเร็จ');
-
-      const s = data.settings as PublicShopSettings;
+      const [s, closedList] = await Promise.all([getPublicShopSettings(), listClosedDates()]);
       setShopName(s.shop_name);
       setShopAddress(s.shop_address);
       setShopPhone(s.shop_phone);
@@ -95,13 +96,13 @@ export function ShopSettingsManager({
       setSlotInterval(s.slot_interval_minutes);
       setCapacity(s.capacity_per_slot);
       setClosedWeekdays(s.closed_weekdays ?? [1]);
-      setClosedDates((data.closedDates ?? []) as ClosedDate[]);
+      setClosedDates(closedList);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'โหลดการตั้งค่าร้านไม่สำเร็จ');
     } finally {
       setLoading(false);
     }
-  }, [onUnauthorized]);
+  }, []);
 
   useEffect(() => {
     void loadSettings();
@@ -119,25 +120,15 @@ export function ShopSettingsManager({
     setError(null);
 
     try {
-      const res = await fetch('/api/admin/settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          shop_name: shopName,
-          shop_address: shopAddress,
-          shop_phone: shopPhone,
-          google_maps_url: googleMapsUrl,
-          business_hours_text: businessHoursText,
-        }),
+      const updated = await updateShopSettings({
+        shop_name: shopName,
+        shop_address: shopAddress,
+        shop_phone: shopPhone,
+        google_maps_url: googleMapsUrl,
+        business_hours_text: businessHoursText,
       });
-      if (res.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'บันทึกข้อมูลร้านไม่สำเร็จ');
 
-      onSettingsUpdated(data.settings as PublicShopSettings);
+      onSettingsUpdated(updated);
       setNotice('บันทึกข้อมูลร้านค้าเรียบร้อยแล้ว (อัปเดตหน้าเว็บลูกค้าทันที)');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'บันทึกข้อมูลร้านไม่สำเร็จ');
@@ -152,25 +143,15 @@ export function ShopSettingsManager({
     setError(null);
 
     try {
-      const res = await fetch('/api/admin/settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          slot_start_time: slotStartTime,
-          slot_end_time: slotEndTime,
-          slot_interval_minutes: slotInterval,
-          capacity_per_slot: capacity,
-          closed_weekdays: closedWeekdays,
-        }),
+      const updated = await updateShopSettings({
+        slot_start_time: slotStartTime,
+        slot_end_time: slotEndTime,
+        slot_interval_minutes: slotInterval,
+        capacity_per_slot: capacity,
+        closed_weekdays: closedWeekdays,
       });
-      if (res.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'บันทึกการตั้งค่าเวลาจองไม่สำเร็จ');
 
-      onSettingsUpdated(data.settings as PublicShopSettings);
+      onSettingsUpdated(updated);
       setNotice('บันทึกเวลาเปิดรับคิว ช่องจอด และวันหยุดประจำสัปดาห์เรียบร้อยแล้ว');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
@@ -191,20 +172,7 @@ export function ShopSettingsManager({
     setNotice(null);
     setError(null);
     try {
-      const res = await fetch('/api/admin/closed-dates', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          date: newClosedDate,
-          reason: newClosedReason.trim() || 'วันหยุดร้าน',
-        }),
-      });
-      if (res.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ปิดรับคิวไม่สำเร็จ');
+      await addClosedDate(newClosedDate, newClosedReason.trim() || 'วันหยุดร้าน');
 
       setNotice(`ปิดรับคิววันที่ ${formatThaiDate(newClosedDate, 'short')} เรียบร้อยแล้ว`);
       await loadSettings();
@@ -219,15 +187,7 @@ export function ShopSettingsManager({
     setNotice(null);
     setError(null);
     try {
-      const res = await fetch(`/api/admin/closed-dates?date=${encodeURIComponent(dateStr)}`, {
-        method: 'DELETE',
-      });
-      if (res.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'ยกเลิกวันหยุดไม่สำเร็จ');
+      await removeClosedDate(dateStr);
 
       setNotice(`ยกเลิกวันหยุด ${formatThaiDate(dateStr, 'short')} แล้ว`);
       await loadSettings();
@@ -248,20 +208,7 @@ export function ShopSettingsManager({
 
     setSavingPin(true);
     try {
-      const res = await fetch('/api/admin/pin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          currentPin: currentPin.trim(),
-          newPin: newPin.trim(),
-        }),
-      });
-      if (res.status === 401) {
-        onUnauthorized();
-        return;
-      }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'เปลี่ยนรหัส PIN ไม่สำเร็จ');
+      await changeAdminPin(currentPin.trim(), newPin.trim());
 
       setCurrentPin('');
       setNewPin('');
