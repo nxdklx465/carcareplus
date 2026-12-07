@@ -221,3 +221,28 @@ export function generateBookingCode(dateStr: string): string {
   const rand = Math.floor(1000 + Math.random() * 9000);
   return `CC-${mmdd}-${rand}`;
 }
+
+export function canCustomerCancelBooking(bookingDate: string, timeSlot: string): boolean {
+  if (!isValidDateString(bookingDate) || !isValidTimeString(timeSlot)) return false;
+  const today = getTodayBangkok();
+  if (bookingDate < today) return false;
+  if (bookingDate > today) return true;
+  return slotToMinutes(timeSlot) - getCurrentMinutesBangkok() >= 120;
+}
+
+export function getDateRangeBangkok(preset: 'today' | '7d' | 'month' | 'all'): {
+  fromDate: string | null;
+  toDate: string;
+} {
+  const today = getTodayBangkok();
+  if (preset === 'today') {
+    return { fromDate: today, toDate: today };
+  }
+  if (preset === '7d') {
+    return { fromDate: addDays(today, -6), toDate: today };
+  }
+  if (preset === 'month') {
+    return { fromDate: `${today.slice(0, 7)}-01`, toDate: today };
+  }
+  return { fromDate: null, toDate: today };
+}

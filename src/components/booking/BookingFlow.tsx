@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CalendarClock,
+  Camera,
   Car,
   CarFront,
   Check,
@@ -13,6 +14,7 @@ import {
   Clock,
   Loader2,
   MapPin,
+  MessageSquareText,
   Navigation,
   Phone,
   PhoneCall,
@@ -30,6 +32,7 @@ import {
   isSupabaseSchemaReady,
   listActiveServices,
   listClosedDates,
+  listGalleryItems,
 } from '@/lib/client-store';
 import {
   formatCurrency,
@@ -49,6 +52,7 @@ import {
   type CarType,
   type ClosedDate,
   type DailyAvailability,
+  type GalleryItem,
   type ServiceCategory,
   type ServicePackage,
   type StoreAnnouncement,
@@ -88,6 +92,7 @@ export function BookingFlow() {
   const [step, setStep] = useState<number>(1);
   const [services, setServices] = useState<ServicePackage[]>(INITIAL_SERVICES);
   const [closedDates, setClosedDates] = useState<ClosedDate[]>([]);
+  const [galleryItems, setGalleryItems] = useState<GalleryItem[]>([]);
   const [announcement, setAnnouncement] = useState<StoreAnnouncement>(DEFAULT_ANNOUNCEMENT);
   const [supabaseReady, setSupabaseReady] = useState(true);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -95,13 +100,14 @@ export function BookingFlow() {
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
 
   const [carType, setCarType] = useState<CarType | null>(null);
-  const [serviceId, setServiceId] = useState<string | null>(null);
+  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayBangkok());
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
 
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [licensePlate, setLicensePlate] = useState('');
+  const [customerNote, setCustomerNote] = useState('');
 
   const [availability, setAvailability] = useState<DailyAvailability | null>(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -113,20 +119,22 @@ export function BookingFlow() {
     let active = true;
     const loadInitial = async () => {
       try {
-        const [svcList, closedList, ann, ready] = await Promise.all([
+        const [svcList, closedList, ann, ready, gallery] = await Promise.all([
           listActiveServices(),
           listClosedDates(),
           getAnnouncement(),
           isSupabaseSchemaReady(),
+          listGalleryItems(),
         ]);
         if (!active) return;
         setServices(svcList);
         setClosedDates(closedList);
         setAnnouncement(ann);
         setSupabaseReady(ready);
+        setGalleryItems(gallery);
         await refreshShop();
       } catch {
-        // Keep initial defaults on transient load failure
+        // Keep defaults
       } finally {
         if (active) setInitialLoading(false);
       }
@@ -137,9 +145,9 @@ export function BookingFlow() {
     };
   }, [refreshShop]);
 
-  const selectedService = useMemo(
-    () => services.find((s) => s.id === serviceId) ?? null,
-    [services, serviceId],
+  const selectedServices = useMemo(
+    () => services.filter((s) => selectedServiceIds.includes(s.id)),
+    [services, selectedServiceIds],
   );
 
   const carcareCount = useMemo(
@@ -156,37 +164,56 @@ export function BookingFlow() {
     return services.filter((s) => s.category === categoryFilter);
   }, [services, categoryFilter]);
 
-  const computedPrice = useMemo(() => {
-    if (!selectedService || !carType) return null;
-    return getServicePrice(selectedService, carType);
-  }, [selectedService, carType]);
+  const totalPrice = useMemo(() => {
+    if (selectedServices.length === 0 || !carType) return null;
+    return selectedServices.reduce((sum, svc) => sum + getServicePrice(svc, carType), 0);
+  }, [selectedServices, carType]);
 
-  const fetchAvailability = useCallback(async (dateStr: string) => {
-    setLoadingSlots(true);
-    setErrorMsg(null);
-    try {
-      const [availData, closedList] = await Promise.all([
-        getDailyAvailability(dateStr),
-        listClosedDates(),
-      ]);
-      setAvailability(availData);
-      setClosedDates(closedList);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'ไม่สามารถตรวจสอบคิวว่างได้');
-    } finally {
-      setLoadingSlots(false);
-    }
-  }, []);
+  const totalDuration = useMemo(() => {
+    return selectedServices.reduce((sum, svc) => sum + svc.duration_minutes, 0);
+  }, [selectedServices]);
+
+  const combinedServiceNames = useMemo(() => {
+    return selectedServices.map((s) => s.name).join(' + ');
+  }, [selectedServices]);
+
+  const fetchAvailability = useCallback(
+    async (dateStr: string, durationMins: number) => {
+      setLoadingSlots(true);
+      setErrorMsg(null);
+      try {
+        const [availData, closedList] = await Promise.all([
+          getDailyAvailability(dateStr, durationMins),
+          listClosedDates(),
+        ]);
+        setAvailability(availData);
+        setClosedDates(closedList);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'ไม่สามารถตรวจสอบคิวว่างได้');
+      } finally {
+        setLoadingSlots(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (step === 3) {
-      void fetchAvailability(selectedDate);
+      void fetchAvailability(selectedDate, totalDuration);
     }
-  }, [step, selectedDate, fetchAvailability]);
+  }, [step, selectedDate, totalDuration, fetchAvailability]);
 
   const handleSelectCarType = (type: CarType) => {
     setCarType(type);
     setErrorMsg(null);
+  };
+
+  const toggleServiceSelection = (id: string) => {
+    setErrorMsg(null);
+    setSelectedTime(null);
+    setSelectedServiceIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
   };
 
   const handleSelectDate = (dateStr: string) => {
@@ -205,8 +232,8 @@ export function BookingFlow() {
       setStep(2);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (step === 2) {
-      if (!selectedService) {
-        setErrorMsg('กรุณาเลือกบริการที่ต้องการ');
+      if (selectedServices.length === 0) {
+        setErrorMsg('กรุณาเลือกบริการอย่างน้อย 1 รายการ');
         return;
       }
       setStep(3);
@@ -225,7 +252,7 @@ export function BookingFlow() {
     if (e) e.preventDefault();
     setErrorMsg(null);
 
-    if (!carType || !selectedService || !selectedTime) {
+    if (!carType || selectedServices.length === 0 || !selectedTime) {
       setErrorMsg('ข้อมูลการจองยังไม่ครบถ้วน กรุณาตรวจสอบอีกครั้ง');
       return;
     }
@@ -242,12 +269,14 @@ export function BookingFlow() {
     try {
       const booking = await createBooking({
         carType,
-        serviceId: selectedService.id,
+        serviceIds: selectedServiceIds,
         bookingDate: selectedDate,
         timeSlot: selectedTime,
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         licensePlate: licensePlate.trim(),
+        customerNote: customerNote.trim(),
+        bookingSource: 'online',
       });
 
       setCreatedBooking(booking);
@@ -255,8 +284,8 @@ export function BookingFlow() {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการจอง';
       setErrorMsg(message);
-      if (message.includes('เต็มแล้ว') || message.includes('ปิดให้บริการ')) {
-        void fetchAvailability(selectedDate);
+      if (message.includes('เต็ม') || message.includes('ปิดให้บริการ')) {
+        void fetchAvailability(selectedDate, totalDuration);
       }
     } finally {
       setSubmitting(false);
@@ -267,13 +296,14 @@ export function BookingFlow() {
     setCreatedBooking(null);
     setStep(1);
     setCarType(null);
-    setServiceId(null);
+    setSelectedServiceIds([]);
     setCategoryFilter('all');
     setSelectedDate(getTodayBangkok());
     setSelectedTime(null);
     setCustomerName('');
     setCustomerPhone('');
     setLicensePlate('');
+    setCustomerNote('');
     setErrorMsg(null);
   };
 
@@ -286,6 +316,9 @@ export function BookingFlow() {
       />
     );
   }
+
+  const slotInterval = availability?.slotIntervalMinutes ?? shopSettings.slot_interval_minutes;
+  const neededSpan = totalDuration > 0 ? Math.max(1, Math.ceil(totalDuration / slotInterval)) : 1;
 
   return (
     <div className="mx-auto max-w-4xl px-4 pb-32 pt-5 sm:pb-16 sm:pt-7">
@@ -326,6 +359,12 @@ export function BookingFlow() {
                 <span className="h-2 w-2 rounded-full bg-emerald-500" />
                 {shopSettings.business_hours_text}
               </span>
+              {shopSettings.loyalty_enabled && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-[#1D4ED8]">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  สะสมแต้มครบ {shopSettings.loyalty_target} ครั้ง ฟรี 1 ครั้ง
+                </span>
+              )}
               {dataMode === 'demo' && (
                 <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">
                   โหมดทดสอบ (Local)
@@ -384,8 +423,9 @@ export function BookingFlow() {
             const canJump =
               item.num === 1 ||
               (item.num === 2 && Boolean(carType)) ||
-              (item.num === 3 && Boolean(carType && selectedService)) ||
-              (item.num === 4 && Boolean(carType && selectedService && selectedTime));
+              (item.num === 3 && Boolean(carType && selectedServices.length > 0)) ||
+              (item.num === 4 &&
+                Boolean(carType && selectedServices.length > 0 && selectedTime));
 
             return (
               <button
@@ -434,71 +474,128 @@ export function BookingFlow() {
 
       {/* STEP 1: Select Car Type */}
       {step === 1 && (
-        <section className="space-y-4">
-          <div>
-            <h2 className="text-lg font-bold text-[#0F172A] sm:text-xl">
-              1. เลือกประเภทรถของคุณ
-            </h2>
-            <p className="mt-0.5 text-sm text-slate-500">
-              ราคาบริการล้างรถและประดับยนต์จะคำนวณตามขนาดรถของคุณโดยอัตโนมัติ
-            </p>
-          </div>
+        <div className="space-y-8">
+          <section className="space-y-4">
+            <div>
+              <h2 className="text-lg font-bold text-[#0F172A] sm:text-xl">
+                1. เลือกประเภทรถของคุณ
+              </h2>
+              <p className="mt-0.5 text-sm text-slate-500">
+                ราคาบริการล้างรถและประดับยนต์จะคำนวณตามขนาดรถของคุณโดยอัตโนมัติ
+              </p>
+            </div>
 
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-            {CAR_TYPES.map((item) => {
-              const isSelected = carType === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleSelectCarType(item.id)}
-                  className={`group flex min-h-[116px] items-start gap-4 rounded-2xl border p-5 text-left transition-all ${
-                    isSelected
-                      ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-1 ring-[#1D4ED8]'
-                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
-                  }`}
-                >
-                  <div
-                    className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border transition-colors ${
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              {CAR_TYPES.map((item) => {
+                const isSelected = carType === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectCarType(item.id)}
+                    className={`group flex min-h-[116px] items-start gap-4 rounded-2xl border p-5 text-left transition-all ${
                       isSelected
-                        ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                        : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A] group-hover:bg-white'
+                        ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-1 ring-[#1D4ED8]'
+                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
                     }`}
                   >
-                    <CarIcon type={item.id} className="h-6 w-6" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-base font-bold text-[#0F172A]">{item.label}</h3>
-                      {isSelected && (
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#1D4ED8] text-white">
-                          <Check className="h-3.5 w-3.5" />
-                        </span>
+                    <div
+                      className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border transition-colors ${
+                        isSelected
+                          ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                          : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A] group-hover:bg-white'
+                      }`}
+                    >
+                      <CarIcon type={item.id} className="h-6 w-6" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-base font-bold text-[#0F172A]">{item.label}</h3>
+                        {isSelected && (
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#1D4ED8] text-white">
+                            <Check className="h-3.5 w-3.5" />
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-sm text-slate-600">{item.subtitle}</p>
+                      <p className="mt-1.5 text-xs font-medium text-slate-400">
+                        เช่น {item.examples}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Shop Gallery Showcase */}
+          {galleryItems.length > 0 && (
+            <section className="space-y-4">
+              <div className="flex items-center gap-2">
+                <Camera className="h-5 w-5 text-[#1D4ED8]" />
+                <div>
+                  <h2 className="text-lg font-bold text-[#0F172A]">ผลงานจริงจากทางร้าน</h2>
+                  <p className="text-xs text-slate-500">
+                    ตัวอย่างงานล้างเคลือบสี ขัดโคมไฟหน้า และงานประดับยนต์
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
+                {galleryItems.map((item) => (
+                  <article
+                    key={item.id}
+                    className="overflow-hidden rounded-2xl border border-slate-200 bg-white"
+                  >
+                    <div className="aspect-[4/3] w-full bg-slate-100">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={item.image_data}
+                        alt={item.title}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="p-4">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                          item.category === 'accessories'
+                            ? 'border-blue-200 bg-blue-50 text-[#1D4ED8]'
+                            : 'border-slate-200 bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {SERVICE_CATEGORY_LABELS[item.category]}
+                      </span>
+                      <h3 className="mt-2 text-base font-bold text-[#0F172A]">{item.title}</h3>
+                      {item.description && (
+                        <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                          {item.description}
+                        </p>
                       )}
                     </div>
-                    <p className="mt-1 text-sm text-slate-600">{item.subtitle}</p>
-                    <p className="mt-1.5 text-xs font-medium text-slate-400">
-                      เช่น {item.examples}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
       )}
 
-      {/* STEP 2: Select Service Package */}
+      {/* STEP 2: Multi-Service Selection */}
       {step === 2 && carType && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-bold text-[#0F172A] sm:text-xl">
-                2. เลือกแพ็กเกจบริการ
+                2. เลือกแพ็กเกจบริการ (เลือกได้มากกว่า 1 รายการ)
               </h2>
               <p className="mt-0.5 text-sm text-slate-500">
                 แสดงราคาสำหรับ{' '}
                 <span className="font-semibold text-[#1D4ED8]">{CAR_TYPE_LABELS[carType]}</span>
+                {selectedServices.length > 0 && (
+                  <span className="ml-2 font-semibold text-emerald-700 tabular-nums">
+                    • เลือกแล้ว {selectedServices.length} รายการ (~{totalDuration} นาที)
+                  </span>
+                )}
               </p>
             </div>
             <button
@@ -563,17 +660,14 @@ export function BookingFlow() {
             <div className="space-y-3.5">
               {filteredServices.map((service) => {
                 const price = getServicePrice(service, carType);
-                const isSelected = serviceId === service.id;
+                const isSelected = selectedServiceIds.includes(service.id);
                 const isAccessories = service.category === 'accessories';
 
                 return (
                   <button
                     key={service.id}
                     type="button"
-                    onClick={() => {
-                      setServiceId(service.id);
-                      setErrorMsg(null);
-                    }}
+                    onClick={() => toggleServiceSelection(service.id)}
                     className={`w-full rounded-2xl border p-5 text-left transition-all ${
                       isSelected
                         ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-1 ring-[#1D4ED8]'
@@ -619,11 +713,15 @@ export function BookingFlow() {
                           <span className="text-2xl font-bold text-[#1D4ED8] tabular-nums">
                             ฿{formatCurrency(price)}
                           </span>
-                          {isSelected && (
-                            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#1D4ED8] text-white">
-                              <Check className="h-4 w-4" />
-                            </span>
-                          )}
+                          <span
+                            className={`flex h-7 w-7 items-center justify-center rounded-full border ${
+                              isSelected
+                                ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                                : 'border-slate-300 bg-white text-transparent'
+                            }`}
+                          >
+                            <Check className="h-4 w-4" />
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -649,7 +747,7 @@ export function BookingFlow() {
         </section>
       )}
 
-      {/* STEP 3: Select Date & Real-Time Slots */}
+      {/* STEP 3: Select Date & Real-Time Multi-Slot Check */}
       {step === 3 && (
         <section className="space-y-6">
           <div>
@@ -687,7 +785,7 @@ export function BookingFlow() {
               </div>
               <button
                 type="button"
-                onClick={() => void fetchAvailability(selectedDate)}
+                onClick={() => void fetchAvailability(selectedDate, totalDuration)}
                 disabled={loadingSlots}
                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
               >
@@ -699,6 +797,12 @@ export function BookingFlow() {
                 <span>อัปเดตคิวว่าง</span>
               </button>
             </div>
+
+            {neededSpan > 1 && !availability?.isClosed && (
+              <div className="mb-3 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs font-semibold text-[#1D4ED8] sm:text-sm tabular-nums">
+                บริการที่เลือกใช้เวลารวม ~{totalDuration} นาที ระบบจะล็อกเวลาต่อเนื่องให้ {neededSpan} รอบเวลาอัตโนมัติ
+              </div>
+            )}
 
             {loadingSlots && !availability ? (
               <div className="flex items-center justify-center py-12 text-sm text-slate-500">
@@ -721,7 +825,7 @@ export function BookingFlow() {
                   const isSelected = selectedTime === slot.time;
 
                   let statusLabel = `ว่าง ${slot.remaining} คิว`;
-                  if (slot.status === 'full') statusLabel = 'เต็มแล้ว';
+                  if (slot.status === 'full') statusLabel = 'เต็ม / ไม่พอ';
                   if (slot.status === 'closed') statusLabel = 'ปิดให้บริการ';
                   if (slot.status === 'past') statusLabel = 'เลยเวลา';
 
@@ -765,8 +869,8 @@ export function BookingFlow() {
         </section>
       )}
 
-      {/* STEP 4: Contact Form & Final Review */}
-      {step === 4 && carType && selectedService && selectedTime && (
+      {/* STEP 4: Contact Form + Note + Final Review */}
+      {step === 4 && carType && selectedServices.length > 0 && selectedTime && (
         <section className="grid grid-cols-1 gap-6 lg:grid-cols-5">
           <form onSubmit={handleConfirmBooking} className="space-y-4 lg:col-span-3">
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
@@ -804,7 +908,8 @@ export function BookingFlow() {
                     htmlFor="customerPhone"
                     className="mb-1.5 block text-sm font-semibold text-[#0F172A]"
                   >
-                    เบอร์โทรศัพท์ (ใช้เช็กสถานะคิว) <span className="text-rose-600">*</span>
+                    เบอร์โทรศัพท์ (ใช้เช็กสถานะและสะสมแต้ม){' '}
+                    <span className="text-rose-600">*</span>
                   </label>
                   <div className="relative">
                     <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
@@ -837,6 +942,27 @@ export function BookingFlow() {
                       onChange={(e) => setLicensePlate(e.target.value)}
                       placeholder="เช่น กข 1234 นครปฐม"
                       className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8] focus:bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="customerNote"
+                    className="mb-1.5 block text-sm font-semibold text-[#0F172A]"
+                  >
+                    หมายเหตุถึงช่าง{' '}
+                    <span className="text-xs font-normal text-slate-400">(ไม่บังคับ)</span>
+                  </label>
+                  <div className="relative">
+                    <MessageSquareText className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-slate-400" />
+                    <textarea
+                      id="customerNote"
+                      rows={2}
+                      value={customerNote}
+                      onChange={(e) => setCustomerNote(e.target.value)}
+                      placeholder="เช่น นำกล้องหน้ารถมาเอง / มีคราบยางมะตอยด้านข้าง"
+                      className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] py-3 pl-11 pr-4 text-base text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8] focus:bg-white"
                     />
                   </div>
                 </div>
@@ -895,9 +1021,9 @@ export function BookingFlow() {
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <dt className="text-slate-500">บริการ</dt>
+                  <dt className="text-slate-500">บริการ ({selectedServices.length})</dt>
                   <dd className="text-right font-semibold text-[#0F172A]">
-                    {selectedService.name}
+                    {combinedServiceNames}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-3">
@@ -909,7 +1035,7 @@ export function BookingFlow() {
                 <div className="flex justify-between gap-3">
                   <dt className="text-slate-500">เวลา</dt>
                   <dd className="text-right font-semibold text-[#0F172A] tabular-nums">
-                    {selectedTime} น. (~{selectedService.duration_minutes} นาที)
+                    {selectedTime} น. (~{totalDuration} นาที)
                   </dd>
                 </div>
               </dl>
@@ -919,7 +1045,7 @@ export function BookingFlow() {
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium text-slate-600">ยอดประมาณการ</span>
                 <span className="text-2xl font-bold text-[#1D4ED8] tabular-nums">
-                  ฿{computedPrice !== null ? formatCurrency(computedPrice) : '0'}
+                  ฿{totalPrice !== null ? formatCurrency(totalPrice) : '0'}
                 </span>
               </div>
               <p className="mt-1 text-xs text-slate-400">
@@ -954,7 +1080,10 @@ export function BookingFlow() {
             onClick={handleNextStep}
             className="inline-flex min-h-[52px] items-center gap-2 rounded-2xl bg-[#1D4ED8] px-7 py-3 text-base font-semibold text-white transition-colors hover:bg-[#1E40AF]"
           >
-            <span>ถัดไป</span>
+            <span>
+              ถัดไป
+              {step === 2 && totalPrice !== null ? ` (฿${formatCurrency(totalPrice)})` : ''}
+            </span>
             <ArrowRight className="h-5 w-5" />
           </button>
         </div>
@@ -978,13 +1107,13 @@ export function BookingFlow() {
           )}
 
           <div className="min-w-0 flex-1">
-            {computedPrice !== null ? (
+            {totalPrice !== null ? (
               <div>
                 <p className="truncate text-xs font-medium text-slate-500">
-                  {selectedService?.name}
+                  {selectedServices.length} บริการ • ~{totalDuration} นาที
                 </p>
                 <p className="text-lg font-bold text-[#1D4ED8] tabular-nums">
-                  ฿{formatCurrency(computedPrice)}
+                  ฿{formatCurrency(totalPrice)}
                 </p>
               </div>
             ) : carType ? (

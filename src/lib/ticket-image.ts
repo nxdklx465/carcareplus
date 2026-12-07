@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import { CAR_TYPE_LABELS, type Booking, type PublicShopSettings } from '@/types/booking';
 import { formatCurrency, formatPhoneDisplay, formatThaiDate } from './date-utils';
 import { DEFAULT_SHOP_SETTINGS } from './shop-info';
@@ -33,7 +34,7 @@ export async function downloadBookingTicketPng(
   }
 
   const width = 840;
-  const height = 1180;
+  const height = 1220;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -87,21 +88,43 @@ export async function downloadBookingTicketPng(
   ctx.font = `500 18px ${fontFamily}`;
   ctx.fillText(`โทร. ${shop.shop_phone} • ${shop.business_hours_text}`, cardX + 40, cardY + 150);
 
-  const codeBoxY = cardY + 206;
+  // Booking code box + embedded QR code
+  const codeBoxY = cardY + 204;
   ctx.fillStyle = '#F8FAFC';
-  drawRoundedRect(ctx, cardX + 40, codeBoxY, cardW - 80, 122, 18);
+  drawRoundedRect(ctx, cardX + 40, codeBoxY, cardW - 80, 148, 18);
   ctx.fill();
   ctx.strokeStyle = '#E2E8F0';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
   ctx.fillStyle = '#64748B';
-  ctx.font = `500 22px ${fontFamily}`;
-  ctx.fillText('รหัสคิวของคุณ', cardX + 68, codeBoxY + 44);
+  ctx.font = `500 21px ${fontFamily}`;
+  ctx.fillText('รหัสคิวของคุณ', cardX + 68, codeBoxY + 46);
 
   ctx.fillStyle = '#0F172A';
-  ctx.font = `700 44px ${fontFamily}`;
-  ctx.fillText(booking.booking_code, cardX + 68, codeBoxY + 96);
+  ctx.font = `700 42px ${fontFamily}`;
+  ctx.fillText(booking.booking_code, cardX + 68, codeBoxY + 98);
+
+  ctx.fillStyle = '#1D4ED8';
+  ctx.font = `600 16px ${fontFamily}`;
+  ctx.fillText('สแกน QR เพื่อเช็กสถานะรถ →', cardX + 68, codeBoxY + 130);
+
+  // Render scannable QR code on the right of the code box
+  const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/+$/, '');
+  const origin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://nxdklx465.github.io';
+  const statusUrl = `${origin}${basePath}/status/?phone=${encodeURIComponent(booking.customer_phone)}&code=${encodeURIComponent(booking.booking_code)}`;
+  try {
+    const qrCanvas = document.createElement('canvas');
+    await QRCode.toCanvas(qrCanvas, statusUrl, {
+      width: 118,
+      margin: 1,
+      color: { dark: '#0F172A', light: '#FFFFFF' },
+    });
+    ctx.drawImage(qrCanvas, cardX + cardW - 178, codeBoxY + 15, 118, 118);
+  } catch {
+    // Skip QR on unexpected canvas error
+  }
 
   const rows: Array<{ label: string; value: string }> = [
     { label: 'วันที่รับบริการ', value: formatThaiDate(booking.booking_date, 'long') },
@@ -113,17 +136,18 @@ export async function downloadBookingTicketPng(
     { label: 'ทะเบียนรถ', value: booking.license_plate || '-' },
   ];
 
-  let y = codeBoxY + 178;
+  let y = codeBoxY + 196;
   for (const row of rows) {
     ctx.fillStyle = '#64748B';
-    ctx.font = `500 21px ${fontFamily}`;
+    ctx.font = `500 20px ${fontFamily}`;
     ctx.fillText(row.label, cardX + 40, y);
 
     ctx.fillStyle = '#0F172A';
-    ctx.font = `600 25px ${fontFamily}`;
-    ctx.fillText(row.value, cardX + 40, y + 34);
+    ctx.font = `600 24px ${fontFamily}`;
+    const clipped = row.value.length > 44 ? `${row.value.slice(0, 42)}...` : row.value;
+    ctx.fillText(clipped, cardX + 40, y + 32);
 
-    y += 74;
+    y += 72;
   }
 
   const dashY = cardY + cardH - 216;

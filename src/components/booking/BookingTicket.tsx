@@ -11,6 +11,7 @@ import {
   Copy,
   Download,
   MapPin,
+  MessageSquareText,
   Navigation,
   Phone,
   PhoneCall,
@@ -73,7 +74,7 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
         </div>
         <h1 className="text-2xl font-bold text-[#0F172A]">จองคิวสำเร็จเรียบร้อย</h1>
         <p className="mt-1 text-sm text-slate-600">
-          บันทึกภาพตั๋วคิวหรือคัดลอกลิงก์ไว้เช็กสถานะรถได้ตลอดเวลา
+          กดบันทึกรูปตั๋วคิว (มี QR Code สแกนเช็กสถานะรถได้ทันที) หรือคัดลอกลิงก์เก็บไว้
         </p>
       </div>
 
@@ -149,6 +150,18 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
                 {booking.customer_name} • {formatPhoneDisplay(booking.customer_phone)}
               </dd>
             </div>
+
+            {booking.customer_note?.trim() && (
+              <div className="flex items-start justify-between gap-4">
+                <dt className="flex items-center gap-2 text-slate-500">
+                  <MessageSquareText className="h-4 w-4 shrink-0 text-slate-400" />
+                  <span>หมายเหตุ</span>
+                </dt>
+                <dd className="text-right font-medium text-[#0F172A]">
+                  {booking.customer_note}
+                </dd>
+              </div>
+            )}
           </dl>
 
           <div className="my-5 border-t border-dashed border-slate-300" />

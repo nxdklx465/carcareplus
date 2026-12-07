@@ -1,6 +1,7 @@
 import type {
   Booking,
   ClosedDate,
+  GalleryItem,
   ServicePackage,
   ShopSettings,
   StoreAnnouncement,
@@ -13,6 +14,7 @@ export interface DemoStoreState {
   shop_settings: ShopSettings;
   announcement: StoreAnnouncement;
   closed_dates: ClosedDate[];
+  gallery_items: GalleryItem[];
   bookings: Booking[];
 }
 
@@ -187,6 +189,9 @@ export function createInitialDemoState(): DemoStoreState {
     services: INITIAL_SERVICES,
     shop_settings: {
       ...DEFAULT_SHOP_SETTINGS,
+      telegram_enabled: false,
+      telegram_bot_token: '',
+      telegram_chat_id: '',
       admin_pin: null,
       updated_at: nowIso,
     },
@@ -195,6 +200,7 @@ export function createInitialDemoState(): DemoStoreState {
       updated_at: nowIso,
     },
     closed_dates: [],
+    gallery_items: [],
     bookings: [
       {
         id: 'demo-booking-1',

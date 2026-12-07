@@ -5,13 +5,17 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   AlertCircle,
+  Award,
+  Ban,
   Calendar,
   CarFront,
+  Check,
   CheckCircle2,
   Clock,
   Droplets,
   Loader2,
   MapPin,
+  MessageSquareText,
   Navigation,
   Phone,
   PhoneCall,
@@ -20,15 +24,25 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
-import { findBookingsByPhoneOrCode } from '@/lib/client-store';
 import {
+  cancelBookingByCustomer,
+  findBookingsByPhoneOrCode,
+  getLoyaltySummaryByPhone,
+} from '@/lib/client-store';
+import {
+  canCustomerCancelBooking,
   formatCurrency,
   formatPhoneDisplay,
   formatThaiDate,
   normalizePhone,
 } from '@/lib/date-utils';
 import { toTelHref } from '@/lib/shop-info';
-import { BOOKING_STATUS_META, CAR_TYPE_LABELS, type Booking } from '@/types/booking';
+import {
+  BOOKING_STATUS_META,
+  CAR_TYPE_LABELS,
+  type Booking,
+  type LoyaltySummary,
+} from '@/types/booking';
 import { useShop } from '../ShopProvider';
 
 const PROGRESS_STEPS = [
@@ -52,8 +66,12 @@ export function StatusChecker() {
 
   const [queryInput, setQueryInput] = useState(initialPhone || initialCode);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [loyalty, setLoyalty] = useState<LoyaltySummary | null>(null);
   const [searched, setSearched] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const runSearch = useCallback(async (rawValue: string, silent = false) => {
@@ -63,19 +81,29 @@ export function StatusChecker() {
       return;
     }
 
-    if (!silent) setLoading(true);
+    if (!silent) {
+      setLoading(true);
+      setNoticeMsg(null);
+    }
     setErrorMsg(null);
 
     try {
       const isCode = trimmed.toUpperCase().startsWith('CC-');
-      const results = await findBookingsByPhoneOrCode(
-        isCode
-          ? { code: trimmed.toUpperCase() }
-          : { phone: normalizePhone(trimmed) || trimmed },
-      );
+      const phoneLookup = isCode ? undefined : normalizePhone(trimmed) || trimmed;
 
+      const results = await findBookingsByPhoneOrCode(
+        isCode ? { code: trimmed.toUpperCase() } : { phone: phoneLookup },
+      );
       setBookings(results);
       setSearched(true);
+
+      const resolvedPhone = phoneLookup || results[0]?.customer_phone;
+      if (resolvedPhone) {
+        const loyaltyData = await getLoyaltySummaryByPhone(resolvedPhone);
+        setLoyalty(loyaltyData);
+      } else {
+        setLoyalty(null);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการค้นหา');
     } finally {
@@ -104,14 +132,31 @@ export function StatusChecker() {
     void runSearch(queryInput);
   };
 
+  const handleSelfCancel = async (booking: Booking) => {
+    setCancellingId(booking.id);
+    setConfirmCancelId(null);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+
+    try {
+      await cancelBookingByCustomer(booking.id, booking.customer_phone);
+      setNoticeMsg(`ยกเลิกคิว ${booking.booking_code} เรียบร้อยแล้ว`);
+      await runSearch(queryInput, true);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ยกเลิกคิวไม่สำเร็จ');
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-2xl px-4 py-8 sm:py-10">
       <div className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-          เช็กสถานะคิวล้างรถ
+          เช็กสถานะคิวและสะสมแต้ม
         </h1>
         <p className="mt-1 text-sm text-slate-600 sm:text-base">
-          กรอกเบอร์โทรศัพท์ที่ใช้จอง (หรือรหัสคิว เช่น CC-DEMO-002) เพื่อดูสถานะรถแบบ Real-time
+          กรอกเบอร์โทรศัพท์ที่ใช้จอง (หรือรหัสคิว เช่น CC-DEMO-002) เพื่อดูสถานะรถและแต้มสะสมแบบ Real-time
         </p>
       </div>
 
@@ -176,11 +221,69 @@ export function StatusChecker() {
         </div>
       </form>
 
+      {noticeMsg && (
+        <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-sm font-semibold text-emerald-800">
+          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+          <span>{noticeMsg}</span>
+        </div>
+      )}
+
       {errorMsg && (
         <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-sm font-medium text-rose-800">
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
           <span>{errorMsg}</span>
         </div>
+      )}
+
+      {/* Digital Loyalty Stamp Card */}
+      {searched && loyalty && shop.loyalty_enabled && (
+        <section className="mt-6 rounded-2xl border border-blue-200 bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EFF6FF] text-[#1D4ED8]">
+                <Award className="h-5 w-5" />
+              </span>
+              <div>
+                <h2 className="text-base font-bold text-[#0F172A]">
+                  บัตรสะสมแต้มออนไลน์ ({formatPhoneDisplay(loyalty.phone)})
+                </h2>
+                <p className="text-xs text-slate-500 tabular-nums">
+                  รับบริการครบ {loyalty.target} ครั้ง ฟรี 1 ครั้ง (สะสมทั้งหมดแล้ว{' '}
+                  {loyalty.completedCount} ครั้ง)
+                </p>
+              </div>
+            </div>
+
+            {loyalty.freeWashesEarned > 0 && (
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 tabular-nums">
+                สะสมครบสิทธิ์ฟรีแล้ว {loyalty.freeWashesEarned} รอบ!
+              </span>
+            )}
+          </div>
+
+          <div className="mt-4 grid grid-cols-5 gap-2 sm:grid-cols-10">
+            {Array.from({ length: loyalty.target }, (_, idx) => {
+              const filled = idx < loyalty.currentStamps;
+              return (
+                <div
+                  key={idx}
+                  className={`flex h-10 items-center justify-center rounded-xl border text-xs font-bold tabular-nums ${
+                    filled
+                      ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                      : 'border-dashed border-slate-300 bg-[#F8FAFC] text-slate-400'
+                  }`}
+                >
+                  {filled ? <Check className="h-4 w-4" /> : idx + 1}
+                </div>
+              );
+            })}
+          </div>
+
+          <p className="mt-3 text-xs font-medium text-slate-600 tabular-nums">
+            รอบปัจจุบันสะสมแล้ว {loyalty.currentStamps} / {loyalty.target} แต้ม (อีก{' '}
+            {loyalty.remainingForFree} ครั้งรับสิทธิ์ฟรี)
+          </p>
+        </section>
       )}
 
       {/* Results */}
@@ -218,6 +321,11 @@ export function StatusChecker() {
           {bookings.map((booking) => {
             const meta = BOOKING_STATUS_META[booking.status];
             const currentStep = getStepIndex(booking.status);
+            const canCancel =
+              booking.status === 'pending' &&
+              canCustomerCancelBooking(booking.booking_date, booking.time_slot);
+            const isConfirming = confirmCancelId === booking.id;
+            const isCancelling = cancellingId === booking.id;
 
             return (
               <article
@@ -310,6 +418,49 @@ export function StatusChecker() {
                     </span>
                   </div>
                 </dl>
+
+                {booking.customer_note?.trim() && (
+                  <p className="mt-3 flex items-start gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                    <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <span>หมายเหตุ: {booking.customer_note}</span>
+                  </p>
+                )}
+
+                {canCancel && (
+                  <div className="mt-4 border-t border-slate-100 pt-3">
+                    {isConfirming ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-rose-700">
+                          ยืนยันยกเลิกคิวนี้หรือไม่?
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isCancelling}
+                          onClick={() => void handleSelfCancel(booking)}
+                          className="min-h-[38px] rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                        >
+                          {isCancelling ? 'กำลังยกเลิก...' : 'ยืนยันยกเลิก'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCancelId(null)}
+                          className="min-h-[38px] rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600"
+                        >
+                          ไม่ยกเลิก
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmCancelId(booking.id)}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                      >
+                        <Ban className="h-3.5 w-3.5" />
+                        <span>ยกเลิกคิวนี้ (ล่วงหน้า 2 ชม.)</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </article>
             );
           })}

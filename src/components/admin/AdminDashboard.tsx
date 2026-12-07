@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Ban,
+  BarChart3,
+  Camera,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -12,7 +14,9 @@ import {
   Loader2,
   LogOut,
   Megaphone,
+  MessageSquareText,
   Phone,
+  Plus,
   RefreshCw,
   RotateCcw,
   Settings,
@@ -47,12 +51,15 @@ import {
   type ClosedDate,
 } from '@/types/booking';
 import { useShop } from '../ShopProvider';
+import { AnalyticsManager } from './AnalyticsManager';
 import { AnnouncementManager } from './AnnouncementManager';
+import { GalleryManager } from './GalleryManager';
 import { PinLogin } from './PinLogin';
 import { ServiceManager } from './ServiceManager';
 import { ShopSettingsManager } from './ShopSettingsManager';
+import { WalkInBookingModal } from './WalkInBookingModal';
 
-type AdminTab = 'bookings' | 'announcement' | 'services' | 'settings';
+type AdminTab = 'bookings' | 'analytics' | 'announcement' | 'services' | 'gallery' | 'settings';
 type StatusFilter = 'all' | BookingStatus;
 
 export function AdminDashboard() {
@@ -81,6 +88,7 @@ export function AdminDashboard() {
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [updatingBookingId, setUpdatingBookingId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [showWalkInModal, setShowWalkInModal] = useState(false);
 
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -177,8 +185,10 @@ export function AdminDashboard() {
 
   const tabs: Array<{ id: AdminTab; label: string; icon: typeof ListChecks }> = [
     { id: 'bookings', label: 'รายการคิว', icon: ListChecks },
+    { id: 'analytics', label: 'รายงานยอดขาย', icon: BarChart3 },
     { id: 'announcement', label: 'ประกาศหน้าร้าน', icon: Megaphone },
     { id: 'services', label: 'บริการและราคา', icon: Sparkles },
+    { id: 'gallery', label: 'ผลงานร้าน', icon: Camera },
     { id: 'settings', label: 'ตั้งค่าร้าน', icon: Settings },
   ];
 
@@ -206,20 +216,31 @@ export function AdminDashboard() {
             </span>
           </div>
           <p className="mt-1 text-base text-slate-600">
-            จัดการคิว ประกาศหน้าร้าน แพ็กเกจบริการ และตั้งค่าร้านค้า
+            จัดการคิว ดูรายงานยอดขาย ประกาศหน้าร้าน แพ็กเกจบริการ และตั้งค่าร้านค้า
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {activeTab === 'bookings' && (
-            <button
-              type="button"
-              onClick={() => void fetchBookings(selectedDate)}
-              className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] px-4 py-2 text-base font-semibold text-[#0F172A] hover:bg-slate-100"
-            >
-              <RefreshCw className={`h-5 w-5 ${loadingBookings ? 'animate-spin' : ''}`} />
-              <span>รีเฟรช</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setShowWalkInModal(true)}
+                className="inline-flex min-h-[48px] items-center gap-1.5 rounded-2xl bg-[#1D4ED8] px-4 py-2 text-base font-bold text-white hover:bg-[#1E40AF]"
+              >
+                <Plus className="h-5 w-5" />
+                <span>เพิ่มคิวหน้าร้าน</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void fetchBookings(selectedDate)}
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] px-4 py-2 text-base font-semibold text-[#0F172A] hover:bg-slate-100"
+              >
+                <RefreshCw className={`h-5 w-5 ${loadingBookings ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">รีเฟรช</span>
+              </button>
+            </>
           )}
 
           <button
@@ -228,7 +249,7 @@ export function AdminDashboard() {
             className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2 text-base font-semibold text-rose-700 hover:bg-rose-50"
           >
             <LogOut className="h-5 w-5" />
-            <span>ออกจากระบบ</span>
+            <span>ออก</span>
           </button>
         </div>
       </div>
@@ -256,8 +277,8 @@ export function AdminDashboard() {
         </div>
       )}
 
-      {/* 4 Big Thumb-Friendly Navigation Tabs */}
-      <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      {/* 6 Big Thumb-Friendly Navigation Tabs */}
+      <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-6">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -274,14 +295,14 @@ export function AdminDashboard() {
                   void fetchMetaSettings();
                 }
               }}
-              className={`flex min-h-[58px] items-center justify-center gap-2 rounded-2xl border px-3 py-3 text-base font-bold transition-colors ${
+              className={`flex min-h-[56px] items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-sm font-bold transition-colors ${
                 active
                   ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
                   : 'border-slate-200 bg-white text-[#0F172A] hover:bg-slate-50'
               }`}
             >
-              <Icon className="h-5 w-5 shrink-0" />
-              <span>{tab.label}</span>
+              <Icon className="h-4 w-4 shrink-0" />
+              <span className="truncate">{tab.label}</span>
             </button>
           );
         })}
@@ -435,7 +456,7 @@ export function AdminDashboard() {
             <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
               <p className="text-lg font-bold text-[#0F172A]">ยังไม่มีรายการคิวในช่วงที่เลือก</p>
               <p className="mt-1 text-sm text-slate-500">
-                เมื่อลูกค้าจองคิวเข้ามา รายการจะแสดงที่นี่เรียงตามเวลา
+                ลูกค้าจองออนไลน์หรือกดปุ่ม &quot;เพิ่มคิวหน้าร้าน&quot; ด้านบนได้ทันที
               </p>
             </div>
           ) : (
@@ -456,7 +477,9 @@ export function AdminDashboard() {
                           <span className="text-xl font-bold tabular-nums leading-none">
                             {booking.time_slot}
                           </span>
-                          <span className="mt-1 text-[11px] font-semibold">น.</span>
+                          <span className="mt-1 text-[11px] font-semibold">
+                            ~{booking.duration_minutes} น.
+                          </span>
                         </div>
 
                         <div>
@@ -467,6 +490,11 @@ export function AdminDashboard() {
                             <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 tabular-nums">
                               {booking.booking_code}
                             </span>
+                            {booking.booking_source === 'walkin' && (
+                              <span className="rounded-lg border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-bold text-[#1D4ED8]">
+                                หน้าร้าน / โทรจอง
+                              </span>
+                            )}
                           </div>
                           <p className="mt-0.5 text-base font-medium text-slate-700">
                             {booking.service_name}
@@ -502,6 +530,13 @@ export function AdminDashboard() {
                         {formatPhoneDisplay(booking.customer_phone)}
                       </a>
                     </div>
+
+                    {booking.customer_note?.trim() && (
+                      <div className="mt-3 flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-sm font-medium text-amber-950">
+                        <MessageSquareText className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                        <span>หมายเหตุจากลูกค้า: {booking.customer_note}</span>
+                      </div>
+                    )}
 
                     <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                       <button
@@ -580,21 +615,35 @@ export function AdminDashboard() {
         </div>
       )}
 
-      {/* TAB 2: ANNOUNCEMENT BANNER MANAGER */}
+      {/* TAB 2: ANALYTICS & CSV EXPORT */}
+      {activeTab === 'analytics' && (
+        <div className="mt-5">
+          <AnalyticsManager />
+        </div>
+      )}
+
+      {/* TAB 3: ANNOUNCEMENT BANNER MANAGER */}
       {activeTab === 'announcement' && (
         <div className="mt-5">
           <AnnouncementManager onUnauthorized={() => setAuthenticated(false)} />
         </div>
       )}
 
-      {/* TAB 3: SERVICE & PRICING MANAGER */}
+      {/* TAB 4: SERVICE & PRICING MANAGER */}
       {activeTab === 'services' && (
         <div className="mt-5">
           <ServiceManager onUnauthorized={() => setAuthenticated(false)} />
         </div>
       )}
 
-      {/* TAB 4: SHOP & SLOT SETTINGS MANAGER */}
+      {/* TAB 5: SHOP GALLERY SHOWCASE */}
+      {activeTab === 'gallery' && (
+        <div className="mt-5">
+          <GalleryManager />
+        </div>
+      )}
+
+      {/* TAB 6: SHOP & SLOT SETTINGS MANAGER */}
       {activeTab === 'settings' && (
         <div className="mt-5">
           <ShopSettingsManager
@@ -602,6 +651,20 @@ export function AdminDashboard() {
             onSettingsUpdated={(updated) => setShopLocal(updated)}
           />
         </div>
+      )}
+
+      {/* Walk-in / Phone Booking Modal */}
+      {showWalkInModal && (
+        <WalkInBookingModal
+          defaultDate={selectedDate}
+          onClose={() => setShowWalkInModal(false)}
+          onCreated={(created) => {
+            setShowWalkInModal(false);
+            setSelectedDate(created.booking_date);
+            setNoticeMsg(`เพิ่มคิวหน้าร้าน ${created.booking_code} (${created.customer_name}) เรียบร้อยแล้ว`);
+            void fetchBookings(created.booking_date);
+          }}
+        />
       )}
     </div>
   );

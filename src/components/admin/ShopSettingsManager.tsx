@@ -3,23 +3,29 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Award,
+  BellRing,
   CalendarOff,
   CheckCircle2,
   Clock,
+  Download,
   KeyRound,
   Loader2,
   Minus,
   Plus,
+  QrCode,
   Save,
+  Send,
   Store,
   Trash2,
 } from 'lucide-react';
 import {
   addClosedDate,
   changeAdminPin,
-  getPublicShopSettings,
+  getAdminShopSettings,
   listClosedDates,
   removeClosedDate,
+  stripSecretSettings,
   updateShopSettings,
 } from '@/lib/client-store';
 import {
@@ -28,6 +34,8 @@ import {
   generateTimeSlots,
   getTodayBangkok,
 } from '@/lib/date-utils';
+import { downloadShopQrPosterPng, getPublicBookingUrl } from '@/lib/qr-poster';
+import { testTelegramConnection } from '@/lib/telegram';
 import type { ClosedDate, PublicShopSettings } from '@/types/booking';
 import { ThaiCalendar } from '../booking/ThaiCalendar';
 
@@ -65,6 +73,13 @@ export function ShopSettingsManager({
   const [capacity, setCapacity] = useState(2);
   const [closedWeekdays, setClosedWeekdays] = useState<number[]>([1]);
 
+  const [loyaltyEnabled, setLoyaltyEnabled] = useState(true);
+  const [loyaltyTarget, setLoyaltyTarget] = useState(10);
+
+  const [telegramEnabled, setTelegramEnabled] = useState(false);
+  const [telegramToken, setTelegramToken] = useState('');
+  const [telegramChatId, setTelegramChatId] = useState('');
+
   const [closedDates, setClosedDates] = useState<ClosedDate[]>([]);
   const [newClosedDate, setNewClosedDate] = useState<string>(() => getTodayBangkok());
   const [newClosedReason, setNewClosedReason] = useState('วันหยุดร้าน');
@@ -75,6 +90,9 @@ export function ShopSettingsManager({
 
   const [savingInfo, setSavingInfo] = useState(false);
   const [savingSlots, setSavingSlots] = useState(false);
+  const [savingLoyaltyTelegram, setSavingLoyaltyTelegram] = useState(false);
+  const [testingTelegram, setTestingTelegram] = useState(false);
+  const [downloadingPoster, setDownloadingPoster] = useState(false);
   const [savingClosedDate, setSavingClosedDate] = useState(false);
   const [savingPin, setSavingPin] = useState(false);
 
@@ -85,7 +103,7 @@ export function ShopSettingsManager({
     setLoading(true);
     setError(null);
     try {
-      const [s, closedList] = await Promise.all([getPublicShopSettings(), listClosedDates()]);
+      const [s, closedList] = await Promise.all([getAdminShopSettings(), listClosedDates()]);
       setShopName(s.shop_name);
       setShopAddress(s.shop_address);
       setShopPhone(s.shop_phone);
@@ -96,6 +114,11 @@ export function ShopSettingsManager({
       setSlotInterval(s.slot_interval_minutes);
       setCapacity(s.capacity_per_slot);
       setClosedWeekdays(s.closed_weekdays ?? [1]);
+      setLoyaltyEnabled(Boolean(s.loyalty_enabled));
+      setLoyaltyTarget(Number(s.loyalty_target ?? 10));
+      setTelegramEnabled(Boolean(s.telegram_enabled));
+      setTelegramToken(s.telegram_bot_token ?? '');
+      setTelegramChatId(s.telegram_chat_id ?? '');
       setClosedDates(closedList);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'โหลดการตั้งค่าร้านไม่สำเร็จ');
@@ -160,6 +183,53 @@ export function ShopSettingsManager({
     }
   };
 
+  const handleSaveLoyaltyAndTelegram = async () => {
+    setSavingLoyaltyTelegram(true);
+    setNotice(null);
+    setError(null);
+
+    try {
+      const updated = await updateShopSettings({
+        loyalty_enabled: loyaltyEnabled,
+        loyalty_target: loyaltyTarget,
+        telegram_enabled: telegramEnabled,
+        telegram_bot_token: telegramToken,
+        telegram_chat_id: telegramChatId,
+      });
+
+      onSettingsUpdated(updated);
+      setNotice('บันทึกตั้งค่าบัตรสะสมแต้มและการแจ้งเตือน Telegram เรียบร้อยแล้ว');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
+    } finally {
+      setSavingLoyaltyTelegram(false);
+    }
+  };
+
+  const handleTestTelegram = async () => {
+    setTestingTelegram(true);
+    setNotice(null);
+    setError(null);
+    try {
+      await testTelegramConnection(telegramToken, telegramChatId, shopName || 'ร้านเล็กคาร์แคร์');
+      setNotice('ส่งข้อความทดสอบเข้า Telegram สำเร็จ! เช็กในแชทได้เลยครับ');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'ส่งข้อความทดสอบไม่สำเร็จ');
+    } finally {
+      setTestingTelegram(false);
+    }
+  };
+
+  const handleDownloadPoster = async () => {
+    setDownloadingPoster(true);
+    try {
+      const latest = await getAdminShopSettings();
+      await downloadShopQrPosterPng(stripSecretSettings(latest), getPublicBookingUrl());
+    } finally {
+      setDownloadingPoster(false);
+    }
+  };
+
   const toggleWeekday = (dayIdx: number) => {
     setClosedWeekdays((prev) =>
       prev.includes(dayIdx) ? prev.filter((d) => d !== dayIdx) : [...prev, dayIdx],
@@ -173,7 +243,6 @@ export function ShopSettingsManager({
     setError(null);
     try {
       await addClosedDate(newClosedDate, newClosedReason.trim() || 'วันหยุดร้าน');
-
       setNotice(`ปิดรับคิววันที่ ${formatThaiDate(newClosedDate, 'short')} เรียบร้อยแล้ว`);
       await loadSettings();
     } catch (err) {
@@ -188,11 +257,10 @@ export function ShopSettingsManager({
     setError(null);
     try {
       await removeClosedDate(dateStr);
-
       setNotice(`ยกเลิกวันหยุด ${formatThaiDate(dateStr, 'short')} แล้ว`);
       await loadSettings();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'ดำเนินการไม่สำเร็จ');
+      setError(err instanceof Error ? err.message : 'ยกเลิกวันหยุดไม่สำเร็จ');
     }
   };
 
@@ -209,7 +277,6 @@ export function ShopSettingsManager({
     setSavingPin(true);
     try {
       await changeAdminPin(currentPin.trim(), newPin.trim());
-
       setCurrentPin('');
       setNewPin('');
       setConfirmPin('');
@@ -245,6 +312,37 @@ export function ShopSettingsManager({
           <span>{error}</span>
         </div>
       )}
+
+      {/* 0. Print-Ready QR Code Poster */}
+      <section className="rounded-3xl border border-blue-200 bg-white p-5 sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#EFF6FF] text-[#1D4ED8]">
+              <QrCode className="h-6 w-6" />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-[#0F172A]">ป้าย QR Code ตั้งหน้าร้าน (พร้อมพิมพ์)</h2>
+              <p className="mt-1 text-base text-slate-600">
+                ดาวน์โหลดรูปโปสเตอร์ QR Code ไปปริ้นต์วางที่เคาน์เตอร์ให้ลูกค้าสแกนจองคิวครั้งถัดไปได้ทันที
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={downloadingPoster}
+            onClick={() => void handleDownloadPoster()}
+            className="inline-flex min-h-[54px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-6 py-3 text-base font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+          >
+            {downloadingPoster ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : (
+              <Download className="h-5 w-5" />
+            )}
+            <span>ดาวน์โหลดป้าย QR (.png)</span>
+          </button>
+        </div>
+      </section>
 
       {/* 1. Shop Information */}
       <form
@@ -407,7 +505,6 @@ export function ShopSettingsManager({
           </div>
         </div>
 
-        {/* Preview generated slots */}
         <div className="mt-4 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-4">
           <p className="text-sm font-bold text-slate-600 tabular-nums">
             รอบเวลาที่ลูกค้าจะเลือกได้ ({previewSlots.length} รอบ):
@@ -424,7 +521,6 @@ export function ShopSettingsManager({
           </div>
         </div>
 
-        {/* Capacity per slot */}
         <div className="mt-5 border-t border-slate-200 pt-5">
           <p className="text-base font-bold text-[#0F172A]">จำนวนช่องจอดรับรถสูงสุดต่อรอบ</p>
           <div className="mt-3 flex items-center gap-4">
@@ -451,7 +547,6 @@ export function ShopSettingsManager({
           </div>
         </div>
 
-        {/* Closed Weekdays */}
         <div className="mt-5 border-t border-slate-200 pt-5">
           <p className="text-base font-bold text-[#0F172A]">
             วันหยุดประจำสัปดาห์ (กดเลือกวันที่ร้านปิดทุกสัปดาห์)
@@ -498,7 +593,155 @@ export function ShopSettingsManager({
         </button>
       </section>
 
-      {/* 3. Calendar for Special Closed Dates */}
+      {/* 3. Loyalty Card & Telegram Notifications */}
+      <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6">
+        <div className="space-y-6">
+          {/* Loyalty Card */}
+          <div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-[#1D4ED8]">
+                  <Award className="h-6 w-6" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-[#0F172A]">
+                    บัตรสะสมแต้มออนไลน์ (ผูกเบอร์โทร)
+                  </h2>
+                  <p className="mt-1 text-base text-slate-600">
+                    นับแต้มให้อัตโนมัติทุกครั้งที่กด &quot;ล้างเสร็จแล้ว&quot; ลูกค้าดูแต้มได้ที่หน้าเช็กสถานะ
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setLoyaltyEnabled((v) => !v)}
+                className={`min-h-[48px] shrink-0 rounded-2xl border px-5 py-2 text-base font-bold ${
+                  loyaltyEnabled
+                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                    : 'border-slate-300 bg-slate-100 text-slate-700'
+                }`}
+              >
+                {loyaltyEnabled ? 'เปิดใช้งานสะสมแต้ม' : 'ปิดสะสมแต้ม'}
+              </button>
+            </div>
+
+            {loyaltyEnabled && (
+              <div className="mt-4 flex items-center gap-4 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-4">
+                <span className="text-base font-bold text-[#0F172A]">รับบริการครบ:</span>
+                <button
+                  type="button"
+                  onClick={() => setLoyaltyTarget((v) => Math.max(3, v - 1))}
+                  className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white"
+                >
+                  <Minus className="h-5 w-5" />
+                </button>
+                <span className="text-2xl font-bold text-[#1D4ED8] tabular-nums">
+                  {loyaltyTarget} ครั้ง
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLoyaltyTarget((v) => Math.min(30, v + 1))}
+                  className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white"
+                >
+                  <Plus className="h-5 w-5" />
+                </button>
+                <span className="text-sm font-semibold text-slate-600">ฟรี 1 ครั้ง</span>
+              </div>
+            )}
+          </div>
+
+          <div className="border-t border-slate-200 pt-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
+                  <BellRing className="h-6 w-6" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-[#0F172A]">
+                    แจ้งเตือนคิวใหม่เข้ามือถือผ่าน Telegram (ฟรี)
+                  </h2>
+                  <p className="mt-1 text-base text-slate-600">
+                    เมื่อลูกค้าจองคิวเข้ามา ระบบจะส่งรายละเอียดแจ้งเตือนเข้า Telegram ของเจ้าของร้านทันที
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setTelegramEnabled((v) => !v)}
+                className={`min-h-[48px] shrink-0 rounded-2xl border px-5 py-2 text-base font-bold ${
+                  telegramEnabled
+                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                    : 'border-slate-300 bg-slate-100 text-slate-700'
+                }`}
+              >
+                {telegramEnabled ? 'เปิดแจ้งเตือน Telegram' : 'ปิดแจ้งเตือน'}
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                  Telegram Bot Token (จาก @BotFather)
+                </label>
+                <input
+                  type="text"
+                  value={telegramToken}
+                  onChange={(e) => setTelegramToken(e.target.value)}
+                  placeholder="เช่น 123456789:ABCdefGHIjklMNO..."
+                  className="min-h-[50px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-sm text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                  Chat ID (จาก @userinfobot)
+                </label>
+                <input
+                  type="text"
+                  value={telegramChatId}
+                  onChange={(e) => setTelegramChatId(e.target.value)}
+                  placeholder="เช่น 987654321"
+                  className="min-h-[50px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-sm tabular-nums text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                />
+              </div>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+              <button
+                type="button"
+                disabled={savingLoyaltyTelegram}
+                onClick={() => void handleSaveLoyaltyAndTelegram()}
+                className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-6 py-3 text-base font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+              >
+                {savingLoyaltyTelegram ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <Save className="h-5 w-5" />
+                )}
+                <span>บันทึกสะสมแต้มและแจ้งเตือน</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={testingTelegram || !telegramToken || !telegramChatId}
+                onClick={() => void handleTestTelegram()}
+                className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] px-5 py-3 text-base font-bold text-[#0F172A] hover:bg-slate-100 disabled:opacity-50"
+              >
+                {testingTelegram ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <Send className="h-5 w-5 text-[#1D4ED8]" />
+                )}
+                <span>ทดสอบส่งข้อความ Telegram</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Calendar for Special Closed Dates */}
       <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6">
         <div className="flex items-start gap-3">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
@@ -604,7 +847,7 @@ export function ShopSettingsManager({
         </div>
       </section>
 
-      {/* 4. Change Admin PIN */}
+      {/* 5. Change Admin PIN */}
       <form
         onSubmit={handleChangePin}
         className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6"

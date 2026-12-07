@@ -2,6 +2,8 @@ export type CarType = 'eco' | 'sedan' | 'suv' | 'pickup_van';
 
 export type BookingStatus = 'pending' | 'washing' | 'completed' | 'cancelled';
 
+export type BookingSource = 'online' | 'walkin';
+
 export type ServiceCategory = 'carcare' | 'accessories';
 
 export type AnnouncementTheme = 'blue' | 'orange' | 'red';
@@ -81,11 +83,19 @@ export interface ShopSettings {
   slot_interval_minutes: 30 | 60;
   capacity_per_slot: number;
   closed_weekdays: number[];
+  loyalty_enabled: boolean;
+  loyalty_target: number;
+  telegram_enabled?: boolean;
+  telegram_bot_token?: string;
+  telegram_chat_id?: string;
   admin_pin?: string | null;
   updated_at?: string;
 }
 
-export type PublicShopSettings = Omit<ShopSettings, 'admin_pin'>;
+export type PublicShopSettings = Omit<
+  ShopSettings,
+  'admin_pin' | 'telegram_bot_token' | 'telegram_chat_id'
+>;
 
 export interface StoreAnnouncement {
   id: number;
@@ -102,6 +112,16 @@ export interface ClosedDate {
   created_at?: string;
 }
 
+export interface GalleryItem {
+  id: string;
+  title: string;
+  category: ServiceCategory;
+  description: string;
+  image_data: string;
+  sort_order: number;
+  created_at?: string;
+}
+
 export interface Booking {
   id: string;
   booking_code: string;
@@ -110,11 +130,14 @@ export interface Booking {
   license_plate: string;
   car_type: CarType;
   service_id: string | null;
+  service_ids?: string[];
   service_name: string;
   total_price: number;
   duration_minutes: number;
   booking_date: string;
   time_slot: string;
+  customer_note?: string;
+  booking_source?: BookingSource;
   status: BookingStatus;
   created_at: string;
   updated_at?: string;
@@ -149,6 +172,28 @@ export interface AdminBookingsSummary {
   estimatedRevenue: number;
 }
 
+export interface LoyaltySummary {
+  phone: string;
+  completedCount: number;
+  target: number;
+  currentStamps: number;
+  freeWashesEarned: number;
+  remainingForFree: number;
+}
+
+export interface AnalyticsReport {
+  totalBookings: number;
+  completedCount: number;
+  activeCount: number;
+  cancelledCount: number;
+  totalRevenue: number;
+  avgTicket: number;
+  repeatCustomers: number;
+  dailySeries: Array<{ date: string; label: string; revenue: number; count: number }>;
+  topServices: Array<{ name: string; count: number; revenue: number }>;
+  peakSlots: Array<{ slot: string; count: number }>;
+}
+
 export const BOOKING_STATUS_META: Record<
   BookingStatus,
   {
@@ -166,7 +211,7 @@ export const BOOKING_STATUS_META: Record<
   },
   washing: {
     label: 'กำลังล้าง',
-    description: 'ทีมงานกำลังดูแลทำความสะอาดรถของคุณอยู่',
+    description: 'ทีมงานกำลังดูแลรถของคุณอยู่',
     badgeClass: 'bg-blue-50 text-blue-800 border-blue-200',
     dotClass: 'bg-blue-600',
   },

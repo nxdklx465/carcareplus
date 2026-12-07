@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS public.services (
 ALTER TABLE public.services
   ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'carcare';
 
--- 2. ตารางตั้งค่าหน้าร้าน ข้อมูลติดต่อ ช่วงเวลารับคิว และวันหยุดประจำสัปดาห์ (เก็บ 1 แถว id = 1)
+-- 2. ตารางตั้งค่าหน้าร้าน ข้อมูลติดต่อ ช่วงเวลารับคิว บัตรสะสมแต้ม และแจ้งเตือน (เก็บ 1 แถว id = 1)
 CREATE TABLE IF NOT EXISTS public.shop_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   shop_name TEXT NOT NULL DEFAULT 'ร้านเล็กคาร์แคร์และประดับยนต์',
@@ -41,10 +41,14 @@ CREATE TABLE IF NOT EXISTS public.shop_settings (
   capacity_per_slot INTEGER NOT NULL DEFAULT 2 CHECK (capacity_per_slot >= 1 AND capacity_per_slot <= 20),
   closed_weekdays JSONB NOT NULL DEFAULT '[1]'::jsonb,
   admin_pin TEXT,
+  loyalty_enabled BOOLEAN NOT NULL DEFAULT true,
+  loyalty_target INTEGER NOT NULL DEFAULT 10 CHECK (loyalty_target >= 3 AND loyalty_target <= 30),
+  telegram_enabled BOOLEAN NOT NULL DEFAULT false,
+  telegram_bot_token TEXT NOT NULL DEFAULT '',
+  telegram_chat_id TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- กรณีเคยสร้างตาราง shop_settings ไว้ก่อนหน้า ให้เพิ่มคอลัมน์ใหม่อัตโนมัติ
 ALTER TABLE public.shop_settings
   ADD COLUMN IF NOT EXISTS shop_name TEXT NOT NULL DEFAULT 'ร้านเล็กคาร์แคร์และประดับยนต์',
   ADD COLUMN IF NOT EXISTS shop_address TEXT NOT NULL DEFAULT '424 หมู่ 6 ต.สามควายเผือก อ.เมืองนครปฐม จ.นครปฐม 73000',
@@ -55,7 +59,12 @@ ALTER TABLE public.shop_settings
   ADD COLUMN IF NOT EXISTS slot_end_time TEXT NOT NULL DEFAULT '16:30',
   ADD COLUMN IF NOT EXISTS slot_interval_minutes INTEGER NOT NULL DEFAULT 60,
   ADD COLUMN IF NOT EXISTS closed_weekdays JSONB NOT NULL DEFAULT '[1]'::jsonb,
-  ADD COLUMN IF NOT EXISTS admin_pin TEXT;
+  ADD COLUMN IF NOT EXISTS admin_pin TEXT,
+  ADD COLUMN IF NOT EXISTS loyalty_enabled BOOLEAN NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS loyalty_target INTEGER NOT NULL DEFAULT 10,
+  ADD COLUMN IF NOT EXISTS telegram_enabled BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS telegram_bot_token TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS telegram_chat_id TEXT NOT NULL DEFAULT '';
 
 -- 3. ตารางประกาศหน้าร้าน (เก็บ 1 แถว id = 1)
 CREATE TABLE IF NOT EXISTS public.announcements (
@@ -74,7 +83,18 @@ CREATE TABLE IF NOT EXISTS public.closed_dates (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 5. ตารางรายการจองคิว
+-- 5. ตารางแกลเลอรีผลงานร้าน (Before / After หรือผลงานติดตั้งประดับยนต์)
+CREATE TABLE IF NOT EXISTS public.gallery_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  title TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'carcare' CHECK (category IN ('carcare', 'accessories')),
+  description TEXT NOT NULL DEFAULT '',
+  image_data TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 6. ตารางรายการจองคิว (รองรับจองหลายบริการใน 1 คิว + หมายเหตุลูกค้า + ช่องทางจอง online/walkin)
 CREATE TABLE IF NOT EXISTS public.bookings (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   booking_code TEXT NOT NULL UNIQUE,
@@ -83,18 +103,25 @@ CREATE TABLE IF NOT EXISTS public.bookings (
   license_plate TEXT NOT NULL DEFAULT '',
   car_type TEXT NOT NULL CHECK (car_type IN ('eco', 'sedan', 'suv', 'pickup_van')),
   service_id TEXT REFERENCES public.services(id) ON UPDATE CASCADE ON DELETE SET NULL,
+  service_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
   service_name TEXT NOT NULL,
   total_price INTEGER NOT NULL CHECK (total_price >= 0),
   duration_minutes INTEGER NOT NULL DEFAULT 45 CHECK (duration_minutes > 0),
   booking_date DATE NOT NULL,
   time_slot TEXT NOT NULL,
+  customer_note TEXT NOT NULL DEFAULT '',
+  booking_source TEXT NOT NULL DEFAULT 'online' CHECK (booking_source IN ('online', 'walkin')),
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'washing', 'completed', 'cancelled')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- ปรับ constraint ของ service_id ให้ลบแพ็กเกจบริการได้โดยไม่กระทบประวัติการจองเก่า
 ALTER TABLE public.bookings ALTER COLUMN service_id DROP NOT NULL;
+ALTER TABLE public.bookings
+  ADD COLUMN IF NOT EXISTS service_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS customer_note TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS booking_source TEXT NOT NULL DEFAULT 'online';
+
 ALTER TABLE public.bookings DROP CONSTRAINT IF EXISTS bookings_service_id_fkey;
 ALTER TABLE public.bookings
   ADD CONSTRAINT bookings_service_id_fkey
@@ -141,112 +168,90 @@ ALTER TABLE public.services ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.shop_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.announcements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.closed_dates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.gallery_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.bookings ENABLE ROW LEVEL SECURITY;
 
--- Services: อ่าน เพิ่ม แก้ไข ลบ ผ่านแอป
+-- Services
 DROP POLICY IF EXISTS "Allow public read services" ON public.services;
 CREATE POLICY "Allow public read services"
-  ON public.services FOR SELECT
-  TO anon, authenticated
-  USING (true);
+  ON public.services FOR SELECT TO anon, authenticated USING (true);
 
 DROP POLICY IF EXISTS "Allow app insert services" ON public.services;
 CREATE POLICY "Allow app insert services"
-  ON public.services FOR INSERT
-  TO anon, authenticated
-  WITH CHECK (true);
+  ON public.services FOR INSERT TO anon, authenticated WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Allow app update services" ON public.services;
 CREATE POLICY "Allow app update services"
-  ON public.services FOR UPDATE
-  TO anon, authenticated
-  USING (true)
-  WITH CHECK (true);
+  ON public.services FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Allow app delete services" ON public.services;
 CREATE POLICY "Allow app delete services"
-  ON public.services FOR DELETE
-  TO anon, authenticated
-  USING (true);
+  ON public.services FOR DELETE TO anon, authenticated USING (true);
 
--- Shop Settings: อ่าน เพิ่ม แก้ไข ผ่านแอป
+-- Shop Settings
 DROP POLICY IF EXISTS "Allow app read shop_settings" ON public.shop_settings;
 CREATE POLICY "Allow app read shop_settings"
-  ON public.shop_settings FOR SELECT
-  TO anon, authenticated
-  USING (true);
+  ON public.shop_settings FOR SELECT TO anon, authenticated USING (true);
 
 DROP POLICY IF EXISTS "Allow app update shop_settings" ON public.shop_settings;
 CREATE POLICY "Allow app update shop_settings"
-  ON public.shop_settings FOR UPDATE
-  TO anon, authenticated
-  USING (true)
-  WITH CHECK (true);
+  ON public.shop_settings FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Allow app insert shop_settings" ON public.shop_settings;
 CREATE POLICY "Allow app insert shop_settings"
-  ON public.shop_settings FOR INSERT
-  TO anon, authenticated
-  WITH CHECK (true);
+  ON public.shop_settings FOR INSERT TO anon, authenticated WITH CHECK (true);
 
--- Announcements: อ่าน เพิ่ม แก้ไข ผ่านแอป
+-- Announcements
 DROP POLICY IF EXISTS "Allow app read announcements" ON public.announcements;
 CREATE POLICY "Allow app read announcements"
-  ON public.announcements FOR SELECT
-  TO anon, authenticated
-  USING (true);
+  ON public.announcements FOR SELECT TO anon, authenticated USING (true);
 
 DROP POLICY IF EXISTS "Allow app insert announcements" ON public.announcements;
 CREATE POLICY "Allow app insert announcements"
-  ON public.announcements FOR INSERT
-  TO anon, authenticated
-  WITH CHECK (true);
+  ON public.announcements FOR INSERT TO anon, authenticated WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Allow app update announcements" ON public.announcements;
 CREATE POLICY "Allow app update announcements"
-  ON public.announcements FOR UPDATE
-  TO anon, authenticated
-  USING (true)
-  WITH CHECK (true);
+  ON public.announcements FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
 
--- Closed Dates: อ่าน เพิ่ม ลบ ผ่านแอป
+-- Closed Dates
 DROP POLICY IF EXISTS "Allow app read closed_dates" ON public.closed_dates;
 CREATE POLICY "Allow app read closed_dates"
-  ON public.closed_dates FOR SELECT
-  TO anon, authenticated
-  USING (true);
+  ON public.closed_dates FOR SELECT TO anon, authenticated USING (true);
 
 DROP POLICY IF EXISTS "Allow app insert closed_dates" ON public.closed_dates;
 CREATE POLICY "Allow app insert closed_dates"
-  ON public.closed_dates FOR INSERT
-  TO anon, authenticated
-  WITH CHECK (true);
+  ON public.closed_dates FOR INSERT TO anon, authenticated WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Allow app delete closed_dates" ON public.closed_dates;
 CREATE POLICY "Allow app delete closed_dates"
-  ON public.closed_dates FOR DELETE
-  TO anon, authenticated
-  USING (true);
+  ON public.closed_dates FOR DELETE TO anon, authenticated USING (true);
 
--- Bookings: อ่าน จองใหม่ และอัปเดตสถานะผ่านแอป
+-- Gallery Items
+DROP POLICY IF EXISTS "Allow app read gallery_items" ON public.gallery_items;
+CREATE POLICY "Allow app read gallery_items"
+  ON public.gallery_items FOR SELECT TO anon, authenticated USING (true);
+
+DROP POLICY IF EXISTS "Allow app insert gallery_items" ON public.gallery_items;
+CREATE POLICY "Allow app insert gallery_items"
+  ON public.gallery_items FOR INSERT TO anon, authenticated WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Allow app delete gallery_items" ON public.gallery_items;
+CREATE POLICY "Allow app delete gallery_items"
+  ON public.gallery_items FOR DELETE TO anon, authenticated USING (true);
+
+-- Bookings
 DROP POLICY IF EXISTS "Allow app read bookings" ON public.bookings;
 CREATE POLICY "Allow app read bookings"
-  ON public.bookings FOR SELECT
-  TO anon, authenticated
-  USING (true);
+  ON public.bookings FOR SELECT TO anon, authenticated USING (true);
 
 DROP POLICY IF EXISTS "Allow app insert bookings" ON public.bookings;
 CREATE POLICY "Allow app insert bookings"
-  ON public.bookings FOR INSERT
-  TO anon, authenticated
-  WITH CHECK (true);
+  ON public.bookings FOR INSERT TO anon, authenticated WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Allow app update bookings" ON public.bookings;
 CREATE POLICY "Allow app update bookings"
-  ON public.bookings FOR UPDATE
-  TO anon, authenticated
-  USING (true)
-  WITH CHECK (true);
+  ON public.bookings FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
 
 -- ============================================================================
 -- ข้อมูลตั้งต้น (ร้านเล็กคาร์แคร์และประดับยนต์ - ปิดทุกวันจันทร์)
@@ -255,7 +260,7 @@ CREATE POLICY "Allow app update bookings"
 INSERT INTO public.shop_settings (
   id, shop_name, shop_address, shop_phone, google_maps_url, business_hours_text,
   open_time, close_time, slot_start_time, slot_end_time, slot_interval_minutes,
-  capacity_per_slot, closed_weekdays
+  capacity_per_slot, closed_weekdays, loyalty_enabled, loyalty_target
 )
 VALUES (
   1,
@@ -270,7 +275,9 @@ VALUES (
   '16:30',
   60,
   2,
-  '[1]'::jsonb
+  '[1]'::jsonb,
+  true,
+  10
 )
 ON CONFLICT (id) DO NOTHING;
 
@@ -360,23 +367,23 @@ ON CONFLICT (id) DO NOTHING;
 -- ข้อมูลตัวอย่างรายการจองของวันนี้ (อิงเวลาประเทศไทย) เพื่อทดสอบหน้า /status และ /admin
 INSERT INTO public.bookings (
   booking_code, customer_name, customer_phone, license_plate,
-  car_type, service_id, service_name, total_price, duration_minutes,
+  car_type, service_id, service_ids, service_name, total_price, duration_minutes,
   booking_date, time_slot, status
 )
 VALUES
   (
     'CC-DEMO-001', 'คุณต้น', '0812345678', 'กข 1234 นครปฐม',
-    'sedan', 'wash-wax', 'ล้างสี - ดูดฝุ่น + เคลือบสี', 420, 60,
+    'sedan', 'wash-wax', '["wash-wax"]'::jsonb, 'ล้างสี - ดูดฝุ่น + เคลือบสี', 420, 60,
     (NOW() AT TIME ZONE 'Asia/Bangkok')::date, '09:30', 'completed'
   ),
   (
     'CC-DEMO-002', 'คุณเมย์', '0898765432', 'ขค 5678 นครปฐม',
-    'suv', 'full-detailing', 'แพ็กเกจดูแลครบวงจร', 1050, 120,
+    'suv', 'full-detailing', '["full-detailing"]'::jsonb, 'แพ็กเกจดูแลครบวงจร', 1050, 120,
     (NOW() AT TIME ZONE 'Asia/Bangkok')::date, '10:30', 'washing'
   ),
   (
     'CC-DEMO-003', 'คุณบอย', '0812345678', '1กง 9900',
-    'eco', 'acc-headlight-polish', 'ขัดโคมไฟหน้า + เคลือบใส', 500, 60,
+    'eco', 'acc-headlight-polish', '["acc-headlight-polish"]'::jsonb, 'ขัดโคมไฟหน้า + เคลือบใส', 500, 60,
     (NOW() AT TIME ZONE 'Asia/Bangkok')::date, '13:30', 'pending'
   )
 ON CONFLICT (booking_code) DO NOTHING;

@@ -1,11 +1,15 @@
 import type {
   AdminBookingsSummary,
+  AnalyticsReport,
   AnnouncementTheme,
   Booking,
+  BookingSource,
   BookingStatus,
   CarType,
   ClosedDate,
   DailyAvailability,
+  GalleryItem,
+  LoyaltySummary,
   PublicShopSettings,
   ServiceCategory,
   ServicePackage,
@@ -15,28 +19,33 @@ import type {
 } from '@/types/booking';
 import { getServicePrice, isValidAnnouncementTheme } from '@/types/booking';
 import {
+  THAI_MONTHS_SHORT,
   THAI_WEEKDAYS_FULL,
+  canCustomerCancelBooking,
   generateBookingCode,
   generateTimeSlots,
+  getDateRangeBangkok,
   getWeekdayIndex,
   isPastDateBangkok,
   isPastSlotBangkok,
   isValidDateString,
   isValidTimeString,
   normalizePhone,
+  parseDateParts,
   slotToMinutes,
 } from './date-utils';
 import { createInitialDemoState, INITIAL_SERVICES, type DemoStoreState } from './demo-seed';
 import { DEFAULT_ANNOUNCEMENT, DEFAULT_SHOP_SETTINGS } from './shop-info';
 import { getSupabaseClient, isSupabaseConfigured } from './supabase';
+import { formatBookingTelegramMessage, sendTelegramMessage } from './telegram';
 
-const LOCAL_STORAGE_KEY = 'lek_carcare_demo_store_v1';
+const LOCAL_STORAGE_KEY = 'lek_carcare_demo_store_v2';
 const ADMIN_SESSION_KEY = 'lek_carcare_admin_session_v1';
-const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
+const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 12;
 const DEFAULT_FALLBACK_PIN = '123456';
 
 const MISSING_SCHEMA_MESSAGE =
-  'ยังไม่ได้สร้างตารางใน Supabase กรุณานำไฟล์ database.sql ไปรันใน Supabase SQL Editor ก่อนใช้งาน';
+  'กรุณานำไฟล์ database.sql ล่าสุดไปรันใน Supabase SQL Editor เพื่อเปิดใช้งานตาราง/คอลัมน์ใหม่นี้';
 
 let memoryDemoStore: DemoStoreState | null = null;
 
@@ -76,6 +85,7 @@ function loadDemoStore(): DemoStoreState {
               ...(parsed.announcement ?? {}),
             },
             closed_dates: Array.isArray(parsed.closed_dates) ? parsed.closed_dates : [],
+            gallery_items: Array.isArray(parsed.gallery_items) ? parsed.gallery_items : [],
             bookings: parsed.bookings,
           };
           if (!Array.isArray(hydrated.shop_settings.closed_weekdays)) {
@@ -103,7 +113,7 @@ function saveDemoStore(state: DemoStoreState): void {
     try {
       window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Ignore quota/storage errors
+      // Ignore quota errors
     }
   }
 }
@@ -119,6 +129,15 @@ function isMissingTableError(
   if (error.code === 'PGRST205' || error.code === '42P01') return true;
   const msg = error.message ?? '';
   return msg.includes('Could not find the table') || msg.includes('does not exist');
+}
+
+function isMissingColumnError(
+  error: { code?: string; message?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  if (error.code === 'PGRST204' || error.code === '42703') return true;
+  const msg = error.message ?? '';
+  return msg.includes('Could not find the') && msg.includes('column');
 }
 
 export async function isSupabaseSchemaReady(): Promise<boolean> {
@@ -164,6 +183,36 @@ function normalizeServiceRow(row: Record<string, unknown>): ServicePackage {
     price_pickup_van: Number(row.price_pickup_van ?? 0),
     is_active: Boolean(row.is_active ?? true),
     sort_order: Number(row.sort_order ?? 0),
+  };
+}
+
+function normalizeBookingRow(row: Record<string, unknown>): Booking {
+  const rawIds = row.service_ids;
+  const service_ids = Array.isArray(rawIds)
+    ? rawIds.map((item) => String(item))
+    : row.service_id
+      ? [String(row.service_id)]
+      : [];
+
+  return {
+    id: String(row.id),
+    booking_code: String(row.booking_code),
+    customer_name: String(row.customer_name),
+    customer_phone: String(row.customer_phone),
+    license_plate: String(row.license_plate ?? ''),
+    car_type: String(row.car_type) as CarType,
+    service_id: row.service_id ? String(row.service_id) : null,
+    service_ids,
+    service_name: String(row.service_name),
+    total_price: Number(row.total_price ?? 0),
+    duration_minutes: Number(row.duration_minutes ?? 45),
+    booking_date: String(row.booking_date),
+    time_slot: String(row.time_slot),
+    customer_note: String(row.customer_note ?? ''),
+    booking_source: row.booking_source === 'walkin' ? 'walkin' : 'online',
+    status: String(row.status) as BookingStatus,
+    created_at: String(row.created_at ?? new Date().toISOString()),
+    updated_at: row.updated_at ? String(row.updated_at) : undefined,
   };
 }
 
@@ -214,14 +263,27 @@ function normalizeShopSettingsRow(row: Record<string, unknown> | null | undefine
       row.closed_weekdays !== undefined
         ? normalizeClosedWeekdays(row.closed_weekdays)
         : [...DEFAULT_SHOP_SETTINGS.closed_weekdays],
+    loyalty_enabled:
+      row.loyalty_enabled !== undefined ? Boolean(row.loyalty_enabled) : true,
+    loyalty_target: Number(row.loyalty_target ?? 10),
+    telegram_enabled: Boolean(row.telegram_enabled ?? false),
+    telegram_bot_token: String(row.telegram_bot_token ?? ''),
+    telegram_chat_id: String(row.telegram_chat_id ?? ''),
     admin_pin: row.admin_pin ? String(row.admin_pin) : null,
     updated_at: row.updated_at ? String(row.updated_at) : undefined,
   };
 }
 
 export function stripSecretSettings(settings: ShopSettings): PublicShopSettings {
-  const { admin_pin: _ignored, ...publicFields } = settings;
-  void _ignored;
+  const {
+    admin_pin: _pin,
+    telegram_bot_token: _tok,
+    telegram_chat_id: _chat,
+    ...publicFields
+  } = settings;
+  void _pin;
+  void _tok;
+  void _chat;
   return publicFields;
 }
 
@@ -438,6 +500,10 @@ export async function getShopSettings(): Promise<ShopSettings> {
   return normalizeShopSettingsRow(store.shop_settings as unknown as Record<string, unknown>);
 }
 
+export async function getAdminShopSettings(): Promise<ShopSettings> {
+  return getShopSettings();
+}
+
 export async function getPublicShopSettings(): Promise<PublicShopSettings> {
   const full = await getShopSettings();
   return stripSecretSettings(full);
@@ -505,18 +571,16 @@ export async function changeAdminPin(currentPin: string, newPin: string): Promis
   }
 
   if (isSupabaseConfigured()) {
-    const current = await getShopSettings();
     const supabase = getSupabaseClient();
-    const { error } = await supabase.from('shop_settings').upsert(
-      {
-        ...stripSecretSettings(current),
-        id: 1,
-        admin_pin: cleanPin,
-      },
-      { onConflict: 'id' },
-    );
+    const { error } = await supabase
+      .from('shop_settings')
+      .update({ admin_pin: cleanPin })
+      .eq('id', 1);
+
     if (error) {
-      if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
+      if (isMissingTableError(error) || isMissingColumnError(error)) {
+        throw new Error(MISSING_SCHEMA_MESSAGE);
+      }
       throw new Error(`บันทึกรหัส PIN ใหม่ไม่สำเร็จ: ${error.message}`);
     }
     setAdminSession();
@@ -533,7 +597,7 @@ export async function changeAdminPin(currentPin: string, newPin: string): Promis
   setAdminSession();
 }
 
-export type ShopSettingsUpdateInput = Partial<Omit<PublicShopSettings, 'id' | 'updated_at'>>;
+export type ShopSettingsUpdateInput = Partial<Omit<ShopSettings, 'id' | 'updated_at' | 'admin_pin'>>;
 
 export async function updateShopSettings(
   patch: ShopSettingsUpdateInput,
@@ -602,22 +666,73 @@ export async function updateShopSettings(
   if (patch.closed_weekdays !== undefined) {
     next.closed_weekdays = normalizeClosedWeekdays(patch.closed_weekdays);
   }
+  if (patch.loyalty_enabled !== undefined) {
+    next.loyalty_enabled = Boolean(patch.loyalty_enabled);
+  }
+  if (patch.loyalty_target !== undefined) {
+    const target = Math.round(Number(patch.loyalty_target));
+    if (!Number.isFinite(target) || target < 3 || target > 30) {
+      throw new Error('จำนวนครั้งสะสมแต้มต้องอยู่ระหว่าง 3 ถึง 30 ครั้ง');
+    }
+    next.loyalty_target = target;
+  }
+  if (patch.telegram_enabled !== undefined) {
+    next.telegram_enabled = Boolean(patch.telegram_enabled);
+  }
+  if (patch.telegram_bot_token !== undefined) {
+    next.telegram_bot_token = patch.telegram_bot_token.trim();
+  }
+  if (patch.telegram_chat_id !== undefined) {
+    next.telegram_chat_id = patch.telegram_chat_id.trim();
+  }
 
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
+    const { admin_pin: _ignoredPin, updated_at: _ignoredTs, ...upsertPayload } = next;
+    void _ignoredPin;
+    void _ignoredTs;
+
     const { data, error } = await supabase
       .from('shop_settings')
-      .upsert(
-        {
-          ...stripSecretSettings(next),
-          id: 1,
-        },
-        { onConflict: 'id' },
-      )
+      .upsert({ ...upsertPayload, id: 1 }, { onConflict: 'id' })
       .select()
       .single();
 
     if (error) {
+      if (isMissingColumnError(error)) {
+        // Fallback for older Supabase schema before re-running database.sql
+        const {
+          loyalty_enabled: _le,
+          loyalty_target: _lt,
+          telegram_enabled: _te,
+          telegram_bot_token: _tt,
+          telegram_chat_id: _tc,
+          ...legacyPayload
+        } = upsertPayload;
+        void _le;
+        void _lt;
+        void _te;
+        void _tt;
+        void _tc;
+
+        const retry = await supabase
+          .from('shop_settings')
+          .upsert({ ...legacyPayload, id: 1 }, { onConflict: 'id' })
+          .select()
+          .single();
+
+        if (retry.error) {
+          throw new Error(`บันทึกการตั้งค่าร้านไม่สำเร็จ: ${retry.error.message}`);
+        }
+        if (
+          patch.loyalty_enabled !== undefined ||
+          patch.loyalty_target !== undefined ||
+          patch.telegram_enabled !== undefined
+        ) {
+          throw new Error(MISSING_SCHEMA_MESSAGE);
+        }
+        return stripSecretSettings(normalizeShopSettingsRow(retry.data as Record<string, unknown>));
+      }
       if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
       throw new Error(`บันทึกการตั้งค่าร้านไม่สำเร็จ: ${error.message}`);
     }
@@ -801,10 +916,107 @@ export async function removeClosedDate(date: string): Promise<void> {
 }
 
 // ============================================================================
-// Availability & Bookings
+// Gallery Showcase (Before / After & Accessories)
 // ============================================================================
 
-export async function getDailyAvailability(date: string): Promise<DailyAvailability> {
+export async function listGalleryItems(): Promise<GalleryItem[]> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('gallery_items')
+      .select('*')
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      if (isMissingTableError(error)) return [];
+      throw new Error(`โหลดแกลเลอรีผลงานไม่สำเร็จ: ${error.message}`);
+    }
+    return (data ?? []).map((row) => ({
+      id: String(row.id),
+      title: String(row.title),
+      category: row.category === 'accessories' ? 'accessories' : 'carcare',
+      description: String(row.description ?? ''),
+      image_data: String(row.image_data),
+      sort_order: Number(row.sort_order ?? 0),
+      created_at: row.created_at ? String(row.created_at) : undefined,
+    }));
+  }
+
+  const store = loadDemoStore();
+  return [...store.gallery_items];
+}
+
+export async function createGalleryItem(input: {
+  title: string;
+  category: ServiceCategory;
+  description: string;
+  image_data: string;
+}): Promise<GalleryItem> {
+  const title = input.title.trim();
+  const imageData = input.image_data.trim();
+  if (!title) throw new Error('กรุณากรอกชื่อผลงาน');
+  if (!imageData) throw new Error('กรุณาเลือกรูปภาพหรือวางลิงก์รูปภาพ');
+
+  const payload = {
+    title,
+    category: input.category === 'accessories' ? 'accessories' : 'carcare',
+    description: input.description.trim(),
+    image_data: imageData,
+    sort_order: 0,
+  };
+
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('gallery_items')
+      .insert(payload)
+      .select()
+      .single();
+
+    if (error) {
+      if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
+      throw new Error(`เพิ่มรูปผลงานไม่สำเร็จ: ${error.message}`);
+    }
+    return data as GalleryItem;
+  }
+
+  const store = loadDemoStore();
+  const item: GalleryItem = {
+    id: createUuid(),
+    ...payload,
+    category: payload.category as ServiceCategory,
+    created_at: new Date().toISOString(),
+  };
+  store.gallery_items.unshift(item);
+  saveDemoStore(store);
+  return item;
+}
+
+export async function deleteGalleryItem(id: string): Promise<void> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('gallery_items').delete().eq('id', id);
+    if (error) {
+      if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
+      throw new Error(`ลบรูปผลงานไม่สำเร็จ: ${error.message}`);
+    }
+    return;
+  }
+
+  const store = loadDemoStore();
+  store.gallery_items = store.gallery_items.filter((item) => item.id !== id);
+  saveDemoStore(store);
+}
+
+// ============================================================================
+// Multi-Slot Availability & Bookings
+// ============================================================================
+
+export async function getDailyAvailability(
+  date: string,
+  requestedDurationMinutes = 0,
+): Promise<DailyAvailability> {
   if (!isValidDateString(date)) {
     throw new Error('รูปแบบวันที่ไม่ถูกต้อง');
   }
@@ -820,13 +1032,13 @@ export async function getDailyAvailability(date: string): Promise<DailyAvailabil
       ? `ร้านหยุดประจำสัปดาห์ (ทุกวัน${THAI_WEEKDAYS_FULL[weekday]})`
       : null;
 
-  let bookedRows: Array<{ time_slot: string; status: BookingStatus }> = [];
+  let bookedRows: Array<{ time_slot: string; duration_minutes?: number }> = [];
 
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('bookings')
-      .select('time_slot, status')
+      .select('time_slot, duration_minutes')
       .eq('booking_date', date)
       .neq('status', 'cancelled');
 
@@ -837,18 +1049,13 @@ export async function getDailyAvailability(date: string): Promise<DailyAvailabil
         throw new Error(`ไม่สามารถตรวจสอบคิวว่างได้: ${error.message}`);
       }
     } else {
-      bookedRows = (data ?? []) as Array<{ time_slot: string; status: BookingStatus }>;
+      bookedRows = (data ?? []) as Array<{ time_slot: string; duration_minutes?: number }>;
     }
   } else {
     const store = loadDemoStore();
     bookedRows = store.bookings
       .filter((b) => b.booking_date === date && b.status !== 'cancelled')
-      .map((b) => ({ time_slot: b.time_slot, status: b.status }));
-  }
-
-  const countBySlot = new Map<string, number>();
-  for (const row of bookedRows) {
-    countBySlot.set(row.time_slot, (countBySlot.get(row.time_slot) ?? 0) + 1);
+      .map((b) => ({ time_slot: b.time_slot, duration_minutes: b.duration_minutes }));
   }
 
   const slotList = generateTimeSlots(
@@ -856,18 +1063,47 @@ export async function getDailyAvailability(date: string): Promise<DailyAvailabil
     settings.slot_end_time,
     settings.slot_interval_minutes,
   );
+  const slotInterval = settings.slot_interval_minutes;
   const capacity = settings.capacity_per_slot;
 
-  const slots: TimeSlotAvailability[] = slotList.map((time) => {
-    const bookedCount = countBySlot.get(time) ?? 0;
-    const remaining = Math.max(0, capacity - bookedCount);
+  // Multi-slot occupancy: long services occupy multiple consecutive time slots
+  const countBySlotIndex = new Array<number>(slotList.length).fill(0);
+  for (const row of bookedRows) {
+    const startIdx = slotList.indexOf(row.time_slot);
+    if (startIdx < 0) continue;
+    const duration = Number(row.duration_minutes ?? slotInterval);
+    const span = Math.max(1, Math.ceil(duration / slotInterval));
+    for (let offset = 0; offset < span && startIdx + offset < slotList.length; offset += 1) {
+      countBySlotIndex[startIdx + offset] += 1;
+    }
+  }
+
+  const neededSpan =
+    requestedDurationMinutes > 0
+      ? Math.max(1, Math.ceil(requestedDurationMinutes / slotInterval))
+      : 1;
+
+  const slots: TimeSlotAvailability[] = slotList.map((time, idx) => {
+    const bookedCount = countBySlotIndex[idx] ?? 0;
+    const directRemaining = Math.max(0, capacity - bookedCount);
+
+    let minSpanRemaining = directRemaining;
+    let hasEnoughConsecutiveSlots = idx + neededSpan <= slotList.length;
+    if (hasEnoughConsecutiveSlots && neededSpan > 1) {
+      for (let offset = 1; offset < neededSpan; offset += 1) {
+        const nextRemaining = Math.max(0, capacity - (countBySlotIndex[idx + offset] ?? 0));
+        minSpanRemaining = Math.min(minSpanRemaining, nextRemaining);
+      }
+    } else if (!hasEnoughConsecutiveSlots) {
+      minSpanRemaining = 0;
+    }
 
     let status: TimeSlotAvailability['status'] = 'available';
     if (isClosed) {
       status = 'closed';
     } else if (isPastSlotBangkok(date, time)) {
       status = 'past';
-    } else if (remaining <= 0) {
+    } else if (!hasEnoughConsecutiveSlots || minSpanRemaining <= 0) {
       status = 'full';
     }
 
@@ -875,7 +1111,7 @@ export async function getDailyAvailability(date: string): Promise<DailyAvailabil
       time,
       bookedCount,
       capacity,
-      remaining: status === 'closed' ? 0 : remaining,
+      remaining: status === 'closed' ? 0 : minSpanRemaining,
       status,
     };
   });
@@ -885,7 +1121,7 @@ export async function getDailyAvailability(date: string): Promise<DailyAvailabil
     isClosed,
     closedReason,
     capacityPerSlot: capacity,
-    slotIntervalMinutes: settings.slot_interval_minutes,
+    slotIntervalMinutes: slotInterval,
     closedWeekdays: settings.closed_weekdays,
     slots,
   };
@@ -896,16 +1132,21 @@ export interface CreateBookingInput {
   customerPhone: string;
   licensePlate?: string;
   carType: CarType;
-  serviceId: string;
+  serviceId?: string;
+  serviceIds?: string[];
   bookingDate: string;
   timeSlot: string;
+  customerNote?: string;
+  bookingSource?: BookingSource;
+  customPrice?: number;
+  bypassLeadTime?: boolean;
 }
 
 export async function createBooking(input: CreateBookingInput): Promise<Booking> {
   if (!isValidDateString(input.bookingDate)) {
     throw new Error('กรุณาเลือกวันที่ให้ถูกต้อง');
   }
-  if (isPastDateBangkok(input.bookingDate)) {
+  if (!input.bypassLeadTime && isPastDateBangkok(input.bookingDate)) {
     throw new Error('ไม่สามารถจองคิวย้อนหลังได้ กรุณาเลือกวันอื่น');
   }
 
@@ -919,88 +1160,166 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
   if (!validSlots.includes(input.timeSlot)) {
     throw new Error('ช่วงเวลาที่เลือกไม่ถูกต้อง');
   }
-  if (isPastSlotBangkok(input.bookingDate, input.timeSlot)) {
+  if (!input.bypassLeadTime && isPastSlotBangkok(input.bookingDate, input.timeSlot)) {
     throw new Error('ช่วงเวลานี้เลยกำหนดเวลาจองแล้ว กรุณาเลือกเวลาถัดไป');
   }
 
-  const services = await listActiveServices();
-  const service =
-    services.find((s) => s.id === input.serviceId) ??
-    INITIAL_SERVICES.find((s) => s.id === input.serviceId);
+  const requestedIds = Array.from(
+    new Set(
+      (input.serviceIds && input.serviceIds.length > 0
+        ? input.serviceIds
+        : input.serviceId
+          ? [input.serviceId]
+          : []
+      ).filter(Boolean),
+    ),
+  );
 
-  if (!service) {
-    throw new Error('ไม่พบแพ็กเกจบริการที่เลือก หรือบริการถูกปิดชั่วคราว');
+  if (requestedIds.length === 0) {
+    throw new Error('กรุณาเลือกอย่างน้อย 1 บริการ');
   }
 
-  const availability = await getDailyAvailability(input.bookingDate);
-  if (availability.isClosed) {
+  const activeServices = await listActiveServices();
+  const allServices = activeServices.length > 0 ? activeServices : INITIAL_SERVICES;
+  const selectedServices: ServicePackage[] = [];
+
+  for (const id of requestedIds) {
+    const found =
+      allServices.find((s) => s.id === id) ?? INITIAL_SERVICES.find((s) => s.id === id);
+    if (!found) {
+      throw new Error('ไม่พบแพ็กเกจบริการที่เลือก หรือบริการถูกปิดชั่วคราว');
+    }
+    selectedServices.push(found);
+  }
+
+  const computedTotalPrice = selectedServices.reduce(
+    (sum, svc) => sum + getServicePrice(svc, input.carType),
+    0,
+  );
+  const totalPrice =
+    input.customPrice !== undefined && Number.isFinite(input.customPrice) && input.customPrice >= 0
+      ? Math.round(input.customPrice)
+      : computedTotalPrice;
+  const totalDuration = selectedServices.reduce((sum, svc) => sum + svc.duration_minutes, 0);
+  const combinedServiceName = selectedServices.map((s) => s.name).join(' + ');
+
+  const availability = await getDailyAvailability(input.bookingDate, totalDuration);
+  if (availability.isClosed && !input.bypassLeadTime) {
     throw new Error(
       `วันที่เลือกปิดให้บริการ (${availability.closedReason ?? 'วันหยุดร้าน'}) กรุณาเลือกวันอื่น`,
     );
   }
 
   const targetSlot = availability.slots.find((s) => s.time === input.timeSlot);
-  if (!targetSlot || targetSlot.status !== 'available') {
-    throw new Error('ช่วงเวลานี้เต็มแล้ว กรุณาเลือกช่วงเวลาอื่น');
+  if (
+    !input.bypassLeadTime &&
+    (!targetSlot || targetSlot.status !== 'available')
+  ) {
+    throw new Error('ช่วงเวลานี้เต็มหรือเวลาต่อเนื่องไม่พอ กรุณาเลือกช่วงเวลาอื่น');
   }
 
-  const totalPrice = getServicePrice(service, input.carType);
   const cleanPhone = normalizePhone(input.customerPhone);
   const cleanName = input.customerName.trim();
   const cleanPlate = (input.licensePlate ?? '').trim();
+  const cleanNote = (input.customerNote ?? '').trim();
+  const bookingSource: BookingSource = input.bookingSource === 'walkin' ? 'walkin' : 'online';
   const bookingCode = generateBookingCode(input.bookingDate);
+
+  let createdBooking: Booking;
 
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
+    const fullRow = {
+      booking_code: bookingCode,
+      customer_name: cleanName,
+      customer_phone: cleanPhone,
+      license_plate: cleanPlate,
+      car_type: input.carType,
+      service_id: selectedServices[0].id,
+      service_ids: requestedIds,
+      service_name: combinedServiceName,
+      total_price: totalPrice,
+      duration_minutes: totalDuration,
+      booking_date: input.bookingDate,
+      time_slot: input.timeSlot,
+      customer_note: cleanNote,
+      booking_source: bookingSource,
+      status: 'pending',
+    };
+
     const { data, error } = await supabase
       .from('bookings')
-      .insert({
-        booking_code: bookingCode,
-        customer_name: cleanName,
-        customer_phone: cleanPhone,
-        license_plate: cleanPlate,
-        car_type: input.carType,
-        service_id: service.id,
-        service_name: service.name,
-        total_price: totalPrice,
-        duration_minutes: service.duration_minutes,
-        booking_date: input.bookingDate,
-        time_slot: input.timeSlot,
-        status: 'pending',
-      })
+      .insert(fullRow)
       .select()
       .single();
 
     if (error) {
-      if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
-      throw new Error(`ไม่สามารถบันทึกการจองได้: ${error.message}`);
+      if (isMissingColumnError(error)) {
+        const {
+          service_ids: _sids,
+          customer_note: _cn,
+          booking_source: _bs,
+          ...legacyRow
+        } = fullRow;
+        void _sids;
+        void _cn;
+        void _bs;
+        const retry = await supabase.from('bookings').insert(legacyRow).select().single();
+        if (retry.error) {
+          throw new Error(`ไม่สามารถบันทึกการจองได้: ${retry.error.message}`);
+        }
+        createdBooking = normalizeBookingRow(retry.data as Record<string, unknown>);
+      } else {
+        if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
+        throw new Error(`ไม่สามารถบันทึกการจองได้: ${error.message}`);
+      }
+    } else {
+      createdBooking = normalizeBookingRow(data as Record<string, unknown>);
     }
-    return data as Booking;
+  } else {
+    const store = loadDemoStore();
+    const nowIso = new Date().toISOString();
+    createdBooking = {
+      id: createUuid(),
+      booking_code: bookingCode,
+      customer_name: cleanName,
+      customer_phone: cleanPhone,
+      license_plate: cleanPlate,
+      car_type: input.carType,
+      service_id: selectedServices[0].id,
+      service_ids: requestedIds,
+      service_name: combinedServiceName,
+      total_price: totalPrice,
+      duration_minutes: totalDuration,
+      booking_date: input.bookingDate,
+      time_slot: input.timeSlot,
+      customer_note: cleanNote,
+      booking_source: bookingSource,
+      status: 'pending',
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    store.bookings.push(createdBooking);
+    saveDemoStore(store);
   }
 
-  const store = loadDemoStore();
-  const nowIso = new Date().toISOString();
-  const newBooking: Booking = {
-    id: createUuid(),
-    booking_code: bookingCode,
-    customer_name: cleanName,
-    customer_phone: cleanPhone,
-    license_plate: cleanPlate,
-    car_type: input.carType,
-    service_id: service.id,
-    service_name: service.name,
-    total_price: totalPrice,
-    duration_minutes: service.duration_minutes,
-    booking_date: input.bookingDate,
-    time_slot: input.timeSlot,
-    status: 'pending',
-    created_at: nowIso,
-    updated_at: nowIso,
-  };
+  // Non-blocking Telegram notification
+  if (
+    settings.telegram_enabled &&
+    settings.telegram_bot_token?.trim() &&
+    settings.telegram_chat_id?.trim()
+  ) {
+    const text = formatBookingTelegramMessage(createdBooking, settings.shop_name);
+    void sendTelegramMessage(
+      settings.telegram_bot_token,
+      settings.telegram_chat_id,
+      text,
+    ).catch(() => {
+      // Never block customer booking if Telegram fails
+    });
+  }
 
-  store.bookings.push(newBooking);
-  saveDemoStore(store);
-  return newBooking;
+  return createdBooking;
 }
 
 export async function findBookingsByPhoneOrCode(params: {
@@ -1033,7 +1352,7 @@ export async function findBookingsByPhoneOrCode(params: {
       if (isMissingTableError(error)) return [];
       throw new Error(`ไม่สามารถค้นหาสถานะคิวได้: ${error.message}`);
     }
-    return (data ?? []) as Booking[];
+    return (data ?? []).map((r) => normalizeBookingRow(r as Record<string, unknown>));
   }
 
   const store = loadDemoStore();
@@ -1049,6 +1368,51 @@ export async function findBookingsByPhoneOrCode(params: {
       if (dateCmp !== 0) return dateCmp;
       return b.time_slot.localeCompare(a.time_slot);
     });
+}
+
+export async function getLoyaltySummaryByPhone(phone: string): Promise<LoyaltySummary | null> {
+  const cleanPhone = normalizePhone(phone);
+  if (!cleanPhone) return null;
+
+  const settings = await getShopSettings();
+  if (!settings.loyalty_enabled) return null;
+
+  const bookings = await findBookingsByPhoneOrCode({ phone: cleanPhone });
+  const completedCount = bookings.filter((b) => b.status === 'completed').length;
+  const target = Math.max(3, settings.loyalty_target || 10);
+  const freeWashesEarned = Math.floor(completedCount / target);
+  const currentStamps = completedCount % target;
+  const remainingForFree = target - currentStamps;
+
+  return {
+    phone: cleanPhone,
+    completedCount,
+    target,
+    currentStamps,
+    freeWashesEarned,
+    remainingForFree,
+  };
+}
+
+export async function cancelBookingByCustomer(
+  bookingId: string,
+  phone: string,
+): Promise<Booking> {
+  const cleanPhone = normalizePhone(phone);
+  const bookings = await findBookingsByPhoneOrCode({ phone: cleanPhone });
+  const target = bookings.find((b) => b.id === bookingId);
+
+  if (!target) {
+    throw new Error('ไม่พบรายการจองที่ตรงกับเบอร์โทรศัพท์นี้');
+  }
+  if (target.status !== 'pending') {
+    throw new Error('สามารถยกเลิกได้เฉพาะคิวที่ยังรอรับบริการเท่านั้น');
+  }
+  if (!canCustomerCancelBooking(target.booking_date, target.time_slot)) {
+    throw new Error('กรุณายกเลิกล่วงหน้าอย่างน้อย 2 ชั่วโมงก่อนเวลานัด (หรือโทรแจ้งทางร้านโดยตรง)');
+  }
+
+  return updateBookingStatus(bookingId, 'cancelled');
 }
 
 export function buildBookingsSummary(bookings: Booking[]): AdminBookingsSummary {
@@ -1097,7 +1461,7 @@ export async function getBookingsByDate(date: string): Promise<{
         throw new Error(`ไม่สามารถโหลดรายการคิวได้: ${error.message}`);
       }
     } else {
-      bookings = (data ?? []) as Booking[];
+      bookings = (data ?? []).map((r) => normalizeBookingRow(r as Record<string, unknown>));
     }
   } else {
     const store = loadDemoStore();
@@ -1133,7 +1497,7 @@ export async function updateBookingStatus(id: string, status: BookingStatus): Pr
     if (!data) {
       throw new Error('ไม่พบรายการจองที่ต้องการแก้ไข');
     }
-    return data as Booking;
+    return normalizeBookingRow(data as Record<string, unknown>);
   }
 
   const store = loadDemoStore();
@@ -1149,4 +1513,121 @@ export async function updateBookingStatus(id: string, status: BookingStatus): Pr
   };
   saveDemoStore(store);
   return store.bookings[idx];
+}
+
+// ============================================================================
+// Analytics & CSV Export Data
+// ============================================================================
+
+export async function getAnalyticsReport(
+  preset: 'today' | '7d' | 'month' | 'all',
+): Promise<{ report: AnalyticsReport; bookings: Booking[] }> {
+  const { fromDate } = getDateRangeBangkok(preset);
+  let bookings: Booking[] = [];
+
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseClient();
+    let query = supabase
+      .from('bookings')
+      .select('*')
+      .order('booking_date', { ascending: false })
+      .order('time_slot', { ascending: false });
+
+    if (fromDate) {
+      query = query.gte('booking_date', fromDate);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      if (isMissingTableError(error)) {
+        bookings = [];
+      } else {
+        throw new Error(`ไม่สามารถโหลดรายงานยอดขายได้: ${error.message}`);
+      }
+    } else {
+      bookings = (data ?? []).map((r) => normalizeBookingRow(r as Record<string, unknown>));
+    }
+  } else {
+    const store = loadDemoStore();
+    bookings = store.bookings
+      .filter((b) => (!fromDate ? true : b.booking_date >= fromDate))
+      .sort((a, b) => b.booking_date.localeCompare(a.booking_date));
+  }
+
+  const validBookings = bookings.filter((b) => b.status !== 'cancelled');
+  const completedCount = bookings.filter((b) => b.status === 'completed').length;
+  const activeCount = bookings.filter(
+    (b) => b.status === 'pending' || b.status === 'washing',
+  ).length;
+  const cancelledCount = bookings.filter((b) => b.status === 'cancelled').length;
+  const totalRevenue = validBookings.reduce((sum, b) => sum + Number(b.total_price ?? 0), 0);
+  const avgTicket = validBookings.length > 0 ? Math.round(totalRevenue / validBookings.length) : 0;
+
+  // Repeat customers (by normalized phone)
+  const phoneCounts = new Map<string, number>();
+  for (const b of validBookings) {
+    const p = normalizePhone(b.customer_phone);
+    if (p) phoneCounts.set(p, (phoneCounts.get(p) ?? 0) + 1);
+  }
+  const repeatCustomers = Array.from(phoneCounts.values()).filter((c) => c >= 2).length;
+
+  // Daily series (sorted ascending, up to 14 recent days)
+  const dailyMap = new Map<string, { revenue: number; count: number }>();
+  for (const b of validBookings) {
+    const entry = dailyMap.get(b.booking_date) ?? { revenue: 0, count: 0 };
+    entry.revenue += Number(b.total_price ?? 0);
+    entry.count += 1;
+    dailyMap.set(b.booking_date, entry);
+  }
+  const dailySeries = Array.from(dailyMap.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .slice(-14)
+    .map(([date, val]) => {
+      const { day, month } = parseDateParts(date);
+      return {
+        date,
+        label: `${day} ${THAI_MONTHS_SHORT[month - 1] ?? ''}`,
+        revenue: val.revenue,
+        count: val.count,
+      };
+    });
+
+  // Top services
+  const svcMap = new Map<string, { count: number; revenue: number }>();
+  for (const b of validBookings) {
+    const entry = svcMap.get(b.service_name) ?? { count: 0, revenue: 0 };
+    entry.count += 1;
+    entry.revenue += Number(b.total_price ?? 0);
+    svcMap.set(b.service_name, entry);
+  }
+  const topServices = Array.from(svcMap.entries())
+    .map(([name, val]) => ({ name, ...val }))
+    .sort((a, b) => b.revenue - a.revenue)
+    .slice(0, 6);
+
+  // Peak slots
+  const slotMap = new Map<string, number>();
+  for (const b of validBookings) {
+    slotMap.set(b.time_slot, (slotMap.get(b.time_slot) ?? 0) + 1);
+  }
+  const peakSlots = Array.from(slotMap.entries())
+    .map(([slot, count]) => ({ slot, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6);
+
+  return {
+    report: {
+      totalBookings: validBookings.length,
+      completedCount,
+      activeCount,
+      cancelledCount,
+      totalRevenue,
+      avgTicket,
+      repeatCustomers,
+      dailySeries,
+      topServices,
+      peakSlots,
+    },
+    bookings,
+  };
 }
