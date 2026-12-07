@@ -275,7 +275,7 @@ export function BookingFlow() {
       .then((res) => {
         if (active) setCustomerLoyalty(res);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };
@@ -542,7 +542,7 @@ export function BookingFlow() {
   const neededSpan = totalDuration > 0 ? Math.max(1, Math.ceil(totalDuration / slotInterval)) : 1;
 
   return (
-    <div className="mx-auto max-w-4xl px-4 pb-32 pt-5 sm:pb-16 sm:pt-7">
+    <div className="mx-auto max-w-4xl px-4 pb-36 pt-5 md:pb-16 sm:pt-7">
       {/* Dynamic Store Announcement Banner */}
       <AnnouncementBanner announcement={announcement} />
 
