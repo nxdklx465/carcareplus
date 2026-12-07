@@ -1,10 +1,10 @@
-const CACHE_NAME = 'lek-carcare-app-v1';
+const CACHE_NAME = 'lek-carcare-app-v2';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(['./', './manifest.webmanifest', './icon-192.png', './icon-512.png']).catch(() => {});
+      return cache.addAll(['./manifest.webmanifest', './icon-192.png', './icon-512.png']).catch(() => {});
     }),
   );
 });
@@ -27,13 +27,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for HTML pages so latest bookings/UI load fresh
+  // Always fetch fresh HTML when online so latest deployments appear immediately
   if (req.mode === 'navigate' || req.headers.get('accept')?.includes('text/html')) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+          }
           return res;
         })
         .catch(() => caches.match(req).then((cached) => cached || caches.match('./'))),
@@ -41,7 +43,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for static assets (_next/static, icons, fonts)
+  // Cache-first for hashed static assets (_next/static, icons, manifest)
   if (
     url.pathname.includes('/_next/static/') ||
     url.pathname.endsWith('.png') ||

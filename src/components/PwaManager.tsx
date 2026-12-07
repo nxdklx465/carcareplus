@@ -55,12 +55,17 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     const iosDevice = /iPad|iPhone|iPod/.test(ua) && !(window as unknown as { MSStream?: unknown }).MSStream;
     setIsIos(iosDevice);
 
-    // Register Service Worker with basePath support
+    // Register Service Worker with basePath support and check for latest deployment
     if ('serviceWorker' in navigator) {
       const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/+$/, '');
-      navigator.serviceWorker.register(`${basePath}/sw.js`).catch(() => {
-        // Ignore registration errors in restricted contexts
-      });
+      navigator.serviceWorker
+        .register(`${basePath}/sw.js`)
+        .then((reg) => {
+          void reg.update();
+        })
+        .catch(() => {
+          // Ignore registration errors in restricted contexts
+        });
     }
 
     const dismissed = window.localStorage.getItem(DISMISS_KEY) === '1';
