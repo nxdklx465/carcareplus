@@ -16,8 +16,10 @@ import {
   CarFront,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Droplets,
+  HelpCircle,
   Loader2,
   LogIn,
   MapPin,
@@ -132,6 +134,8 @@ export function BookingFlow() {
 
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [previewCarType, setPreviewCarType] = useState<CarType>('sedan');
+  const [showPriceTable, setShowPriceTable] = useState(false);
+  const [showHowToGuide, setShowHowToGuide] = useState(false);
 
   const [carType, setCarType] = useState<CarType | null>(null);
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
@@ -341,6 +345,8 @@ export function BookingFlow() {
   const handleSelectCarType = (type: CarType) => {
     setCarType(type);
     setErrorMsg(null);
+    setStep(2);
+    setTimeout(() => scrollToBooking(), 60);
   };
 
   const handleApplySavedVehicle = (veh: SavedVehicle) => {
@@ -612,38 +618,77 @@ export function BookingFlow() {
               </p>
             )}
 
-            <div className="relative z-10 mt-6 flex flex-wrap gap-2.5">
+            <div className="relative z-10 mt-5 flex flex-wrap gap-2">
               <motion.button
                 whileHover={{ y: -2 }}
                 whileTap={{ scale: 0.97 }}
                 type="button"
                 onClick={scrollToBooking}
-                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#1E40AF]"
+                className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#1E40AF]"
               >
                 <span>เริ่มจองคิวเลย</span>
                 <ArrowRight className="h-4 w-4" />
               </motion.button>
+
+              <button
+                type="button"
+                onClick={() => setShowHowToGuide((v) => !v)}
+                className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-blue-400/40 bg-blue-500/15 px-4 py-2.5 text-sm font-bold text-blue-100 transition-colors hover:bg-blue-500/25"
+              >
+                <HelpCircle className="h-4 w-4 text-blue-300" />
+                <span>{showHowToGuide ? 'ซ่อนวิธีจอง' : 'วิธีจอง (ดู 10 วิ)'}</span>
+              </button>
 
               {shopSettings.google_maps_url && (
                 <a
                   href={shopSettings.google_maps_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-700"
+                  className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-700"
                 >
                   <Navigation className="h-4 w-4 text-blue-400" />
-                  <span>เปิดแผนที่นำทาง</span>
+                  <span>แผนที่</span>
                 </a>
               )}
 
               <a
                 href={toTelHref(shopSettings.shop_phone)}
-                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-transparent px-4 py-2.5 text-sm font-semibold text-slate-200 transition-colors hover:bg-slate-800 tabular-nums"
+                className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-slate-700 bg-transparent px-3.5 py-2.5 text-sm font-semibold text-slate-200 transition-colors hover:bg-slate-800 tabular-nums"
               >
                 <PhoneCall className="h-4 w-4 text-emerald-400" />
                 <span>{shopSettings.shop_phone}</span>
               </a>
             </div>
+
+            <AnimatePresence>
+              {showHowToGuide && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="relative z-10 mt-4 overflow-hidden"
+                >
+                  <div className="grid grid-cols-2 gap-2 rounded-2xl border border-white/15 bg-white/10 p-3 text-xs text-slate-100 backdrop-blur-xs">
+                    <div className="rounded-xl bg-black/20 p-2.5">
+                      <span className="font-bold text-blue-300">1. แตะรูปรถ</span>
+                      <p className="mt-0.5 text-[11px] text-slate-300">เลือกขนาดรถ ระบบพาไปหน้าถัดไปให้เอง</p>
+                    </div>
+                    <div className="rounded-xl bg-black/20 p-2.5">
+                      <span className="font-bold text-blue-300">2. แตะบริการ</span>
+                      <p className="mt-0.5 text-[11px] text-slate-300">เลือกบริการที่อยากทำ แล้วกดปุ่ม “ถัดไป”</p>
+                    </div>
+                    <div className="rounded-xl bg-black/20 p-2.5">
+                      <span className="font-bold text-blue-300">3. แตะเวลาว่าง</span>
+                      <p className="mt-0.5 text-[11px] text-slate-300">เลือกวันที่และรอบสีเขียวที่ว่างอยู่</p>
+                    </div>
+                    <div className="rounded-xl bg-black/20 p-2.5">
+                      <span className="font-bold text-emerald-300">4. กรอกชื่อ-เบอร์</span>
+                      <p className="mt-0.5 text-[11px] text-slate-300">กดยืนยัน รับบัตรคิวทันที ไม่ต้องมัดจำ</p>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Right: Real-Time Shop Live Bay Status Board */}
@@ -818,6 +863,12 @@ export function BookingFlow() {
               transition={{ type: 'spring', stiffness: 360, damping: 22, mass: 0.75 }}
               className="h-full rounded-full bg-[#1D4ED8]"
             />
+          </div>
+          <div className="mt-3 rounded-xl border border-blue-200/80 bg-[#EFF6FF] px-3.5 py-2.5 text-xs font-bold text-[#1D4ED8] sm:text-sm">
+            {step === 1 && '👆 ขั้นที่ 1/4: แตะเลือกรถของคุณด้านล่าง (ระบบจะพาไปเลือกบริการให้อัตโนมัติ)'}
+            {step === 2 && '👆 ขั้นที่ 2/4: แตะเลือกบริการที่ต้องการ (เลือกได้หลายอย่าง) แล้วกดปุ่ม “ถัดไป” สีน้ำเงินด้านล่าง'}
+            {step === 3 && '👆 ขั้นที่ 3/4: แตะเลือกวันที่ และแตะเวลาที่ขึ้นสีเขียวว่า “ว่าง” เพื่อไปต่อทันที'}
+            {step === 4 && '👆 ขั้นที่ 4/4: กรอกชื่อและเบอร์โทร แล้วกด “ยืนยันคิว” เสร็จเรียบร้อย!'}
           </div>
         </div>
 
@@ -1039,84 +1090,97 @@ export function BookingFlow() {
               </div>
             </section>
 
-            {/* Quick Interactive Price Showcase (Browse & 1-Tap Book) */}
-            <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            {/* Collapsible Price Table (keeps Step 1 clean & uncluttered for beginners) */}
+            <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white">
+              <button
+                type="button"
+                onClick={() => setShowPriceTable((v) => !v)}
+                className="flex w-full items-center justify-between gap-3 p-4 text-left hover:bg-slate-50 sm:p-5"
+              >
                 <div>
-                  <h2 className="text-lg font-bold text-[#0F172A]">
-                    ตารางค่าบริการและประดับยนต์ (อัปเดตตามขนาดรถ)
+                  <h2 className="text-base font-bold text-[#0F172A] sm:text-lg">
+                    ดูตารางค่าบริการและประดับยนต์ทั้งหมด ({services.length} รายการ)
                   </h2>
-                  <p className="text-xs text-slate-500 sm:text-sm">
-                    กดเลือกขนาดรถเพื่อดูราคา หรือกดเลือกบริการเพื่อจองทันที
+                  <p className="text-xs text-slate-500">
+                    แตะเพื่อเปิดเช็กราคาตามขนาดรถก่อนจอง
                   </p>
                 </div>
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-[#F8FAFC] text-slate-600">
+                  <ChevronDown
+                    className={`h-5 w-5 transition-transform duration-200 ${showPriceTable ? 'rotate-180' : ''}`}
+                  />
+                </span>
+              </button>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {CAR_TYPES.map((ct) => (
-                    <button
-                      key={ct.id}
-                      type="button"
-                      onClick={() => setPreviewCarType(ct.id)}
-                      className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${previewCarType === ct.id
-                        ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                        : 'border-slate-200 bg-[#F8FAFC] text-slate-700 hover:bg-slate-100'
-                        }`}
-                    >
-                      {ct.id === 'eco'
-                        ? 'เก๋งเล็ก'
-                        : ct.id === 'sedan'
-                          ? 'เก๋งใหญ่'
-                          : ct.id === 'suv'
-                            ? 'SUV/PPV'
-                            : 'กระบะ/รถตู้'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {services.map((svc) => (
-                  <motion.div
-                    key={svc.id}
-                    whileHover={{ y: -2 }}
-                    transition={{ type: 'spring', stiffness: 420, damping: 21 }}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 transition-shadow hover:border-blue-200 hover:bg-white hover:shadow-sm"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${svc.category === 'accessories'
-                            ? 'bg-blue-50 text-[#1D4ED8]'
-                            : 'bg-slate-200/70 text-slate-700'
-                            }`}
-                        >
-                          {SERVICE_CATEGORY_LABELS[svc.category]}
-                        </span>
-                        <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                          ~{svc.duration_minutes} นาที
-                        </span>
-                      </div>
-                      <h3 className="mt-2 text-lg font-bold text-[#0F172A]">{svc.name}</h3>
-                      <p className="mt-1 line-clamp-2 text-sm text-slate-600">{svc.description}</p>
-                    </div>
-
-                    <div className="mt-3 flex items-center justify-between border-t border-slate-200/70 pt-3">
-                      <span className="text-xl font-bold text-[#1D4ED8] tabular-nums">
-                        ฿<AnimatedCounter value={getServicePrice(svc, previewCarType)} format={formatCurrency} />
-                      </span>
-                      <motion.button
-                        whileTap={{ scale: 0.96 }}
+              {showPriceTable && (
+                <div className="border-t border-slate-100 p-4 sm:p-6">
+                  <div className="flex flex-wrap gap-1.5">
+                    {CAR_TYPES.map((ct) => (
+                      <button
+                        key={ct.id}
                         type="button"
-                        onClick={() => handleQuickPickService(svc.id, previewCarType)}
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#1D4ED8] bg-white px-3.5 py-1.5 text-xs font-bold text-[#1D4ED8] transition-colors hover:bg-[#EFF6FF]"
+                        onClick={() => setPreviewCarType(ct.id)}
+                        className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${previewCarType === ct.id
+                          ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                          : 'border-slate-200 bg-[#F8FAFC] text-slate-700 hover:bg-slate-100'
+                          }`}
                       >
-                        <span>เลือกจอง</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </motion.button>
-                    </div>
-                  </motion.div>
-                ))}
-              </div>
+                        {ct.id === 'eco'
+                          ? 'เก๋งเล็ก'
+                          : ct.id === 'sedan'
+                            ? 'เก๋งใหญ่'
+                            : ct.id === 'suv'
+                              ? 'SUV/PPV'
+                              : 'กระบะ/รถตู้'}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {services.map((svc) => (
+                      <motion.div
+                        key={svc.id}
+                        whileHover={{ y: -2 }}
+                        transition={{ type: 'spring', stiffness: 420, damping: 21 }}
+                        className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 transition-shadow hover:border-blue-200 hover:bg-white hover:shadow-sm"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${svc.category === 'accessories'
+                                ? 'bg-blue-50 text-[#1D4ED8]'
+                                : 'bg-slate-200/70 text-slate-700'
+                                }`}
+                            >
+                              {SERVICE_CATEGORY_LABELS[svc.category]}
+                            </span>
+                            <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                              ~{svc.duration_minutes} นาที
+                            </span>
+                          </div>
+                          <h3 className="mt-2 text-lg font-bold text-[#0F172A]">{svc.name}</h3>
+                          <p className="mt-1 line-clamp-2 text-sm text-slate-600">{svc.description}</p>
+                        </div>
+
+                        <div className="mt-3 flex items-center justify-between border-t border-slate-200/70 pt-3">
+                          <span className="text-xl font-bold text-[#1D4ED8] tabular-nums">
+                            ฿<AnimatedCounter value={getServicePrice(svc, previewCarType)} format={formatCurrency} />
+                          </span>
+                          <motion.button
+                            whileTap={{ scale: 0.96 }}
+                            type="button"
+                            onClick={() => handleQuickPickService(svc.id, previewCarType)}
+                            className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#1D4ED8] bg-white px-3.5 py-1.5 text-xs font-bold text-[#1D4ED8] transition-colors hover:bg-[#EFF6FF]"
+                          >
+                            <span>เลือกจอง</span>
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </motion.button>
+                        </div>
+                      </motion.div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </section>
 
             {/* 3-Step Simple Trust Strip */}
@@ -1473,6 +1537,8 @@ export function BookingFlow() {
                         onClick={() => {
                           setSelectedTime(slot.time);
                           setErrorMsg(null);
+                          setStep(4);
+                          setTimeout(() => scrollToBooking(), 60);
                         }}
                         className={`flex min-h-[76px] flex-col items-center justify-center rounded-2xl border px-3 py-3 text-center transition-all ${isSelected
                           ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] ring-1 ring-[#1D4ED8]'
