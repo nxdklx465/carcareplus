@@ -625,32 +625,32 @@ export function BookingFlow() {
                       className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3 text-center transition-shadow hover:shadow-xs"
                     >
                       <Droplets className="mx-auto h-4 w-4 text-[#1D4ED8]" />
-                      <p className="mt-1 text-xl font-bold text-[#0F172A] tabular-nums">
+                      <p className="mt-1 text-2xl font-bold text-[#0F172A] tabular-nums">
                         <AnimatedCounter value={liveSnapshot?.washingCount ?? 0} />
                       </p>
-                      <p className="text-[11px] font-semibold text-slate-500">กำลังล้าง</p>
+                      <p className="text-xs font-semibold text-slate-600">กำลังล้าง</p>
                     </motion.div>
                     <motion.div
                       whileHover={{ y: -2 }}
                       className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3 text-center transition-shadow hover:shadow-xs"
                     >
                       <Clock className="mx-auto h-4 w-4 text-amber-600" />
-                      <p className="mt-1 text-xl font-bold text-[#0F172A] tabular-nums">
+                      <p className="mt-1 text-2xl font-bold text-[#0F172A] tabular-nums">
                         <AnimatedCounter value={liveSnapshot?.pendingCount ?? 0} />
                       </p>
-                      <p className="text-[11px] font-semibold text-slate-500">รอรับบริการ</p>
+                      <p className="text-xs font-semibold text-slate-600">รอรับบริการ</p>
                     </motion.div>
                     <motion.div
                       whileHover={{ y: -2 }}
                       className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3 text-center transition-shadow hover:shadow-xs"
                     >
                       <Car className="mx-auto h-4 w-4 text-emerald-600" />
-                      <p className="mt-1 text-xl font-bold text-[#0F172A] tabular-nums">
+                      <p className="mt-1 text-2xl font-bold text-[#0F172A] tabular-nums">
                         <AnimatedCounter
                           value={liveSnapshot?.capacityPerSlot ?? shopSettings.capacity_per_slot}
                         />
                       </p>
-                      <p className="text-[11px] font-semibold text-slate-500">ช่องบริการ</p>
+                      <p className="text-xs font-semibold text-slate-600">ช่องบริการ</p>
                     </motion.div>
                   </div>
 
@@ -1044,8 +1044,8 @@ export function BookingFlow() {
                           ~{svc.duration_minutes} นาที
                         </span>
                       </div>
-                      <h3 className="mt-2 text-base font-bold text-[#0F172A]">{svc.name}</h3>
-                      <p className="mt-1 line-clamp-2 text-xs text-slate-600">{svc.description}</p>
+                      <h3 className="mt-2 text-lg font-bold text-[#0F172A]">{svc.name}</h3>
+                      <p className="mt-1 line-clamp-2 text-sm text-slate-600">{svc.description}</p>
                     </div>
 
                     <div className="mt-3 flex items-center justify-between border-t border-slate-200/70 pt-3">

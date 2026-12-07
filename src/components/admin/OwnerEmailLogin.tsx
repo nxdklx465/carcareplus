@@ -29,7 +29,7 @@ interface OwnerEmailLoginProps {
 type LoginMethod = 'email_otp' | 'password';
 
 export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
-  const [method, setMethod] = useState<LoginMethod>('email_otp');
+  const [method, setMethod] = useState<LoginMethod>('password');
   const [email, setEmail] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
@@ -147,26 +147,26 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
               <ShieldCheck className="h-7 w-7" />
             </div>
             <div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-bold text-emerald-300">
                 Email Verification Required
               </span>
-              <h1 className="mt-1 text-xl font-bold tracking-tight">เข้าสู่ระบบเจ้าของร้าน</h1>
-              <p className="text-xs text-slate-300">{shopName}</p>
+              <h1 className="mt-1.5 text-2xl font-bold tracking-tight">เข้าสู่ระบบเจ้าของร้าน</h1>
+              <p className="text-sm text-slate-300">{shopName}</p>
             </div>
           </div>
 
-          <p className="mt-4 rounded-2xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs leading-relaxed text-slate-300">
-            ระบบล็อกสิทธิ์เฉพาะอีเมลเจ้าของร้านที่ได้รับอนุญาตเท่านั้น และต้องยืนยันตัวตนผ่านกล่องจดหมายจริง
+          <p className="mt-4 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm leading-relaxed text-slate-200">
+            ระบบล็อกสิทธิ์เฉพาะอีเมลเจ้าของร้านที่ได้รับอนุญาตเท่านั้น (เข้าสู่ระบบด้วยรหัสผ่าน หรือยืนยันผ่านกล่องจดหมาย)
           </p>
         </div>
 
         <div className="p-6">
           {/* Method Toggle */}
-          <div className="relative grid grid-cols-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-1">
+          <div className="relative grid grid-cols-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-1.5">
             {(
               [
-                { id: 'email_otp', label: 'ยืนยันทางอีเมล', icon: MailCheck },
                 { id: 'password', label: 'รหัสผ่าน', icon: KeyRound },
+                { id: 'email_otp', label: 'ยืนยันทางอีเมล', icon: MailCheck },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -180,7 +180,7 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
                     setErrorMsg(null);
                     setInfoMsg(null);
                   }}
-                  className={`relative z-10 flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-sm font-bold transition-colors ${
+                  className={`relative z-10 flex min-h-[48px] items-center justify-center gap-2 rounded-xl text-base font-bold transition-colors ${
                     active ? 'text-[#0F172A]' : 'text-slate-500 hover:text-slate-700'
                   }`}
                 >
@@ -205,9 +205,9 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
-                className="mt-4 flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800"
+                className="mt-4 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-base font-semibold text-rose-800"
               >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
                 <span>{errorMsg}</span>
               </motion.div>
             )}
@@ -218,9 +218,9 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
-                className="mt-4 flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800"
+                className="mt-4 flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-base font-semibold text-emerald-800"
               >
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
                 <span>{infoMsg}</span>
               </motion.div>
             )}
@@ -232,7 +232,7 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
                 <div>
                   <label
                     htmlFor="ownerEmailInput"
-                    className="mb-1.5 block text-sm font-bold text-[#0F172A]"
+                    className="mb-1.5 block text-base font-bold text-[#0F172A]"
                   >
                     อีเมลเจ้าของร้าน
                   </label>
@@ -246,7 +246,7 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="name@example.com"
-                      className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base font-medium text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8] focus:bg-white"
+                      className="min-h-[56px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-lg font-medium text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8] focus:bg-white"
                     />
                   </div>
                 </div>
@@ -254,7 +254,7 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
                 <button
                   type="submit"
                   disabled={loading || cooldown > 0}
-                  className="inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-6 py-3 text-base font-bold text-white shadow-sm transition-colors hover:bg-[#1E40AF] disabled:opacity-60"
+                  className="inline-flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-6 py-3 text-lg font-bold text-white shadow-sm transition-colors hover:bg-[#1E40AF] disabled:opacity-60"
                 >
                   {loading ? (
                     <Loader2 className="h-5 w-5 animate-spin" />
@@ -317,7 +317,7 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
           ) : (
             <form onSubmit={handlePasswordLogin} className="mt-5 space-y-4">
               <div>
-                <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                <label className="mb-1.5 block text-base font-bold text-[#0F172A]">
                   อีเมลเจ้าของร้าน
                 </label>
                 <div className="relative">
@@ -329,13 +329,13 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@example.com"
-                    className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                    className="min-h-[56px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-lg text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                <label className="mb-1.5 block text-base font-bold text-[#0F172A]">
                   รหัสผ่านเจ้าของร้าน
                 </label>
                 <div className="relative">
@@ -346,26 +346,26 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="กรอกรหัสผ่านที่ตั้งไว้"
-                    className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-12 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                    className="min-h-[56px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-12 text-lg text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
                     aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
-                    className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
+                    className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
                   >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                   </button>
                 </div>
-                <p className="mt-1.5 text-xs text-slate-500">
-                  * ครั้งแรกให้เข้าด้วยแท็บ &quot;ยืนยันทางอีเมล&quot; ก่อน จากนั้นสามารถตั้งรหัสผ่านได้ในหน้า ตั้งค่าร้าน
+                <p className="mt-2 text-sm text-slate-600">
+                  * หากยังไม่ได้ตั้งรหัสผ่าน สามารถตั้งได้ในหน้า Supabase Auth Users หรือเข้าผ่านแท็บยืนยันทางอีเมลก่อนครับ
                 </p>
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#0F172A] px-6 py-3 text-base font-bold text-white hover:bg-slate-800 disabled:opacity-60"
+                className="inline-flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-[#0F172A] px-6 py-3 text-lg font-bold text-white hover:bg-slate-800 disabled:opacity-60"
               >
                 {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <ShieldCheck className="h-5 w-5" />}
                 <span>เข้าสู่ระบบด้วยรหัสผ่าน</span>
@@ -375,7 +375,7 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
                 type="button"
                 disabled={loading || cooldown > 0 || !email.trim()}
                 onClick={() => void handleSendResetLink()}
-                className="inline-flex min-h-[42px] w-full items-center justify-center rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 py-2 text-xs font-bold text-[#1D4ED8] hover:bg-blue-50 disabled:opacity-50"
+                className="inline-flex min-h-[46px] w-full items-center justify-center rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 py-2 text-sm font-bold text-[#1D4ED8] hover:bg-blue-50 disabled:opacity-50"
               >
                 {cooldown > 0
                   ? `ส่งลิงก์ตั้งรหัสผ่านอีกครั้งได้ใน ${cooldown} วิ`

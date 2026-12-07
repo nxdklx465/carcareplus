@@ -106,7 +106,7 @@ export function OtpDigitInput({
                 onKeyDown={(e) => handleKeyDown(idx, e)}
                 onPaste={handlePaste}
                 aria-label={`รหัส OTP หลักที่ ${idx + 1}`}
-                className={`h-13 min-h-[52px] w-full rounded-xl border text-center text-xl font-bold tabular-nums outline-none transition-all ${
+                className={`h-14 min-h-[56px] w-full rounded-xl border text-center text-2xl font-bold tabular-nums outline-none transition-all ${
                   filled
                     ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] shadow-xs'
                     : 'border-slate-200 bg-white text-[#0F172A] focus:border-[#1D4ED8] focus:ring-2 focus:ring-blue-100'
@@ -117,7 +117,7 @@ export function OtpDigitInput({
         })}
       </motion.div>
 
-      <div className="flex items-center justify-between text-[11px] text-slate-500">
+      <div className="flex items-center justify-between text-xs text-slate-600">
         <span>วาง (Paste) รหัสจากอีเมลทีเดียวได้ทันที</span>
         <button
           type="button"

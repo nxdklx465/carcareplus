@@ -222,7 +222,7 @@ export function StatusChecker() {
         <h1 className="text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
           เช็กสถานะคิวและสะสมแต้ม
         </h1>
-        <p className="mt-1 text-sm text-slate-600 sm:text-base">
+        <p className="mt-1.5 text-base text-slate-600">
           กรอกเบอร์โทรศัพท์ที่ใช้จอง (หรือรหัสคิว เช่น CC-DEMO-002) เพื่อดูสถานะรถและแต้มสะสมแบบ Real-time
         </p>
       </div>

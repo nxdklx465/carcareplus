@@ -317,11 +317,24 @@ export async function sendMemberRegistrationOtp(input: RegisterMemberInput): Pro
   });
 
   if (otpErr) {
-    if (otpErr.message.toLowerCase().includes('rate limit')) {
-      throw new Error('ส่งรหัส OTP บ่อยเกินไป กรุณารอประมาณ 1 นาทีแล้วกดส่งใหม่ครับ');
+    const msg = otpErr.message.toLowerCase();
+    if (msg.includes('rate limit') || msg.includes('429')) {
+      throw new Error(
+        'RATE_LIMIT_EXCEEDED: ระบบส่งอีเมลฟรีของ Supabase เต็มโควตาชั่วคราว (จำกัด 2 ฉบับ/ชั่วโมง) สามารถกด "สมัครสมาชิกก่อน (ยืนยันอีเมลภายหลัง)" ด้านล่างได้ทันทีครับ',
+      );
     }
     throw new Error(otpErr.message);
   }
+}
+
+export async function registerMemberDeferredVerification(
+  input: RegisterMemberInput,
+): Promise<MemberAccount> {
+  const { fullName, phone, email, password } = validateRegisterFields(input);
+  return createVerifiedMemberRecord(
+    { ...input, fullName, phone, email, password },
+    false,
+  );
 }
 
 /**
@@ -367,11 +380,12 @@ export async function completeMemberRegistrationWithOtp(
     );
   }
 
-  return createVerifiedMemberRecord({ ...input, fullName, phone, email, password });
+  return createVerifiedMemberRecord({ ...input, fullName, phone, email, password }, true);
 }
 
 async function createVerifiedMemberRecord(
   input: RegisterMemberInput & { fullName: string; phone: string; email: string; password: string },
+  emailVerified = true,
 ): Promise<MemberAccount> {
   const { fullName, phone, email, password } = input;
   const passwordHash = hashMemberPassword(phone, password);
@@ -396,7 +410,7 @@ async function createVerifiedMemberRecord(
           full_name: fullName,
           phone,
           email,
-          email_verified: true,
+          email_verified: emailVerified,
           password_hash: passwordHash,
           avatar_color: avatarColor,
         })
@@ -425,7 +439,7 @@ async function createVerifiedMemberRecord(
 
       const member: MemberAccount = {
         ...toPublicMember(insertRes.data as Record<string, unknown>),
-        email_verified: true,
+        email_verified: emailVerified,
       };
       if (
         input.initialVehicle &&
@@ -457,7 +471,7 @@ async function createVerifiedMemberRecord(
     full_name: fullName,
     phone,
     email,
-    email_verified: true,
+    email_verified: emailVerified,
     password_hash: passwordHash,
     avatar_color: avatarColor,
     created_at: new Date().toISOString(),

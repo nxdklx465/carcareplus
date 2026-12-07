@@ -150,8 +150,11 @@ export async function sendOwnerEmailOtp(emailInput: string): Promise<void> {
   });
 
   if (error) {
-    if (error.message.toLowerCase().includes('rate limit')) {
-      throw new Error('ส่งอีเมลบ่อยเกินไป กรุณารอสักครู่ (ประมาณ 1 นาที) แล้วลองใหม่ครับ');
+    const msg = error.message.toLowerCase();
+    if (msg.includes('rate limit') || msg.includes('429')) {
+      throw new Error(
+        'ระบบส่งอีเมลฟรีของ Supabase เต็มโควตาชั่วคราว (จำกัด 2 ฉบับ/ชั่วโมง) แนะนำให้เข้าสู่ระบบด้วยแท็บ "รหัสผ่าน" แทน หรือตั้งค่า Custom SMTP ใน Supabase ครับ',
+      );
     }
     throw new Error(error.message);
   }
@@ -253,8 +256,11 @@ export async function sendOwnerPasswordResetEmail(emailInput: string): Promise<v
     redirectTo: getAdminRedirectUrl(),
   });
   if (error) {
-    if (error.message.toLowerCase().includes('rate limit')) {
-      throw new Error('ส่งอีเมลบ่อยเกินไป กรุณารอสักครู่ (ประมาณ 1 ชม.) หรือตั้งรหัสผ่านผ่านหน้า Supabase Users');
+    const msg = error.message.toLowerCase();
+    if (msg.includes('rate limit') || msg.includes('429')) {
+      throw new Error(
+        'ระบบส่งอีเมลฟรีของ Supabase เต็มโควตาชั่วคราว (จำกัด 2 ฉบับ/ชั่วโมง) กรุณาตั้งรหัสผ่านในหน้า Supabase Auth Users หรือรอประมาณ 1 ชั่วโมงครับ',
+      );
     }
     throw new Error(error.message);
   }

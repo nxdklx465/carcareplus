@@ -29,6 +29,7 @@ import { useEffect, useState } from 'react';
 import {
   completeMemberRegistrationWithOtp,
   loginMember,
+  registerMemberDeferredVerification,
   sendMemberRegistrationOtp,
 } from '@/lib/member-store';
 import { CAR_TYPES, type CarType } from '@/types/booking';
@@ -64,6 +65,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
   const [otpCode, setOtpCode] = useState('');
   const [otpCooldown, setOtpCooldown] = useState(0);
   const [otpErrorShake, setOtpErrorShake] = useState(0);
+  const [rateLimitHit, setRateLimitHit] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -106,6 +108,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
     if (e) e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
+    setRateLimitHit(false);
     setSubmitting(true);
 
     try {
@@ -117,7 +120,28 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
         `ส่งรหัส OTP ยืนยันตัวตนไปที่อีเมล ${email.trim().toLowerCase()} แล้ว กรุณาเช็กกล่องจดหมาย (หรือ Spam)`,
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'ส่งรหัส OTP ไม่สำเร็จ');
+      const msg = err instanceof Error ? err.message : 'ส่งรหัส OTP ไม่สำเร็จ';
+      if (msg.startsWith('RATE_LIMIT_EXCEEDED:')) {
+        setRateLimitHit(true);
+        setErrorMsg(msg.replace('RATE_LIMIT_EXCEEDED:', '').trim());
+      } else {
+        setErrorMsg(msg);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeferredRegister = async () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setSubmitting(true);
+    try {
+      const member = await registerMemberDeferredVerification(buildRegisterPayload());
+      setSuccessMsg(`สมัครสมาชิกเรียบร้อย ยินดีต้อนรับ ${member.full_name}!`);
+      setTimeout(() => router.push(redirectTo), 380);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'สมัครสมาชิกไม่สำเร็จ');
     } finally {
       setSubmitting(false);
     }
@@ -232,7 +256,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                     setErrorMsg(null);
                     setSuccessMsg(null);
                   }}
-                  className={`relative z-10 flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-sm font-bold transition-colors ${
+                  className={`relative z-10 flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl text-base font-bold transition-colors ${
                     active ? 'text-[#0F172A]' : 'text-slate-500 hover:text-slate-700'
                   }`}
                 >
@@ -257,10 +281,23 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="mt-4 flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800"
+                className="mt-4 space-y-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-base font-semibold text-rose-800"
               >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-                <span>{errorMsg}</span>
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+                  <span>{errorMsg}</span>
+                </div>
+                {rateLimitHit && mode === 'register' && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleDeferredRegister()}
+                    className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-4 py-2 text-sm font-bold text-white hover:bg-slate-800"
+                  >
+                    <UserPlus className="h-4 w-4" />
+                    <span>สมัครสมาชิกก่อน (ยืนยันอีเมลภายหลัง)</span>
+                  </button>
+                )}
               </motion.div>
             )}
 
@@ -270,9 +307,9 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="mt-4 flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800"
+                className="mt-4 flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-base font-semibold text-emerald-800"
               >
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
                 <span>{successMsg}</span>
               </motion.div>
             )}
@@ -599,14 +636,14 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
             )}
           </AnimatePresence>
 
-          <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-xs text-slate-500">
+          <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-sm text-slate-600">
             <span>ไม่อยากสมัครสมาชิก?</span>
             <Link
               href="/"
               className="inline-flex items-center gap-1 font-bold text-[#1D4ED8] hover:underline"
             >
               <span>จองคิวแบบ Guest ได้เลย</span>
-              <ArrowRight className="h-3.5 w-3.5" />
+              <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
         </div>

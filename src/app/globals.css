@@ -6,6 +6,7 @@
   html {
     background-color: #f8fafc;
     color: #0f172a;
+    font-size: 16px;
     scroll-behavior: smooth;
     -webkit-tap-highlight-color: transparent;
   }
@@ -13,6 +14,8 @@
   body {
     background-color: #f8fafc;
     color: #0f172a;
+    font-size: 1rem;
+    line-height: 1.6;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     overscroll-behavior-y: none;
   }
@@ -24,10 +27,12 @@
 
 /* Smooth GPU-composited animations */
 @keyframes subtleFloat {
+
   0%,
   100% {
     transform: translate3d(0, 0, 0);
   }
+
   50% {
     transform: translate3d(0, -5px, 0);
   }
@@ -42,6 +47,7 @@
   0% {
     transform: translate3d(-120%, 0, 0) rotate(12deg);
   }
+
   45%,
   100% {
     transform: translate3d(340%, 0, 0) rotate(12deg);
@@ -58,6 +64,7 @@
     transform: scale(1);
     opacity: 0.85;
   }
+
   75%,
   100% {
     transform: scale(2.35);
@@ -74,6 +81,7 @@
   0% {
     background-position: 0% 50%;
   }
+
   100% {
     background-position: 200% 50%;
   }
@@ -88,6 +96,7 @@
   0% {
     background-position: -200% 0;
   }
+
   100% {
     background-position: 200% 0;
   }
@@ -100,6 +109,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .animate-subtle-float,
   .animate-sheen-sweep,
   .animate-radar-ping,
