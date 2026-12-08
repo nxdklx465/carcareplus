@@ -78,7 +78,16 @@ import {
 import { AnnouncementBanner } from '../AnnouncementBanner';
 import { useAuth } from '../AuthProvider';
 import { BookingSpotlightTour } from '../BookingSpotlightTour';
-import { AnimatedCounter, LiveRadarDot } from '../MotionPrimitives';
+import {
+  AnimatedCounter,
+  LiveRadarDot,
+  SILK_SPRING,
+  SmoothStepBar,
+  SNAPPY_SPRING,
+  STAGGER_CONTAINER,
+  STAGGER_ITEM,
+  triggerHaptic,
+} from '../MotionPrimitives';
 import { useShop } from '../ShopProvider';
 import { BookingTicket } from './BookingTicket';
 import { PromptPayPanel } from './PromptPayPanel';
@@ -92,19 +101,21 @@ function CarIcon({ type, className = 'h-6 w-6' }: { type: CarType; className?: s
 
 const SLIDE_VARIANTS = {
   enter: (dir: number) => ({
-    x: dir >= 0 ? 36 : -36,
+    x: dir >= 0 ? 28 : -28,
     opacity: 0,
-    scale: 0.98,
+    scale: 0.985,
   }),
   center: {
     x: 0,
     opacity: 1,
     scale: 1,
+    transition: SILK_SPRING,
   },
   exit: (dir: number) => ({
-    x: dir >= 0 ? -36 : 36,
+    x: dir >= 0 ? -24 : 24,
     opacity: 0,
-    scale: 0.98,
+    scale: 0.985,
+    transition: { duration: 0.14, ease: [0.32, 0.72, 0, 1] as const },
   }),
 };
 
@@ -163,6 +174,7 @@ export function BookingFlow() {
   const [welcomeBubbleVisible, setWelcomeBubbleVisible] = useState(false);
 
   const goToStep = (next: 1 | 2 | 3 | 4) => {
+    triggerHaptic('light');
     setDirection(next >= step ? 1 : -1);
     setStep(next);
     setErrorMsg(null);
@@ -427,6 +439,7 @@ export function BookingFlow() {
         license_plate: licensePlate.trim(),
       });
 
+      triggerHaptic('success');
       setConfirmedBooking(created);
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -590,17 +603,8 @@ export function BookingFlow() {
             </div>
           </div>
 
-          {/* 4-segment progress bar */}
-          <div className="mt-3 grid grid-cols-4 gap-1.5">
-            {[1, 2, 3, 4].map((num) => (
-              <div
-                key={num}
-                className={`h-1.5 rounded-full transition-colors duration-300 ${
-                  num <= step ? 'bg-[#1D4ED8]' : 'bg-slate-100'
-                }`}
-              />
-            ))}
-          </div>
+          {/* Liquid 120Hz 4-segment progress bar */}
+          <SmoothStepBar step={step} total={4} />
         </div>
 
         {errorMsg && (
@@ -620,7 +624,6 @@ export function BookingFlow() {
               initial="enter"
               animate="center"
               exit="exit"
-              transition={{ type: 'spring', stiffness: 380, damping: 26, mass: 0.72 }}
               className="space-y-5"
             >
               <div>
@@ -717,28 +720,36 @@ export function BookingFlow() {
               )}
 
               {/* 4 Big Crystal-Clear Car Buttons */}
-              <div id="tour-car-grid" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <motion.div
+                id="tour-car-grid"
+                variants={STAGGER_CONTAINER}
+                initial="hidden"
+                animate="show"
+                className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+              >
                 {CAR_TYPES.map((item) => {
                   const selected = carType === item.id;
                   return (
                     <motion.button
                       key={item.id}
                       type="button"
-                      whileHover={{ y: -2 }}
-                      whileTap={{ scale: 0.97 }}
-                      transition={{ type: 'spring', stiffness: 460, damping: 22 }}
+                      data-motion="true"
+                      variants={STAGGER_ITEM}
+                      whileHover={{ y: -3, scale: 1.01 }}
+                      whileTap={{ scale: 0.965 }}
+                      transition={SNAPPY_SPRING}
                       onClick={() => {
                         setCarType(item.id);
                         goToStep(2);
                       }}
-                      className={`group flex min-h-[104px] items-center gap-4 rounded-2xl border p-4 text-left transition-colors ${
+                      className={`contain-card group flex min-h-[104px] items-center gap-4 rounded-2xl border p-4 text-left transition-colors ${
                         selected
                           ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-2 ring-[#1D4ED8]/20'
                           : 'border-slate-200 bg-[#F8FAFC] hover:border-[#1D4ED8] hover:bg-white hover:shadow-sm'
                       }`}
                     >
                       <span
-                        className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl transition-colors ${
+                        className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl transition-all duration-200 group-hover:scale-105 ${
                           selected
                             ? 'bg-[#1D4ED8] text-white'
                             : 'bg-white text-[#1D4ED8] shadow-xs group-hover:bg-[#1D4ED8] group-hover:text-white'
@@ -750,11 +761,11 @@ export function BookingFlow() {
                         <p className="text-base font-bold text-[#0F172A]">{item.label}</p>
                         <p className="mt-0.5 text-xs text-slate-500">เช่น {item.examples}</p>
                       </div>
-                      <ArrowRight className="h-5 w-5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#1D4ED8]" />
+                      <ArrowRight className="h-5 w-5 shrink-0 text-slate-400 transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[#1D4ED8]" />
                     </motion.button>
                   );
                 })}
-              </div>
+              </motion.div>
 
               {shopSettings.loyalty_enabled && (
                 <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-100 bg-[#F8FAFC] px-4 py-3 text-xs text-slate-600">
@@ -779,7 +790,6 @@ export function BookingFlow() {
               initial="enter"
               animate="center"
               exit="exit"
-              transition={{ type: 'spring', stiffness: 380, damping: 26, mass: 0.72 }}
               className="space-y-4"
             >
               <div>
@@ -802,20 +812,33 @@ export function BookingFlow() {
                       { id: 'carcare', label: SERVICE_CATEGORY_LABELS.carcare },
                       { id: 'accessories', label: SERVICE_CATEGORY_LABELS.accessories },
                     ] as const
-                  ).map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setServiceCategoryFilter(cat.id)}
-                      className={`min-h-[38px] rounded-xl border px-3.5 text-xs font-bold transition-colors ${
-                        serviceCategoryFilter === cat.id
-                          ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                          : 'border-slate-200 bg-[#F8FAFC] text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
+                  ).map((cat) => {
+                    const active = serviceCategoryFilter === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          setServiceCategoryFilter(cat.id);
+                        }}
+                        className={`relative min-h-[38px] rounded-xl border px-3.5 text-xs font-bold transition-colors ${
+                          active
+                            ? 'border-[#1D4ED8] text-white'
+                            : 'border-slate-200 bg-[#F8FAFC] text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="booking-service-cat-pill"
+                            transition={SNAPPY_SPRING}
+                            className="absolute inset-0 rounded-[11px] bg-[#1D4ED8]"
+                          />
+                        )}
+                        <span className="relative z-10">{cat.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
@@ -825,7 +848,12 @@ export function BookingFlow() {
                   กำลังโหลดรายการบริการ...
                 </div>
               ) : (
-                <div className="space-y-2.5">
+                <motion.div
+                  variants={STAGGER_CONTAINER}
+                  initial="hidden"
+                  animate="show"
+                  className="space-y-2.5"
+                >
                   {visibleServices.map((svc) => {
                     const checked = selectedServiceIds.includes(svc.id);
                     const price = getServicePrice(svc, carType);
@@ -833,16 +861,25 @@ export function BookingFlow() {
                       <motion.button
                         key={svc.id}
                         type="button"
-                        whileTap={{ scale: 0.98 }}
-                        onClick={() => handleToggleService(svc.id)}
-                        className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-left transition-all ${
+                        data-motion="true"
+                        variants={STAGGER_ITEM}
+                        whileHover={{ y: -1.5 }}
+                        whileTap={{ scale: 0.975 }}
+                        transition={SNAPPY_SPRING}
+                        onClick={() => {
+                          triggerHaptic('light');
+                          handleToggleService(svc.id);
+                        }}
+                        className={`contain-card flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-left transition-colors ${
                           checked
                             ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-2 ring-[#1D4ED8]/20'
                             : 'border-slate-200 bg-[#F8FAFC] hover:border-slate-300 hover:bg-white'
                         }`}
                       >
                         <div className="flex min-w-0 items-start gap-3">
-                          <span
+                          <motion.span
+                            animate={checked ? { scale: [0.75, 1.15, 1] } : { scale: 1 }}
+                            transition={{ type: 'spring', stiffness: 520, damping: 20 }}
                             className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors ${
                               checked
                                 ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
@@ -850,7 +887,7 @@ export function BookingFlow() {
                             }`}
                           >
                             <Check className="h-3.5 w-3.5" />
-                          </span>
+                          </motion.span>
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-base font-bold text-[#0F172A]">{svc.name}</span>
@@ -872,13 +909,15 @@ export function BookingFlow() {
                       </motion.button>
                     );
                   })}
-                </div>
+                </motion.div>
               )}
 
               {/* Primary Next Button */}
               <div className="pt-2">
-                <button
+                <motion.button
                   type="button"
+                  data-motion="true"
+                  whileTap={selectedServices.length > 0 ? { scale: 0.98 } : undefined}
                   disabled={selectedServices.length === 0}
                   onClick={() => goToStep(3)}
                   className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 text-base font-bold text-white shadow-sm hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
@@ -886,14 +925,15 @@ export function BookingFlow() {
                   {selectedServices.length > 0 && totalPrice !== null ? (
                     <>
                       <span>
-                        ไปเลือกวันและเวลา ({selectedServices.length} รายการ • ฿{formatCurrency(totalPrice)})
+                        ไปเลือกวันและเวลา ({selectedServices.length} รายการ • ฿
+                        <AnimatedCounter value={totalPrice} format={formatCurrency} />)
                       </span>
                       <ArrowRight className="h-5 w-5" />
                     </>
                   ) : (
                     <span>แตะเลือกบริการอย่างน้อย 1 อย่าง</span>
                   )}
-                </button>
+                </motion.button>
               </div>
             </motion.div>
           )}
@@ -907,7 +947,6 @@ export function BookingFlow() {
               initial="enter"
               animate="center"
               exit="exit"
-              transition={{ type: 'spring', stiffness: 380, damping: 26, mass: 0.72 }}
               className="space-y-5"
             >
               <div>
@@ -931,19 +970,27 @@ export function BookingFlow() {
                       key={d.date}
                       type="button"
                       onClick={() => {
+                        triggerHaptic('light');
                         setSelectedDate(d.date);
                         setSelectedTime(null);
                         setShowCustomCalendar(false);
                       }}
-                      className={`flex min-h-[60px] flex-col items-center justify-center rounded-2xl border px-3 py-2 transition-all ${
+                      className={`relative flex min-h-[60px] flex-col items-center justify-center rounded-2xl border px-3 py-2 transition-colors ${
                         active
-                          ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white shadow-xs'
+                          ? 'border-[#1D4ED8] text-white shadow-xs'
                           : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A] hover:bg-white'
                       }`}
                     >
-                      <span className="text-sm font-bold">{d.label}</span>
+                      {active && (
+                        <motion.span
+                          layoutId="booking-quick-date-pill"
+                          transition={SNAPPY_SPRING}
+                          className="absolute inset-0 rounded-[15px] bg-[#1D4ED8]"
+                        />
+                      )}
+                      <span className="relative z-10 text-sm font-bold">{d.label}</span>
                       <span
-                        className={`text-[11px] ${active ? 'text-blue-100' : 'text-slate-500'}`}
+                        className={`relative z-10 text-[11px] ${active ? 'text-blue-100' : 'text-slate-500'}`}
                       >
                         {d.sub}
                       </span>
@@ -953,8 +1000,11 @@ export function BookingFlow() {
 
                 <button
                   type="button"
-                  onClick={() => setShowCustomCalendar((v) => !v)}
-                  className={`flex min-h-[60px] flex-col items-center justify-center rounded-2xl border px-3 py-2 transition-all ${
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setShowCustomCalendar((v) => !v);
+                  }}
+                  className={`flex min-h-[60px] flex-col items-center justify-center rounded-2xl border px-3 py-2 transition-colors ${
                     showCustomCalendar
                       ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
                       : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A] hover:bg-white'
@@ -965,20 +1015,29 @@ export function BookingFlow() {
                 </button>
               </div>
 
-              {showCustomCalendar && (
-                <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3">
-                  <ThaiCalendar
-                    selectedDate={selectedDate}
-                    closedDates={closedDates}
-                    closedWeekdays={shopSettings.closed_weekdays}
-                    onSelectDate={(nextDate) => {
-                      setSelectedDate(nextDate);
-                      setSelectedTime(null);
-                      setShowCustomCalendar(false);
-                    }}
-                  />
-                </div>
-              )}
+              <AnimatePresence initial={false}>
+                {showCustomCalendar && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -8, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -8, scale: 0.98 }}
+                    transition={SILK_SPRING}
+                    className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3"
+                  >
+                    <ThaiCalendar
+                      selectedDate={selectedDate}
+                      closedDates={closedDates}
+                      closedWeekdays={shopSettings.closed_weekdays}
+                      onSelectDate={(nextDate) => {
+                        triggerHaptic('light');
+                        setSelectedDate(nextDate);
+                        setSelectedTime(null);
+                        setShowCustomCalendar(false);
+                      }}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {/* Available Time Slots */}
               <div>
@@ -988,9 +1047,10 @@ export function BookingFlow() {
                 </p>
 
                 {loadingSlots ? (
-                  <div className="flex items-center justify-center rounded-2xl border border-slate-100 bg-[#F8FAFC] py-10 text-sm text-slate-500">
-                    <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#1D4ED8]" />
-                    กำลังเช็กคิวว่าง...
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                    {Array.from({ length: 6 }).map((_, i) => (
+                      <div key={i} className="skeleton-shimmer h-[72px] rounded-2xl border border-slate-100" />
+                    ))}
                   </div>
                 ) : availability?.isClosed ? (
                   <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-center">
@@ -1000,7 +1060,13 @@ export function BookingFlow() {
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                  <motion.div
+                    key={selectedDate}
+                    variants={STAGGER_CONTAINER}
+                    initial="hidden"
+                    animate="show"
+                    className="grid grid-cols-2 gap-2.5 sm:grid-cols-3"
+                  >
                     {(availability?.slots ?? []).map((slot) => {
                       const isAvailable = slot.status === 'available';
                       const isSelected = selectedTime === slot.time;
@@ -1008,13 +1074,17 @@ export function BookingFlow() {
                         <motion.button
                           key={slot.time}
                           type="button"
+                          data-motion="true"
+                          variants={STAGGER_ITEM}
                           disabled={!isAvailable}
-                          whileTap={isAvailable ? { scale: 0.96 } : undefined}
+                          whileHover={isAvailable ? { y: -2, scale: 1.015 } : undefined}
+                          whileTap={isAvailable ? { scale: 0.955 } : undefined}
+                          transition={SNAPPY_SPRING}
                           onClick={() => {
                             setSelectedTime(slot.time);
                             goToStep(4);
                           }}
-                          className={`flex min-h-[72px] flex-col items-center justify-center rounded-2xl border px-3 py-3 text-center transition-all ${
+                          className={`contain-card flex min-h-[72px] flex-col items-center justify-center rounded-2xl border px-3 py-3 text-center transition-colors ${
                             isSelected
                               ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] ring-2 ring-[#1D4ED8]/20'
                               : isAvailable
@@ -1037,7 +1107,7 @@ export function BookingFlow() {
                         </motion.button>
                       );
                     })}
-                  </div>
+                  </motion.div>
                 )}
               </div>
             </motion.div>
@@ -1052,7 +1122,6 @@ export function BookingFlow() {
               initial="enter"
               animate="center"
               exit="exit"
-              transition={{ type: 'spring', stiffness: 380, damping: 26, mass: 0.72 }}
               onSubmit={handleConfirmBooking}
               className="space-y-4"
             >
@@ -1149,27 +1218,47 @@ export function BookingFlow() {
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('cash')}
-                      className={`flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border px-3 text-sm font-bold transition-colors ${
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setPaymentMethod('cash');
+                      }}
+                      className={`relative flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border px-3 text-sm font-bold transition-colors ${
                         paymentMethod === 'cash'
-                          ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
+                          ? 'border-[#1D4ED8] text-[#1D4ED8]'
                           : 'border-slate-200 bg-[#F8FAFC] text-slate-600'
                       }`}
                     >
-                      <Banknote className="h-4 w-4" />
-                      <span>จ่ายหน้าร้าน</span>
+                      {paymentMethod === 'cash' && (
+                        <motion.span
+                          layoutId="booking-payment-pill"
+                          transition={SNAPPY_SPRING}
+                          className="absolute inset-0 rounded-[15px] bg-[#EFF6FF]"
+                        />
+                      )}
+                      <Banknote className="relative z-10 h-4 w-4" />
+                      <span className="relative z-10">จ่ายหน้าร้าน</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('promptpay')}
-                      className={`flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border px-3 text-sm font-bold transition-colors ${
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setPaymentMethod('promptpay');
+                      }}
+                      className={`relative flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border px-3 text-sm font-bold transition-colors ${
                         paymentMethod === 'promptpay'
-                          ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
+                          ? 'border-[#1D4ED8] text-[#1D4ED8]'
                           : 'border-slate-200 bg-[#F8FAFC] text-slate-600'
                       }`}
                     >
-                      <QrCode className="h-4 w-4" />
-                      <span>สแกนจ่ายตอนนี้</span>
+                      {paymentMethod === 'promptpay' && (
+                        <motion.span
+                          layoutId="booking-payment-pill"
+                          transition={SNAPPY_SPRING}
+                          className="absolute inset-0 rounded-[15px] bg-[#EFF6FF]"
+                        />
+                      )}
+                      <QrCode className="relative z-10 h-4 w-4" />
+                      <span className="relative z-10">สแกนจ่ายตอนนี้</span>
                     </button>
                   </div>
 
@@ -1188,20 +1277,34 @@ export function BookingFlow() {
               )}
 
               {/* Optional Details Accordion (keeps form clean & unintimidating!) */}
-              <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC]">
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-[#F8FAFC]">
                 <button
                   type="button"
-                  onClick={() => setShowOptionalDetails((v) => !v)}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setShowOptionalDetails((v) => !v);
+                  }}
                   className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-bold text-slate-600"
                 >
                   <span>รายละเอียดเพิ่มเติม: ทะเบียนรถ / รุ่นรถ / โค้ดส่วนลด / หมายเหตุ (ไม่บังคับ)</span>
-                  <ChevronDown
-                    className={`h-4 w-4 shrink-0 transition-transform ${showOptionalDetails ? 'rotate-180' : ''}`}
-                  />
+                  <motion.span
+                    animate={{ rotate: showOptionalDetails ? 180 : 0 }}
+                    transition={SNAPPY_SPRING}
+                    className="shrink-0"
+                  >
+                    <ChevronDown className="h-4 w-4" />
+                  </motion.span>
                 </button>
 
+                <AnimatePresence initial={false}>
                 {showOptionalDetails && (
-                  <div className="space-y-3 border-t border-slate-200/80 p-4">
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={SILK_SPRING}
+                    className="space-y-3 border-t border-slate-200/80 p-4"
+                  >
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <input
                         type="text"
@@ -1254,8 +1357,9 @@ export function BookingFlow() {
                       </p>
                     )}
                     {promoError && <p className="text-xs font-semibold text-rose-600">{promoError}</p>}
-                  </div>
+                  </motion.div>
                 )}
+                </AnimatePresence>
               </div>
 
               {/* Big Confirm Button */}
@@ -1303,11 +1407,11 @@ export function BookingFlow() {
       <AnimatePresence>
         {step === 2 && selectedServices.length > 0 && totalPrice !== null && (
           <motion.div
-            initial={{ y: 24, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 24, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 440, damping: 22 }}
-            className="fixed inset-x-3 bottom-[74px] z-30 rounded-2xl border border-slate-200/90 bg-white/95 px-3.5 py-2.5 shadow-xl backdrop-blur-md lg:hidden"
+            initial={{ y: 28, opacity: 0, scale: 0.96 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            exit={{ y: 28, opacity: 0, scale: 0.96 }}
+            transition={SNAPPY_SPRING}
+            className="gpu-layer fixed inset-x-3 bottom-[74px] z-30 rounded-2xl border border-slate-200/90 bg-white/95 px-3.5 py-2.5 shadow-xl backdrop-blur-md lg:hidden"
           >
             <div className="flex items-center justify-between gap-3">
               <div>
@@ -1315,17 +1419,19 @@ export function BookingFlow() {
                   เลือกแล้ว {selectedServices.length} บริการ • ~{totalDuration} นาที
                 </p>
                 <p className="text-base font-bold text-[#1D4ED8] tabular-nums">
-                  ฿{formatCurrency(totalPrice)}
+                  ฿<AnimatedCounter value={totalPrice} format={formatCurrency} />
                 </p>
               </div>
-              <button
+              <motion.button
                 type="button"
+                data-motion="true"
+                whileTap={{ scale: 0.95 }}
                 onClick={() => goToStep(3)}
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-5 text-sm font-bold text-white shadow-xs"
               >
                 <span>ไปเลือกเวลา</span>
                 <ArrowRight className="h-4 w-4" />
-              </button>
+              </motion.button>
             </div>
           </motion.div>
         )}

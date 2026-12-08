@@ -50,7 +50,7 @@ export function Navbar() {
   const memberInitial = member?.full_name?.trim().charAt(0).toUpperCase() || 'ส';
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200/90 bg-white/90 backdrop-blur-md">
+    <header className="gpu-layer sticky top-0 z-40 border-b border-slate-200/90 bg-white/90 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-2 px-4">
         <Link href="/" className="group flex min-w-0 items-center gap-2.5">
           <motion.span
@@ -84,7 +84,7 @@ export function Navbar() {
                   {item.active && (
                     <motion.span
                       layoutId="desktop-nav-pill"
-                      transition={{ type: 'spring', stiffness: 460, damping: 23, mass: 0.68 }}
+                      transition={{ type: 'spring', stiffness: 540, damping: 30, mass: 0.56 }}
                       className="absolute inset-0 rounded-xl bg-[#EFF6FF]"
                     />
                   )}

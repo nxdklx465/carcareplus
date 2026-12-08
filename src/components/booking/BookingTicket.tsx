@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import Link from 'next/link';
 import {
   Calendar,
   CarFront,
   Check,
-  CheckCircle2,
   Clock,
   Copy,
   Download,
@@ -23,6 +23,14 @@ import { formatCurrency, formatPhoneDisplay, formatThaiDate } from '@/lib/date-u
 import { getReceiptTimeRow, getReceiptVehicleDisplay } from '@/lib/receipt-image';
 import { toTelHref } from '@/lib/shop-info';
 import { downloadBookingTicketPng } from '@/lib/ticket-image';
+import {
+  AnimatedCheckmark,
+  CelebrationBurst,
+  SILK_SPRING,
+  SpecularSheen,
+  TiltShineCard,
+  triggerHaptic,
+} from '../MotionPrimitives';
 import { ReceiptPreviewModal } from '../ReceiptPreviewModal';
 import {
   BOOKING_STATUS_META,
@@ -41,6 +49,10 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
   const [downloading, setDownloading] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [timeLabel] = getReceiptTimeRow(booking);
+
+  useEffect(() => {
+    triggerHaptic('success');
+  }, []);
 
   const statusMeta = BOOKING_STATUS_META[booking.status];
   const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/+$/, '');
@@ -72,29 +84,51 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
   return (
     <div className="mx-auto max-w-lg px-4 py-8">
       <div className="mb-6 text-center">
-        <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-50 text-emerald-600">
-          <CheckCircle2 className="h-8 w-8" />
+        <div className="mb-3 flex justify-center">
+          <CelebrationBurst>
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-emerald-100/80 text-emerald-600 shadow-sm">
+              <AnimatedCheckmark className="h-9 w-9" />
+            </div>
+          </CelebrationBurst>
         </div>
-        <h1 className="text-2xl font-bold text-[#0F172A]">จองคิวสำเร็จเรียบร้อย</h1>
-        <p className="mt-1 text-sm text-slate-600">
+        <motion.h1
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ ...SILK_SPRING, delay: 0.1 }}
+          className="text-2xl font-bold text-[#0F172A]"
+        >
+          จองคิวสำเร็จเรียบร้อย
+        </motion.h1>
+        <motion.p
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ ...SILK_SPRING, delay: 0.16 }}
+          className="mt-1 text-sm text-slate-600"
+        >
           กดบันทึกรูปตั๋วคิว (มี QR Code สแกนเช็กสถานะรถได้ทันที) หรือคัดลอกลิงก์เก็บไว้
-        </p>
+        </motion.p>
       </div>
 
-      {/* Digital Ticket Card */}
-      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-        <div className="bg-[#1D4ED8] px-6 py-5 text-white">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-blue-100">{shopSettings.shop_name}</p>
-              <p className="mt-0.5 text-lg font-bold">บัตรคิวล้างรถและประดับยนต์</p>
+      {/* Digital Ticket Card (Apple-Wallet 3D Tilt + Specular Sheen) */}
+      <motion.div
+        initial={{ opacity: 0, y: 20, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ ...SILK_SPRING, delay: 0.18 }}
+      >
+        <TiltShineCard className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-md">
+          <div className="relative overflow-hidden bg-gradient-to-br from-[#0F172A] via-[#1E3A8A] to-[#1D4ED8] px-6 py-5 text-white">
+            <SpecularSheen />
+            <div className="relative z-10 flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-blue-100">{shopSettings.shop_name}</p>
+                <p className="mt-0.5 text-lg font-bold">บัตรคิวล้างรถและประดับยนต์</p>
+              </div>
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white backdrop-blur-xs">
+                <span className="h-2 w-2 rounded-full bg-emerald-300" />
+                {statusMeta.label}
+              </span>
             </div>
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white">
-              <span className="h-2 w-2 rounded-full bg-emerald-300" />
-              {statusMeta.label}
-            </span>
           </div>
-        </div>
 
         <div className="p-6">
           <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] px-4 py-3.5 text-center">
@@ -178,10 +212,16 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
             </p>
           </div>
         </div>
-      </div>
+        </TiltShineCard>
+      </motion.div>
 
       {/* Location & Directions Card */}
-      <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+      <motion.div
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ ...SILK_SPRING, delay: 0.26 }}
+        className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
+      >
         <div className="flex items-start gap-2.5">
           <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-[#1D4ED8]" />
           <div className="text-sm">
@@ -216,10 +256,15 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
             <span>โทร {shopSettings.shop_phone}</span>
           </a>
         </div>
-      </div>
+      </motion.div>
 
       {/* Ticket Action Buttons */}
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ ...SILK_SPRING, delay: 0.32 }}
+        className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
+      >
         <button
           type="button"
           onClick={() => setShowReceiptModal(true)}
@@ -238,7 +283,7 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
           <Download className="h-5 w-5" />
           <span>{downloading ? 'กำลังสร้างรูป...' : 'บันทึกรูปตั๋วคิว QR'}</span>
         </button>
-      </div>
+      </motion.div>
 
       <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         <Link

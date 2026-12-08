@@ -6,7 +6,13 @@ import { BadgeCheck, CarFront, Quote, Sparkles, Star } from 'lucide-react';
 import { listBookingReviews } from '@/lib/client-store';
 import { formatThaiDate } from '@/lib/date-utils';
 import type { BookingReview } from '@/types/booking';
-import { SpecularSheen, STAGGER_CONTAINER, STAGGER_ITEM } from './MotionPrimitives';
+import {
+  AnimatedCounter,
+  SNAPPY_SPRING,
+  SpecularSheen,
+  STAGGER_CONTAINER,
+  STAGGER_ITEM,
+} from './MotionPrimitives';
 
 const AVATAR_GRADIENTS = [
   'from-blue-600 to-indigo-600',
@@ -84,19 +90,26 @@ export function CustomerReviewsShowcase() {
 
               <div className="mt-3 flex items-end gap-3">
                 <span className="text-5xl font-bold leading-none tracking-tight tabular-nums">
-                  {stats.avg.toFixed(1)}
+                  <AnimatedCounter value={stats.avg} decimals={1} />
                 </span>
                 <div className="pb-1">
                   <div className="flex items-center gap-0.5">
-                    {[1, 2, 3, 4, 5].map((s) => (
-                      <Star
+                    {[1, 2, 3, 4, 5].map((s, idx) => (
+                      <motion.span
                         key={s}
-                        className={`h-4 w-4 ${
-                          s <= Math.round(stats.avg)
-                            ? 'fill-amber-400 text-amber-400 drop-shadow-[0_0_6px_rgba(251,191,36,0.6)]'
-                            : 'text-slate-600'
-                        }`}
-                      />
+                        initial={{ scale: 0.4, opacity: 0, rotate: -18 }}
+                        whileInView={{ scale: 1, opacity: 1, rotate: 0 }}
+                        viewport={{ once: true }}
+                        transition={{ ...SNAPPY_SPRING, delay: 0.05 * idx }}
+                      >
+                        <Star
+                          className={`h-4 w-4 ${
+                            s <= Math.round(stats.avg)
+                              ? 'fill-amber-400 text-amber-400 drop-shadow-[0_0_6px_rgba(251,191,36,0.6)]'
+                              : 'text-slate-600'
+                          }`}
+                        />
+                      </motion.span>
                     ))}
                   </div>
                   <p className="mt-1 text-xs font-semibold text-blue-100">
@@ -115,11 +128,12 @@ export function CustomerReviewsShowcase() {
                   </span>
                   <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/15">
                     <motion.div
-                      initial={{ width: 0 }}
-                      whileInView={{ width: `${row.pct}%` }}
+                      initial={{ scaleX: 0 }}
+                      whileInView={{ scaleX: row.pct / 100 }}
                       viewport={{ once: true }}
-                      transition={{ type: 'spring', stiffness: 240, damping: 24 }}
-                      className="h-full rounded-full bg-gradient-to-r from-amber-400 to-yellow-300"
+                      transition={{ type: 'spring', stiffness: 320, damping: 28, mass: 0.65 }}
+                      style={{ transformOrigin: 'left center' }}
+                      className="h-full w-full rounded-full bg-gradient-to-r from-amber-400 to-yellow-300"
                     />
                   </div>
                   <span className="w-7 text-right font-semibold text-blue-100 tabular-nums">

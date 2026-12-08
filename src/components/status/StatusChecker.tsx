@@ -77,7 +77,13 @@ import {
 } from '@/types/booking';
 import { useAuth } from '../AuthProvider';
 import { PromptPayPanel } from '../booking/PromptPayPanel';
-import { LiveRadarDot } from '../MotionPrimitives';
+import {
+  AnimatedCounter,
+  LiveRadarDot,
+  SILK_SPRING,
+  SpecularSheen,
+  TiltShineCard,
+} from '../MotionPrimitives';
 import { ReceiptPreviewModal } from '../ReceiptPreviewModal';
 import { useShop } from '../ShopProvider';
 
@@ -602,13 +608,14 @@ export function StatusChecker() {
         <section className="mt-4 space-y-3">
           {washPasses.map((pass) => {
             const remaining = Math.max(0, pass.total_credits - pass.used_credits);
-            const pct = Math.min(100, Math.round((remaining / pass.total_credits) * 100));
+            const ratio = Math.min(1, Math.max(0, remaining / Math.max(1, pass.total_credits)));
             return (
-              <div
+              <TiltShineCard
                 key={pass.id}
                 className="overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F172A] via-[#172554] to-[#1D4ED8] p-5 text-white shadow-md"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <SpecularSheen />
+                <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
                       <Sparkles className="h-3 w-3" /> บัตรแพ็กเกจเหมาของคุณ
@@ -621,20 +628,23 @@ export function StatusChecker() {
                   <div className="rounded-2xl bg-white/10 px-4 py-2 text-right backdrop-blur-xs">
                     <p className="text-[11px] text-blue-200">คงเหลือ</p>
                     <p className="text-2xl font-extrabold tabular-nums">
-                      {remaining}{' '}
+                      <AnimatedCounter value={remaining} />{' '}
                       <span className="text-sm font-semibold text-blue-200">
                         / {pass.total_credits} ครั้ง
                       </span>
                     </p>
                   </div>
                 </div>
-                <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/15">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-amber-300 to-emerald-400"
-                    style={{ width: `${pct}%` }}
+                <div className="relative z-10 mt-3 h-2 overflow-hidden rounded-full bg-white/15">
+                  <motion.div
+                    initial={{ scaleX: 0 }}
+                    animate={{ scaleX: ratio }}
+                    transition={SILK_SPRING}
+                    style={{ transformOrigin: 'left center' }}
+                    className="h-full w-full rounded-full bg-gradient-to-r from-amber-300 to-emerald-400"
                   />
                 </div>
-              </div>
+              </TiltShineCard>
             );
           })}
         </section>
@@ -703,10 +713,10 @@ export function StatusChecker() {
             return (
               <motion.article
                 key={booking.id}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.28 }}
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
+                initial={{ opacity: 0, y: 14, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={SILK_SPRING}
+                className="contain-card rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -742,15 +752,16 @@ export function StatusChecker() {
                 ) : (
                   <div className="mt-5 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-4">
                     <div className="relative grid grid-cols-3 gap-2">
-                      {/* Animated Progress Track (flowing water shimmer while washing) */}
+                      {/* Animated Progress Track (pure GPU scaleX + flowing water shimmer while washing) */}
                       <div className="pointer-events-none absolute left-[16%] right-[16%] top-5 h-1.5 overflow-hidden rounded-full bg-slate-200">
                         <motion.div
-                          initial={{ width: 0 }}
+                          initial={{ scaleX: 0 }}
                           animate={{
-                            width: currentStep <= 0 ? '0%' : currentStep === 1 ? '50%' : '100%',
+                            scaleX: currentStep <= 0 ? 0 : currentStep === 1 ? 0.5 : 1,
                           }}
-                          transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-                          className={`h-full rounded-full ${currentStep === 2
+                          transition={{ type: 'spring', stiffness: 300, damping: 28, mass: 0.7 }}
+                          style={{ transformOrigin: 'left center' }}
+                          className={`h-full w-full rounded-full ${currentStep === 2
                             ? 'bg-emerald-600'
                             : currentStep === 1
                               ? 'animate-water-flow bg-gradient-to-r from-[#1D4ED8] via-[#60A5FA] to-[#1D4ED8]'
