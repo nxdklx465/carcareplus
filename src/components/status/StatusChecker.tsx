@@ -53,6 +53,7 @@ import {
   sendWebNotification,
   setWebNotificationEnabled,
 } from '@/lib/notifications';
+import { lookupCustomerWashPasses } from '@/lib/ops-store';
 import { verifyPaymentSlip } from '@/lib/slip-verify';
 import { listSavedVehicles } from '@/lib/saved-vehicles';
 import {
@@ -72,6 +73,7 @@ import {
   type DailyAvailability,
   type LoyaltySummary,
   type SavedVehicle,
+  type WashPass,
 } from '@/types/booking';
 import { useAuth } from '../AuthProvider';
 import { PromptPayPanel } from '../booking/PromptPayPanel';
@@ -103,6 +105,7 @@ export function StatusChecker() {
   const [activeQuery, setActiveQuery] = useState(initialPhone || initialCode);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loyalty, setLoyalty] = useState<LoyaltySummary | null>(null);
+  const [washPasses, setWashPasses] = useState<WashPass[]>([]);
   const [savedVehicles, setSavedVehicles] = useState<SavedVehicle[]>([]);
   const [searched, setSearched] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -287,10 +290,15 @@ export function StatusChecker() {
 
       const resolvedPhone = phoneLookup || results[0]?.customer_phone;
       if (resolvedPhone) {
-        const loyaltyData = await getLoyaltySummaryByPhone(resolvedPhone);
+        const [loyaltyData, passList] = await Promise.all([
+          getLoyaltySummaryByPhone(resolvedPhone),
+          lookupCustomerWashPasses(resolvedPhone).catch(() => [] as WashPass[]),
+        ]);
         setLoyalty(loyaltyData);
+        setWashPasses(passList);
       } else {
         setLoyalty(null);
+        setWashPasses([]);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการค้นหา');
@@ -586,6 +594,49 @@ export function StatusChecker() {
             รอบปัจจุบันสะสมแล้ว {loyalty.currentStamps} / {loyalty.target} แต้ม (อีก{' '}
             {loyalty.remainingForFree} ครั้งรับสิทธิ์ฟรี)
           </p>
+        </section>
+      )}
+
+      {/* Active Wash Pass Cards (if customer holds prepaid wash packages) */}
+      {washPasses.length > 0 && (
+        <section className="mt-4 space-y-3">
+          {washPasses.map((pass) => {
+            const remaining = Math.max(0, pass.total_credits - pass.used_credits);
+            const pct = Math.min(100, Math.round((remaining / pass.total_credits) * 100));
+            return (
+              <div
+                key={pass.id}
+                className="overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F172A] via-[#172554] to-[#1D4ED8] p-5 text-white shadow-md"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+                      <Sparkles className="h-3 w-3" /> บัตรแพ็กเกจเหมาของคุณ
+                    </span>
+                    <h3 className="mt-1.5 text-base font-bold">{pass.package_name}</h3>
+                    {pass.license_plate && (
+                      <p className="mt-0.5 text-xs text-blue-200">ทะเบียน: {pass.license_plate}</p>
+                    )}
+                  </div>
+                  <div className="rounded-2xl bg-white/10 px-4 py-2 text-right backdrop-blur-xs">
+                    <p className="text-[11px] text-blue-200">คงเหลือ</p>
+                    <p className="text-2xl font-extrabold tabular-nums">
+                      {remaining}{' '}
+                      <span className="text-sm font-semibold text-blue-200">
+                        / {pass.total_credits} ครั้ง
+                      </span>
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/15">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-amber-300 to-emerald-400"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
         </section>
       )}
 

@@ -24,6 +24,8 @@ export function Navbar() {
   const { member } = useAuth();
   const { isStandalone, triggerInstall } = usePwaInstall();
 
+  if (pathname.startsWith('/board')) return null;
+
   const navItems = [
     {
       href: '/',

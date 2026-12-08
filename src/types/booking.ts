@@ -396,6 +396,70 @@ export interface ShopExpense {
   created_at?: string;
 }
 
+export interface QueueBoardItem {
+  id: string;
+  booking_code: string;
+  license_plate: string;
+  car_model: string;
+  car_type: CarType;
+  service_name: string;
+  time_slot: string;
+  bay_number: number | null;
+  assigned_staff: string;
+  status: BookingStatus;
+}
+
+export interface DailyClosing {
+  id: string;
+  closing_date: string;
+  opening_cash: number;
+  cash_sales: number;
+  promptpay_sales: number;
+  total_expenses: number;
+  expected_cash: number;
+  actual_cash: number;
+  cash_diff: number;
+  note: string;
+  closed_by: string;
+  created_at: string;
+}
+
+export interface WashPass {
+  id: string;
+  customer_name: string;
+  customer_phone: string;
+  license_plate: string;
+  package_name: string;
+  total_credits: number;
+  used_credits: number;
+  price_paid: number;
+  expires_at: string | null;
+  note: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export type InventoryCategory = 'chemical' | 'accessory' | 'consumable';
+
+export const INVENTORY_CATEGORY_LABELS: Record<InventoryCategory, string> = {
+  accessory: 'อะไหล่ / ประดับยนต์',
+  chemical: 'น้ำยา / โฟม / เคลือบสี',
+  consumable: 'ผ้า / อุปกรณ์สิ้นเปลือง',
+};
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  sku: string;
+  category: InventoryCategory;
+  unit: string;
+  stock_qty: number;
+  min_stock: number;
+  unit_price: number;
+  cost_price: number;
+  updated_at?: string;
+}
+
 export interface AnalyticsReport {
   totalBookings: number;
   completedCount: number;

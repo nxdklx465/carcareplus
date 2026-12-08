@@ -1430,3 +1430,152 @@ DELETE FROM public.member_accounts
 WHERE lower(email) = 'demo@lekcarcare.local'
    OR (phone = '0812345678' AND full_name LIKE '%ตัวอย่าง%');
 DELETE FROM public.shop_staff WHERE name IN ('ช่างเล็ก', 'ช่างต้น');
+
+
+-- ============================================================================
+-- 17) จอคิวสดหน้าร้าน (/board), ปิดยอดประจำวัน, แพ็กเกจเหมา (Wash Pass) และสต็อกสินค้า
+-- ============================================================================
+
+-- 17.1 Secure RPC สำหรับจอทีวี/iPad ห้องรับรอง (/board) — ไม่เปิดเผยเบอร์โทรหรือสลิปลูกค้า
+CREATE OR REPLACE FUNCTION public.get_public_queue_board(p_date DATE)
+RETURNS TABLE (
+  id UUID,
+  booking_code TEXT,
+  license_plate TEXT,
+  car_model TEXT,
+  car_type TEXT,
+  service_name TEXT,
+  time_slot TEXT,
+  bay_number INTEGER,
+  assigned_staff TEXT,
+  status TEXT
+)
+LANGUAGE SQL
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT
+    b.id,
+    b.booking_code,
+    b.license_plate,
+    b.car_model,
+    b.car_type,
+    b.service_name,
+    b.time_slot,
+    b.bay_number,
+    b.assigned_staff,
+    b.status
+  FROM public.bookings b
+  WHERE b.booking_date = p_date
+    AND b.status <> 'cancelled'
+  ORDER BY b.time_slot ASC, b.created_at ASC;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_public_queue_board(DATE) TO anon, authenticated;
+
+-- 17.2 ตารางปิดกะ / สรุปยอดเงินสดในเก๊ะประจำวัน (daily_closings)
+CREATE TABLE IF NOT EXISTS public.daily_closings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  closing_date DATE NOT NULL UNIQUE,
+  opening_cash INTEGER NOT NULL DEFAULT 0,
+  cash_sales INTEGER NOT NULL DEFAULT 0,
+  promptpay_sales INTEGER NOT NULL DEFAULT 0,
+  total_expenses INTEGER NOT NULL DEFAULT 0,
+  expected_cash INTEGER NOT NULL DEFAULT 0,
+  actual_cash INTEGER NOT NULL DEFAULT 0,
+  cash_diff INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '',
+  closed_by TEXT NOT NULL DEFAULT 'เจ้าของร้าน',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_closings_date ON public.daily_closings (closing_date DESC);
+
+ALTER TABLE public.daily_closings ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow owner manage daily_closings" ON public.daily_closings;
+CREATE POLICY "Allow owner manage daily_closings"
+  ON public.daily_closings FOR ALL TO authenticated
+  USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
+
+-- 17.3 ตารางแพ็กเกจเหมาล้างรถล่วงหน้า / บุฟเฟต์ (wash_passes)
+CREATE TABLE IF NOT EXISTS public.wash_passes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL,
+  license_plate TEXT NOT NULL DEFAULT '',
+  package_name TEXT NOT NULL,
+  total_credits INTEGER NOT NULL DEFAULT 6 CHECK (total_credits >= 1),
+  used_credits INTEGER NOT NULL DEFAULT 0 CHECK (used_credits >= 0),
+  price_paid INTEGER NOT NULL DEFAULT 0 CHECK (price_paid >= 0),
+  expires_at DATE,
+  note TEXT NOT NULL DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_wash_passes_phone ON public.wash_passes (customer_phone);
+
+DROP TRIGGER IF EXISTS trg_wash_passes_updated_at ON public.wash_passes;
+CREATE TRIGGER trg_wash_passes_updated_at
+  BEFORE UPDATE ON public.wash_passes
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+ALTER TABLE public.wash_passes ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow owner manage wash_passes" ON public.wash_passes;
+CREATE POLICY "Allow owner manage wash_passes"
+  ON public.wash_passes FOR ALL TO authenticated
+  USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
+
+CREATE OR REPLACE FUNCTION public.lookup_customer_passes(p_phone TEXT)
+RETURNS SETOF public.wash_passes
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+BEGIN
+  IF length(v_clean_phone) < 9 THEN
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+    SELECT *
+    FROM public.wash_passes
+    WHERE regexp_replace(customer_phone, '[^0-9]', '', 'g') = v_clean_phone
+      AND is_active = true
+    ORDER BY created_at DESC;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.lookup_customer_passes(TEXT) TO anon, authenticated;
+
+-- 17.4 ตารางสต็อกน้ำยา & อะไหล่ประดับยนต์ (inventory_items)
+CREATE TABLE IF NOT EXISTS public.inventory_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  sku TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'accessory' CHECK (category IN ('chemical', 'accessory', 'consumable')),
+  unit TEXT NOT NULL DEFAULT 'ชิ้น',
+  stock_qty INTEGER NOT NULL DEFAULT 0 CHECK (stock_qty >= 0),
+  min_stock INTEGER NOT NULL DEFAULT 3 CHECK (min_stock >= 0),
+  unit_price INTEGER NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
+  cost_price INTEGER NOT NULL DEFAULT 0 CHECK (cost_price >= 0),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+DROP TRIGGER IF EXISTS trg_inventory_items_updated_at ON public.inventory_items;
+CREATE TRIGGER trg_inventory_items_updated_at
+  BEFORE UPDATE ON public.inventory_items
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+ALTER TABLE public.inventory_items ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow owner manage inventory_items" ON public.inventory_items;
+CREATE POLICY "Allow owner manage inventory_items"
+  ON public.inventory_items FOR ALL TO authenticated
+  USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());

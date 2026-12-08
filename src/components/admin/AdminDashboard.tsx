@@ -26,6 +26,8 @@ import {
   LogOut,
   Megaphone,
   MessageSquareText,
+  MonitorPlay,
+  Package,
   Phone,
   Plus,
   QrCode,
@@ -76,6 +78,7 @@ import {
 } from '@/lib/notifications';
 import { verifyPaymentSlip } from '@/lib/slip-verify';
 import { uploadMediaImage } from '@/lib/storage';
+import { adjustInventoryStock, listInventoryItems } from '@/lib/ops-store';
 import {
   THAI_WEEKDAYS_FULL,
   addDays,
@@ -96,6 +99,7 @@ import {
   type Booking,
   type BookingStatus,
   type ClosedDate,
+  type InventoryItem,
   type PaymentMethod,
   type PaymentStatus,
   type ShopStaff,
@@ -113,6 +117,7 @@ import { ServiceManager } from './ServiceManager';
 import { ShopSettingsManager } from './ShopSettingsManager';
 import { StaffReviewsManager } from './StaffReviewsManager';
 import { WalkInBookingModal } from './WalkInBookingModal';
+import { WashPassInventoryManager } from './WashPassInventoryManager';
 
 type AdminTab =
   | 'bookings'
@@ -120,6 +125,7 @@ type AdminTab =
   | 'promos'
   | 'staff_reviews'
   | 'members'
+  | 'passes_stock'
   | 'logs'
   | 'announcement'
   | 'services'
@@ -165,6 +171,7 @@ export function AdminDashboard() {
   });
   const [closedDates, setClosedDates] = useState<ClosedDate[]>([]);
   const [staffList, setStaffList] = useState<ShopStaff[]>([]);
+  const [inventoryList, setInventoryList] = useState<InventoryItem[]>([]);
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [updatingBookingId, setUpdatingBookingId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
@@ -274,14 +281,16 @@ export function AdminDashboard() {
 
   const fetchMetaSettings = useCallback(async () => {
     try {
-      const [settings, closedList, staffData] = await Promise.all([
+      const [settings, closedList, staffData, invData] = await Promise.all([
         getPublicShopSettings(),
         listClosedDates(),
         listShopStaff().catch(() => [] as ShopStaff[]),
+        listInventoryItems().catch(() => [] as InventoryItem[]),
       ]);
       setShopLocal(settings);
       setClosedDates(closedList);
       setStaffList(staffData);
+      setInventoryList(invData);
     } catch {
       // Ignore silent sync error
     }
@@ -463,6 +472,34 @@ export function AdminDashboard() {
       await fetchBookings(selectedDate);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'เพิ่มรายการเสริมไม่สำเร็จ');
+    } finally {
+      setUpdatingBookingId(null);
+    }
+  };
+
+  const handleAddInventoryExtraItem = async (booking: Booking, invId: string) => {
+    const item = inventoryList.find((i) => i.id === invId);
+    if (!item) return;
+    if (item.stock_qty <= 0) {
+      setErrorMsg(`สินค้า "${item.name}" หมดสต็อกแล้ว`);
+      return;
+    }
+    setUpdatingBookingId(booking.id);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const nextItems = [
+        ...(booking.extra_items ?? []),
+        { id: `ex-${Date.now()}`, name: item.name, price: item.unit_price },
+      ];
+      await updateBookingExtraItems(booking, nextItems);
+      await adjustInventoryStock(item, -1, `ใช้กับคิว ${booking.booking_code}`);
+      setNoticeMsg(
+        `เพิ่ม "${item.name}" (+฿${formatCurrency(item.unit_price)}) และตัดสต็อก 1 ${item.unit} อัตโนมัติแล้ว`,
+      );
+      await Promise.all([fetchBookings(selectedDate), fetchMetaSettings()]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'เพิ่มอะไหล่จากสต็อกไม่สำเร็จ');
     } finally {
       setUpdatingBookingId(null);
     }
@@ -657,6 +694,7 @@ export function AdminDashboard() {
   ];
 
   const settingsTabs: Array<{ id: AdminTab; label: string; icon: typeof ListChecks }> = [
+    { id: 'passes_stock', label: 'แพ็กเกจเหมา & สต็อก', icon: Package },
     { id: 'logs', label: 'Log กันโกง', icon: ShieldAlert },
     { id: 'announcement', label: 'ประกาศหน้าร้าน', icon: Megaphone },
     { id: 'services', label: 'บริการและราคา', icon: Sparkles },
@@ -860,6 +898,17 @@ export function AdminDashboard() {
                   </button>
                 );
               })}
+              <div className="my-1 border-t border-slate-100" />
+              <a
+                href={`${(process.env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/+$/, '')}/board/`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setSettingsMenuOpen(false)}
+                className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl bg-[#0F172A] px-3 py-2 text-left text-sm font-bold text-white hover:bg-slate-800"
+              >
+                <MonitorPlay className="h-4 w-4 shrink-0 text-emerald-400" />
+                <span>เปิดจอทีวีคิวสด (/board)</span>
+              </a>
             </div>
           )}
         </div>
@@ -1773,6 +1822,29 @@ export function AdminDashboard() {
                               ))}
                             </div>
                           )}
+                          {inventoryList.length > 0 && (
+                            <div className="mt-2">
+                              <select
+                                defaultValue=""
+                                disabled={isBusy}
+                                onChange={(e) => {
+                                  if (e.target.value) {
+                                    void handleAddInventoryExtraItem(booking, e.target.value);
+                                    e.target.value = '';
+                                  }
+                                }}
+                                className="min-h-[40px] w-full rounded-xl border border-blue-200 bg-[#EFF6FF] px-3 text-xs font-bold text-[#1D4ED8]"
+                              >
+                                <option value="">+ เลือกจากสต็อกร้าน (เพิ่มลงบิล & ตัดสต็อกอัตโนมัติ)</option>
+                                {inventoryList.map((inv) => (
+                                  <option key={inv.id} value={inv.id} disabled={inv.stock_qty <= 0}>
+                                    {inv.name} — ฿{formatCurrency(inv.unit_price)} (คงเหลือ {inv.stock_qty} {inv.unit})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
                           <div className="mt-2 flex flex-col gap-2 sm:flex-row">
                             <input
                               type="text"
@@ -1997,6 +2069,13 @@ export function AdminDashboard() {
       {activeTab === 'members' && (
         <div className="mt-5">
           <MembersManager />
+        </div>
+      )}
+
+      {/* TAB: WASH PASSES & INVENTORY */}
+      {activeTab === 'passes_stock' && (
+        <div className="mt-5">
+          <WashPassInventoryManager />
         </div>
       )}
 

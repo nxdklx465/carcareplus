@@ -10,6 +10,8 @@ export function MobileBottomNav() {
   const pathname = usePathname() ?? '/';
   const { member } = useAuth();
 
+  if (pathname.startsWith('/board')) return null;
+
   const items = [
     {
       href: '/',

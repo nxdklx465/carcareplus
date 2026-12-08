@@ -1,11 +1,15 @@
 'use client';
 
 import { Clock, MapPin, Navigation, PhoneCall } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 import { toTelHref } from '@/lib/shop-info';
 import { useShop } from './ShopProvider';
 
 export function SiteFooter() {
+  const pathname = usePathname() ?? '/';
   const { shop } = useShop();
+
+  if (pathname.startsWith('/board')) return null;
 
   return (
     <footer className="border-t border-slate-200 bg-white py-8 text-sm text-slate-600">

@@ -31,6 +31,7 @@ import {
   type ShopExpense,
   type ShopStaff,
 } from '@/types/booking';
+import { DailyClosingPanel } from './DailyClosingPanel';
 
 type PresetPeriod = 'today' | '7d' | 'month' | 'all';
 
@@ -488,6 +489,8 @@ export function AnalyticsManager() {
           )}
         </>
       )}
+      {/* Daily Cash Drawer Closing Panel */}
+      <DailyClosingPanel />
     </div>
   );
 }
