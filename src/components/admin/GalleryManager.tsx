@@ -22,6 +22,11 @@ import {
   type GalleryItem,
   type ServiceCategory,
 } from '@/types/booking';
+import {
+  BeforeAfterSlider,
+  encodeGalleryImages,
+  parseGalleryImages,
+} from '../BeforeAfterSlider';
 
 export function GalleryManager() {
   const [items, setItems] = useState<GalleryItem[]>([]);
@@ -32,6 +37,7 @@ export function GalleryManager() {
   const [category, setCategory] = useState<ServiceCategory>('carcare');
   const [description, setDescription] = useState('');
   const [imageData, setImageData] = useState('');
+  const [beforeImageData, setBeforeImageData] = useState('');
 
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,13 +59,17 @@ export function GalleryManager() {
     void loadItems();
   }, [loadItems]);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: 'after' | 'before',
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setError(null);
     try {
       const uploaded = await uploadMediaImage(file, 'gallery', { maxWidth: 960, quality: 0.8 });
-      setImageData(uploaded.url);
+      if (target === 'before') setBeforeImageData(uploaded.url);
+      else setImageData(uploaded.url);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'อัปโหลดรูปไม่สำเร็จ');
     }
@@ -76,11 +86,12 @@ export function GalleryManager() {
         title,
         category,
         description,
-        image_data: imageData,
+        image_data: encodeGalleryImages(imageData, beforeImageData),
       });
       setTitle('');
       setDescription('');
       setImageData('');
+      setBeforeImageData('');
       setNotice('เพิ่มรูปผลงานลงหน้าแรกเรียบร้อยแล้ว');
       await loadItems();
     } catch (err) {
@@ -197,44 +208,60 @@ export function GalleryManager() {
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-base font-bold text-[#0F172A]">
-                เลือกรูปจากเครื่อง / กล้องมือถือ
+              <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                1. รูปหลังล้าง / รูปผลงานหลัก <span className="text-rose-600">*</span>
               </label>
-              <label className="flex min-h-[54px] cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-[#F8FAFC] px-4 py-3 text-base font-bold text-[#1D4ED8] hover:bg-blue-50">
+              <label className="flex min-h-[54px] cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/40 px-4 py-3 text-sm font-bold text-emerald-700 hover:bg-emerald-50">
                 <ImagePlus className="h-5 w-5" />
-                <span>กดเลือกรูปภาพ (ย่อขนาดอัตโนมัติ)</span>
+                <span>{imageData ? 'เปลี่ยนรูปหลังล้าง' : 'เลือกรูปหลังล้าง (หลัก)'}</span>
                 <input
                   type="file"
                   accept="image/*"
-                  onChange={(e) => void handleFileChange(e)}
+                  onChange={(e) => void handleFileChange(e, 'after')}
                   className="hidden"
                 />
               </label>
             </div>
 
             <div>
-              <label className="mb-1.5 block text-base font-bold text-[#0F172A]">
-                หรือวางลิงก์รูปภาพ (URL)
+              <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                2. รูปก่อนล้าง (ไม่บังคับ — ใส่เพื่อทำตัวรูดเทียบเงา!)
               </label>
-              <input
-                type="url"
-                value={imageData.startsWith('data:') ? '' : imageData}
-                onChange={(e) => setImageData(e.target.value)}
-                placeholder="https://..."
-                className="min-h-[54px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
-              />
+              <label className="flex min-h-[54px] cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/40 px-4 py-3 text-sm font-bold text-amber-800 hover:bg-amber-50">
+                <ImagePlus className="h-5 w-5" />
+                <span>{beforeImageData ? 'เปลี่ยนรูปก่อนล้าง' : 'เพิ่มรูปก่อนล้าง (Before)'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => void handleFileChange(e, 'before')}
+                  className="hidden"
+                />
+              </label>
             </div>
           </div>
 
           {imageData && (
             <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3">
-              <p className="mb-2 text-xs font-bold text-slate-500">ตัวอย่างรูปที่จะบันทึก:</p>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={imageData}
-                alt="Preview"
-                className="max-h-52 rounded-xl object-cover"
-              />
+              <p className="mb-2 text-xs font-bold text-slate-500">
+                {beforeImageData
+                  ? 'ตัวอย่างตัวรูดเทียบ Before / After (ลองลากซ้าย-ขวาได้เลย!):'
+                  : 'ตัวอย่างรูปที่จะบันทึก:'}
+              </p>
+              {beforeImageData ? (
+                <BeforeAfterSlider
+                  beforeUrl={beforeImageData}
+                  afterUrl={imageData}
+                  alt={title || 'ตัวอย่างผลงาน'}
+                  className="aspect-[16/10] max-w-md"
+                />
+              ) : (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={imageData}
+                  alt="Preview"
+                  className="max-h-52 rounded-xl object-cover"
+                />
+              )}
             </div>
           )}
         </div>
@@ -266,22 +293,34 @@ export function GalleryManager() {
           </p>
         ) : (
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
-            {items.map((item) => (
+            {items.map((item) => {
+              const parsed = parseGalleryImages(item.image_data);
+              return (
               <div
                 key={item.id}
                 className="overflow-hidden rounded-2xl border border-slate-200 bg-[#F8FAFC]"
               >
                 <div className="aspect-[4/3] w-full bg-slate-200">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={item.image_data}
-                    alt={item.title}
-                    className="h-full w-full object-cover"
-                  />
+                  {parsed.beforeUrl ? (
+                    <BeforeAfterSlider
+                      beforeUrl={parsed.beforeUrl}
+                      afterUrl={parsed.afterUrl}
+                      alt={item.title}
+                      className="h-full rounded-none"
+                    />
+                  ) : (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={parsed.afterUrl}
+                      alt={item.title}
+                      className="h-full w-full object-cover"
+                    />
+                  )}
                 </div>
                 <div className="p-4">
                   <span className="text-xs font-bold text-[#1D4ED8]">
                     {SERVICE_CATEGORY_LABELS[item.category]}
+                    {parsed.beforeUrl ? ' • Before / After' : ''}
                   </span>
                   <h4 className="mt-1 text-base font-bold text-[#0F172A]">{item.title}</h4>
                   {item.description && (
@@ -297,7 +336,8 @@ export function GalleryManager() {
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

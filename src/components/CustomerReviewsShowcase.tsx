@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { BadgeCheck, CarFront, Quote, Sparkles, Star } from 'lucide-react';
+import { BadgeCheck, CarFront, ExternalLink, MapPin, Quote, Sparkles, Star } from 'lucide-react';
 import { listBookingReviews } from '@/lib/client-store';
 import { formatThaiDate } from '@/lib/date-utils';
 import type { BookingReview } from '@/types/booking';
@@ -13,6 +13,7 @@ import {
   STAGGER_CONTAINER,
   STAGGER_ITEM,
 } from './MotionPrimitives';
+import { useShop } from './ShopProvider';
 
 const AVATAR_GRADIENTS = [
   'from-blue-600 to-indigo-600',
@@ -42,6 +43,7 @@ function formatReviewTime(iso: string): string {
 }
 
 export function CustomerReviewsShowcase() {
+  const { shop } = useShop();
   const [reviews, setReviews] = useState<BookingReview[]>([]);
   const [showAll, setShowAll] = useState(false);
 
@@ -244,8 +246,8 @@ export function CustomerReviewsShowcase() {
             })}
           </motion.div>
 
-          {reviews.length > 4 && (
-            <div className="mt-4 text-center">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            {reviews.length > 4 && (
               <button
                 type="button"
                 onClick={() => setShowAll((v) => !v)}
@@ -253,8 +255,20 @@ export function CustomerReviewsShowcase() {
               >
                 {showAll ? 'ย่อรายการรีวิว' : `ดูรีวิวทั้งหมด (${reviews.length} รีวิว)`}
               </button>
-            </div>
-          )}
+            )}
+            {shop.google_maps_url && (
+              <a
+                href={shop.google_maps_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-[#EFF6FF] px-4 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
+              >
+                <MapPin className="h-3.5 w-3.5 text-rose-500" />
+                <span>ให้ 5 ดาว / ดูรีวิวบน Google Maps</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+          </div>
         </div>
       </div>
     </section>

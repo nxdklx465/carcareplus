@@ -77,6 +77,7 @@ import {
 } from '@/types/booking';
 import { AnnouncementBanner } from '../AnnouncementBanner';
 import { useAuth } from '../AuthProvider';
+import { BeforeAfterSlider, parseGalleryImages } from '../BeforeAfterSlider';
 import { BookingSpotlightTour } from '../BookingSpotlightTour';
 import {
   AnimatedCounter,
@@ -1391,14 +1392,31 @@ export function BookingFlow() {
             <Camera className="h-4 w-4 text-[#1D4ED8]" />
             <h2 className="text-base font-bold text-[#0F172A]">ผลงานจริงจากทางร้าน</h2>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            {galleryItems.slice(0, 4).map((item) => (
-              <div key={item.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-[#F8FAFC]">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={item.image_data} alt={item.title} className="h-32 w-full object-cover" />
-                <p className="truncate px-3 py-2 text-xs font-bold text-[#0F172A]">{item.title}</p>
-              </div>
-            ))}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {galleryItems.slice(0, 4).map((item) => {
+              const parsed = parseGalleryImages(item.image_data);
+              return (
+                <div key={item.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-[#F8FAFC]">
+                  {parsed.beforeUrl ? (
+                    <BeforeAfterSlider
+                      beforeUrl={parsed.beforeUrl}
+                      afterUrl={parsed.afterUrl}
+                      alt={item.title}
+                      className="aspect-[16/10] rounded-none"
+                    />
+                  ) : (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img src={parsed.afterUrl} alt={item.title} className="h-40 w-full object-cover" />
+                  )}
+                  <div className="px-3 py-2.5">
+                    <p className="truncate text-xs font-bold text-[#0F172A]">{item.title}</p>
+                    {item.description && (
+                      <p className="mt-0.5 truncate text-[11px] text-slate-500">{item.description}</p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
       )}
