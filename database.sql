@@ -1421,15 +1421,11 @@ GRANT EXECUTE ON FUNCTION public.member_set_default_vehicle(UUID, TEXT, UUID) TO
 
 
 -- ============================================================================
--- 16) ล้างข้อมูลตัวอย่าง / ข้อมูลทดสอบทั้งหมดออกเพื่อเปิดใช้งานจริง (Production Ready)
--- (ลบเฉพาะข้อมูล Demo ที่ระบบสร้างไว้ทดสอบ ไม่ลบข้อมูลลูกค้าจริงหรือแพ็กเกจบริการ)
+-- 16) ป้องกันข้อมูลจริง: ไม่มีการลบข้อมูลพนักงานหรือลูกค้าเมื่อรันไฟล์นี้ซ้ำ
+-- (ลบเฉพาะรายการคิวทดสอบรหัส CC-DEMO-% เท่านั้น ปลอดภัยสำหรับร้านใช้งานจริง 100%)
 -- ============================================================================
 DELETE FROM public.bookings WHERE booking_code LIKE 'CC-DEMO-%';
 DELETE FROM public.booking_reviews WHERE booking_code LIKE 'CC-DEMO-%';
-DELETE FROM public.member_accounts
-WHERE lower(email) = 'demo@lekcarcare.local'
-   OR (phone = '0812345678' AND full_name LIKE '%ตัวอย่าง%');
-DELETE FROM public.shop_staff WHERE name IN ('ช่างเล็ก', 'ช่างต้น');
 
 
 -- ============================================================================
