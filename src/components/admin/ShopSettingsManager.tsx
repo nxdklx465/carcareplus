@@ -448,6 +448,14 @@ export function ShopSettingsManager({
                   )}
                   <span>โหลดป้าย QR (.png)</span>
                 </button>
+                <a
+                  href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(getPublicBookingUrl())}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-[#1877F2] px-4 text-sm font-bold text-white hover:bg-[#166FE5]"
+                >
+                  <span>โพสต์ลง Facebook</span>
+                </a>
               </div>
             </div>
           </section>

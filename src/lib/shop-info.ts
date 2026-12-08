@@ -28,7 +28,7 @@ export const DEFAULT_SHOP_SETTINGS: PublicShopSettings = {
   slot_interval_minutes: 60,
   capacity_per_slot: 2,
   closed_weekdays: [1], // ปิดทุกวันจันทร์
-  loyalty_enabled: true,
+  loyalty_enabled: false,
   loyalty_target: 10,
   promptpay_enabled: true,
   promptpay_id: SHOP_INFO.phoneRaw,

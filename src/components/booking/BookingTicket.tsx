@@ -17,6 +17,7 @@ import {
   Phone,
   PhoneCall,
   SearchCheck,
+  Share2,
   Sparkles,
 } from 'lucide-react';
 import { formatCurrency, formatPhoneDisplay, formatThaiDate } from '@/lib/date-utils';
@@ -57,6 +58,12 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
   const statusMeta = BOOKING_STATUS_META[booking.status];
   const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/+$/, '');
   const statusRelativeUrl = `/status?phone=${encodeURIComponent(booking.customer_phone)}&code=${encodeURIComponent(booking.booking_code)}`;
+  const publicBookingUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${basePath}/`
+      : 'https://nxdklx465.github.io/carcareplus/';
+  const facebookShareUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(publicBookingUrl)}`;
+  const lineShareUrl = `https://social-plugins.line.me/lineit/share?url=${encodeURIComponent(publicBookingUrl)}`;
 
   const handleCopyLink = async () => {
     try {
@@ -320,6 +327,32 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
           <Home className="h-4 w-4 text-[#1D4ED8]" />
           <span>กลับหน้าหลัก</span>
         </button>
+      </div>
+
+      {/* 1-Tap Social Share Strip */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] px-4 py-3">
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600">
+          <Share2 className="h-3.5 w-3.5 text-[#1D4ED8]" />
+          บอกต่อเพื่อนจองคิวออนไลน์:
+        </span>
+        <div className="flex items-center gap-2">
+          <a
+            href={facebookShareUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#1877F2] px-3 text-xs font-bold text-white hover:bg-[#166FE5]"
+          >
+            <span>แชร์ลง Facebook</span>
+          </a>
+          <a
+            href={lineShareUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#06C755] px-3 text-xs font-bold text-white hover:bg-[#05B34C]"
+          >
+            <span>แชร์ลง LINE</span>
+          </a>
+        </div>
       </div>
 
       <ReceiptPreviewModal

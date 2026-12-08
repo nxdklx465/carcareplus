@@ -21,7 +21,7 @@ const LOCAL_BUSINESS_JSON_LD = {
   '@id': `${SITE_URL}/#autowash`,
   name: SHOP_INFO.name,
   alternateName: SHOP_INFO.shortName,
-  description: `บริการล้างสี-ดูดฝุ่น ขัดเคลือบสี และติดตั้งประดับยนต์ครบวงจร จองคิวออนไลน์ได้ 24 ชม. ไม่ต้องมัดจำ เช็กสถานะรถสดผ่านมือถือ (${SHOP_INFO.hoursFull})`,
+  description: `บริการล้างสี-ดูดฝุ่น-อัดฉีด เริ่มต้น 160 บาท และติดตั้งประดับยนต์ครบวงจร จองคิวออนไลน์ได้ 24 ชม. ไม่ต้องมัดจำ เช็กสถานะรถสดผ่านมือถือ (${SHOP_INFO.hoursFull})`,
   url: `${SITE_URL}/`,
   image: OG_IMAGE_URL,
   logo: `${SITE_URL}/icon-512.png`,
@@ -68,7 +68,7 @@ export const metadata: Metadata = {
     default: `${SHOP_INFO.name} | จองคิวล้างรถและประดับยนต์ออนไลน์ นครปฐม`,
     template: `%s | ${SHOP_INFO.shortName}`,
   },
-  description: `จองคิวล้างรถออนไลน์ ${SHOP_INFO.name} ต.สามควายเผือก จ.นครปฐม ล้างสี-ดูดฝุ่น ขัดเคลือบ ประดับยนต์ ไม่ต้องมัดจำ เช็กสถานะรถสดและสะสมแต้มฟรี (${SHOP_INFO.hoursFull})`,
+  description: `จองคิวล้างรถออนไลน์ ${SHOP_INFO.name} ต.สามควายเผือก จ.นครปฐม ล้างสี-ดูดฝุ่น-อัดฉีด เริ่มต้น 160 บาท ติดตั้งประดับยนต์ครบวงจร ไม่ต้องมัดจำ เช็กสถานะรถสดผ่านมือถือ (${SHOP_INFO.hoursFull})`,
   keywords: [
     'ร้านเล็กคาร์แคร์',
     'ร้านเล็กคาร์แคร์และประดับยนต์',
@@ -98,7 +98,7 @@ export const metadata: Metadata = {
     url: `${SITE_URL}/`,
     siteName: SHOP_INFO.name,
     title: `${SHOP_INFO.name} — จองคิวล้างรถออนไลน์ 24 ชม.`,
-    description: `จองคิวล้างสี-ดูดฝุ่น ขัดเคลือบ และประดับยนต์ ไม่ต้องมัดจำ เช็กสถานะรถสดผ่านมือถือ • ต.สามควายเผือก จ.นครปฐม โทร ${SHOP_INFO.phoneDisplay}`,
+    description: `ล้างสี-ดูดฝุ่น-อัดฉีด เริ่มต้น 160 บาท และติดตั้งประดับยนต์ครบวงจร จองคิวออนไลน์ไม่ต้องมัดจำ เช็กสถานะรถสดผ่านมือถือ • ต.สามควายเผือก จ.นครปฐม โทร ${SHOP_INFO.phoneDisplay}`,
     images: [
       {
         url: OG_IMAGE_URL,
