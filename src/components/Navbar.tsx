@@ -62,9 +62,6 @@ export function Navbar() {
             <span className="block truncate text-sm font-bold tracking-tight text-[#0F172A] sm:text-base">
               {shop.shop_name}
             </span>
-            <span className="hidden text-xs font-semibold text-slate-700 sm:block">
-              {shop.business_hours_text}
-            </span>
           </div>
         </Link>
 
@@ -127,7 +124,7 @@ export function Navbar() {
               </span>
               <span className="max-w-[96px] truncate">{member.full_name}</span>
             </Link>
-          ) : (
+          ) : !pathname.startsWith('/admin') ? (
             <Link
               href="/login"
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-all hover:bg-[#1E40AF] active:scale-95"
@@ -135,7 +132,7 @@ export function Navbar() {
               <LogIn className="h-3.5 w-3.5" />
               <span>เข้าสู่ระบบ</span>
             </Link>
-          )}
+          ) : null}
         </div>
 
         {/* Mobile App Top Actions */}

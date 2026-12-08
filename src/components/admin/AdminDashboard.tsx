@@ -8,10 +8,12 @@ import {
   BarChart3,
   BellOff,
   BellRing,
+  Calendar,
   CalendarClock,
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Columns3,
@@ -22,13 +24,11 @@ import {
   ListChecks,
   Loader2,
   LogOut,
-  MailCheck,
   Megaphone,
   MessageSquareText,
   Phone,
   Plus,
   QrCode,
-  Radio,
   RefreshCw,
   RotateCcw,
   Search,
@@ -101,6 +101,7 @@ import {
   type ShopStaff,
 } from '@/types/booking';
 import { useShop } from '../ShopProvider';
+import { ThaiCalendar } from '../booking/ThaiCalendar';
 import { AnalyticsManager } from './AnalyticsManager';
 import { AnnouncementManager } from './AnnouncementManager';
 import { AuditLogManager } from './AuditLogManager';
@@ -184,6 +185,21 @@ export function AdminDashboard() {
 
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [expandedCardIds, setExpandedCardIds] = useState<Record<string, boolean>>({});
+  const settingsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!settingsMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (settingsMenuRef.current && !settingsMenuRef.current.contains(e.target as Node)) {
+        setSettingsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [settingsMenuOpen]);
 
   useEffect(() => {
     setWebNotifyOn(isWebNotificationEnabled());
@@ -632,12 +648,15 @@ export function AdminDashboard() {
   const isSpecialClosed = closedDates.some((c) => c.closed_date === selectedDate);
   const isWeeklyClosed = shopSettings.closed_weekdays.includes(weekdayIdx);
 
-  const tabs: Array<{ id: AdminTab; label: string; icon: typeof ListChecks }> = [
+  const primaryTabs: Array<{ id: AdminTab; label: string; icon: typeof ListChecks }> = [
     { id: 'bookings', label: 'รายการคิว', icon: ListChecks },
     { id: 'analytics', label: 'รายงานยอดขาย', icon: BarChart3 },
     { id: 'promos', label: 'โค้ดส่วนลด', icon: Tag },
     { id: 'staff_reviews', label: 'ช่าง & รีวิว', icon: Star },
     { id: 'members', label: 'สมาชิก/รหัสผ่าน', icon: Users },
+  ];
+
+  const settingsTabs: Array<{ id: AdminTab; label: string; icon: typeof ListChecks }> = [
     { id: 'logs', label: 'Log กันโกง', icon: ShieldAlert },
     { id: 'announcement', label: 'ประกาศหน้าร้าน', icon: Megaphone },
     { id: 'services', label: 'บริการและราคา', icon: Sparkles },
@@ -645,38 +664,68 @@ export function AdminDashboard() {
     { id: 'settings', label: 'ตั้งค่าร้าน', icon: Settings },
   ];
 
+  const activeSettingsTab = settingsTabs.find((t) => t.id === activeTab);
+
+  // Live actual paid revenue vs estimated revenue
+  const paidRevenueToday = bookings
+    .filter((b) => b.status !== 'cancelled' && b.payment_status === 'paid')
+    .reduce((sum, b) => sum + Number(b.total_price ?? 0), 0);
+  const unpaidCountToday = bookings.filter(
+    (b) => b.status !== 'cancelled' && b.payment_status !== 'paid',
+  ).length;
+
+  const handleSelectTab = (tabId: AdminTab) => {
+    setActiveTab(tabId);
+    setSettingsMenuOpen(false);
+    setNoticeMsg(null);
+    setErrorMsg(null);
+    if (tabId === 'bookings') {
+      void fetchBookings(selectedDate);
+      void fetchMetaSettings();
+    }
+  };
+
+  const handleNotifyPickup = async (booking: Booking) => {
+    const msg = `รถเสร็จเรียบร้อย พร้อมรับรถหน้าร้านครับ (${new Date().toLocaleTimeString('th-TH', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })} น.)`;
+    await handleAdminNoteSave(booking.id, msg);
+  };
+
   return (
     <div className="mx-auto max-w-4xl px-4 py-6 sm:py-8">
-      {/* Header */}
+      {/* Compact Clean Admin Header */}
       <div className="flex flex-col gap-4 rounded-3xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold text-[#0F172A]">{shopSettings.shop_name}</h1>
             <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${dataMode === 'supabase'
-                ? supabaseReady
-                  ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
-                  : 'border border-amber-300 bg-amber-50 text-amber-900'
-                : 'border border-amber-200 bg-amber-50 text-amber-800'
-                }`}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold tabular-nums ${
+                dataMode === 'supabase' && supabaseReady
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : 'border-amber-300 bg-amber-50 text-amber-900'
+              }`}
             >
-              {dataMode === 'supabase'
-                ? supabaseReady
-                  ? 'เชื่อมต่อ Supabase แล้ว'
-                  : 'รอสร้างตาราง database.sql'
-                : 'โหมดทดสอบ (Local)'}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
-              <MailCheck className="h-3.5 w-3.5 text-emerald-600" />
-              <span>ยืนยันตัวตนเจ้าของร้านแล้ว</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-semibold text-[#1D4ED8] tabular-nums">
-              <Radio className="h-3 w-3 animate-pulse" />
-              <span>อัปเดตคิวสด{lastLiveSync ? ` • ${lastLiveSync}` : ''}</span>
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  dataMode === 'supabase' && supabaseReady
+                    ? 'animate-pulse bg-emerald-500'
+                    : 'bg-amber-500'
+                }`}
+              />
+              <span>
+                {dataMode === 'supabase'
+                  ? supabaseReady
+                    ? `ระบบออนไลน์ / คิวสด${lastLiveSync ? ` • ${lastLiveSync}` : ''}`
+                    : 'รอสร้างตาราง database.sql'
+                  : 'โหมดทดสอบ (Local)'}
+              </span>
             </span>
           </div>
-          <p className="mt-1 text-base text-slate-600">
-            จัดการคิว ดูรายงานยอดขาย ประกาศหน้าร้าน แพ็กเกจบริการ และตั้งค่าร้านค้า
+          <p className="mt-1 text-sm text-slate-600">
+            แดชบอร์ดเจ้าของร้าน • จัดการคิว รับเงิน แจ้งเตือนลูกค้า และรายงานยอดขาย
           </p>
         </div>
 
@@ -686,7 +735,7 @@ export function AdminDashboard() {
               <button
                 type="button"
                 onClick={() => setShowWalkInModal(true)}
-                className="inline-flex min-h-[48px] items-center gap-1.5 rounded-2xl bg-[#1D4ED8] px-4 py-2 text-base font-bold text-white hover:bg-[#1E40AF]"
+                className="inline-flex min-h-[46px] items-center gap-1.5 rounded-2xl bg-[#1D4ED8] px-4 py-2 text-sm font-bold text-white hover:bg-[#1E40AF]"
               >
                 <Plus className="h-5 w-5" />
                 <span>เพิ่มคิวหน้าร้าน</span>
@@ -695,9 +744,9 @@ export function AdminDashboard() {
               <button
                 type="button"
                 onClick={() => void fetchBookings(selectedDate)}
-                className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] px-4 py-2 text-base font-semibold text-[#0F172A] hover:bg-slate-100"
+                className="inline-flex min-h-[46px] items-center gap-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2 text-sm font-semibold text-[#0F172A] hover:bg-slate-100"
               >
-                <RefreshCw className={`h-5 w-5 ${loadingBookings ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`h-4 w-4 ${loadingBookings ? 'animate-spin' : ''}`} />
                 <span className="hidden sm:inline">รีเฟรช</span>
               </button>
             </>
@@ -706,7 +755,7 @@ export function AdminDashboard() {
           <button
             type="button"
             onClick={() => void handleToggleWebNotify()}
-            className={`inline-flex min-h-[48px] items-center gap-2 rounded-2xl border px-3.5 py-2 text-sm font-bold transition ${webNotifyOn
+            className={`inline-flex min-h-[46px] items-center gap-2 rounded-2xl border px-3.5 py-2 text-sm font-bold transition ${webNotifyOn
               ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
               : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A] hover:bg-slate-100'
               }`}
@@ -718,9 +767,9 @@ export function AdminDashboard() {
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2 text-base font-semibold text-rose-700 hover:bg-rose-50"
+            className="inline-flex min-h-[46px] items-center gap-1.5 rounded-2xl border border-rose-200 bg-white px-4 py-2 text-sm font-bold text-rose-700 hover:bg-rose-50"
           >
-            <LogOut className="h-5 w-5" />
+            <LogOut className="h-4 w-4" />
             <span>ออก</span>
           </button>
         </div>
@@ -749,26 +798,18 @@ export function AdminDashboard() {
         </div>
       )}
 
-      {/* Navigation Tabs */}
-      <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-        {tabs.map((tab) => {
+      {/* Organized Navigation: 5 Daily Primary Tabs + 1 Settings Dropdown */}
+      <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+        {primaryTabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
-              onClick={() => {
-                setActiveTab(tab.id);
-                setNoticeMsg(null);
-                setErrorMsg(null);
-                if (tab.id === 'bookings') {
-                  void fetchBookings(selectedDate);
-                  void fetchMetaSettings();
-                }
-              }}
-              className={`flex min-h-[56px] items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-sm font-bold transition-colors ${active
-                ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+              onClick={() => handleSelectTab(tab.id)}
+              className={`flex min-h-[52px] items-center justify-center gap-1.5 rounded-2xl border px-3 py-2 text-sm font-bold transition-colors ${active
+                ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white shadow-xs'
                 : 'border-slate-200 bg-white text-[#0F172A] hover:bg-slate-50'
                 }`}
             >
@@ -777,6 +818,51 @@ export function AdminDashboard() {
             </button>
           );
         })}
+
+        {/* Dropdown for Secondary Shop Management & Settings */}
+        <div ref={settingsMenuRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setSettingsMenuOpen((v) => !v)}
+            className={`flex min-h-[52px] w-full items-center justify-center gap-1.5 rounded-2xl border px-3 py-2 text-sm font-bold transition-colors ${
+              activeSettingsTab
+                ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white shadow-xs'
+                : 'border-slate-200 bg-white text-[#0F172A] hover:bg-slate-50'
+            }`}
+          >
+            <Settings className="h-4 w-4 shrink-0" />
+            <span className="truncate">
+              {activeSettingsTab ? activeSettingsTab.label : 'จัดการร้านและตั้งค่า'}
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 transition-transform ${settingsMenuOpen ? 'rotate-180' : ''}`}
+            />
+          </button>
+
+          {settingsMenuOpen && (
+            <div className="absolute right-0 top-[58px] z-40 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
+              {settingsTabs.map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => handleSelectTab(tab.id)}
+                    className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-bold transition-colors ${
+                      active
+                        ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                        : 'text-[#0F172A] hover:bg-slate-50'
+                    }`}
+                  >
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#1D4ED8]' : 'text-slate-500'}`} />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* TAB 1: BOOKINGS */}
@@ -836,24 +922,43 @@ export function AdminDashboard() {
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="relative flex flex-wrap items-center gap-2">
               {selectedDate !== today && (
                 <button
                   type="button"
-                  onClick={() => setSelectedDate(today)}
+                  onClick={() => {
+                    setSelectedDate(today);
+                    setDatePickerOpen(false);
+                  }}
                   className="min-h-[48px] rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-bold text-[#1D4ED8] hover:bg-blue-100"
                 >
                   กลับไปวันนี้
                 </button>
               )}
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => {
-                  if (e.target.value) setSelectedDate(e.target.value);
-                }}
-                className="min-h-[48px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-base font-semibold text-[#0F172A] outline-none focus:border-[#1D4ED8]"
-              />
+              <button
+                type="button"
+                onClick={() => setDatePickerOpen((v) => !v)}
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-sm font-bold text-[#0F172A] hover:bg-slate-100"
+              >
+                <Calendar className="h-4 w-4 text-[#1D4ED8]" />
+                <span>{formatThaiDate(selectedDate, 'short')}</span>
+                <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${datePickerOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              {datePickerOpen && (
+                <div className="absolute right-0 top-[56px] z-40 w-[320px] rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl">
+                  <ThaiCalendar
+                    selectedDate={selectedDate}
+                    allowPastDates
+                    closedDates={closedDates}
+                    closedWeekdays={shopSettings.closed_weekdays}
+                    onSelectDate={(nextDate) => {
+                      setSelectedDate(nextDate);
+                      setDatePickerOpen(false);
+                    }}
+                  />
+                </div>
+              )}
             </div>
           </div>
 
@@ -865,7 +970,7 @@ export function AdminDashboard() {
                 {summary.total - summary.cancelled}{' '}
                 <span className="text-base font-medium text-slate-500">คัน</span>
               </p>
-              <p className="mt-1 text-xs text-slate-400 tabular-nums">
+              <p className="mt-1 text-xs text-slate-500 tabular-nums">
                 (ยกเลิก {summary.cancelled} คัน)
               </p>
             </div>
@@ -883,11 +988,14 @@ export function AdminDashboard() {
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
-              <p className="text-sm font-semibold text-slate-500">รายรับประมาณการวันนี้</p>
+              <p className="text-sm font-semibold text-slate-500">รายรับวันนี้ (รับเงินจริงแล้ว)</p>
               <p className="mt-1 text-3xl font-bold text-emerald-700 tabular-nums">
-                ฿{formatCurrency(summary.estimatedRevenue)}
+                ฿{formatCurrency(paidRevenueToday)}
               </p>
-              <p className="mt-1 text-xs text-slate-400">คำนวณจากคิวที่ไม่ถูกยกเลิก</p>
+              <p className="mt-1 text-xs font-medium text-slate-500 tabular-nums">
+                ประมาณการทั้งหมด ฿{formatCurrency(summary.estimatedRevenue)}
+                {unpaidCountToday > 0 ? ` • รอรับเงิน ${unpaidCountToday} คัน` : ' • รับครบแล้ว'}
+              </p>
             </div>
           </div>
 
@@ -1102,40 +1210,53 @@ export function AdminDashboard() {
                         </div>
                       </div>
 
-                      <div className="flex flex-col items-end gap-1">
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-bold ${meta.badgeClass}`}
-                        >
-                          <span className={`h-2.5 w-2.5 rounded-full ${meta.dotClass}`} />
-                          {meta.label}
-                        </span>
+                      <div className="flex flex-col items-end gap-1.5">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${meta.badgeClass}`}
+                          >
+                            <span className={`h-2 w-2 rounded-full ${meta.dotClass}`} />
+                            {meta.label}
+                          </span>
+                          <span
+                            className={`rounded-full border px-2.5 py-1 text-xs font-bold ${
+                              PAYMENT_STATUS_META[booking.payment_status ?? 'unpaid'].badgeClass
+                            }`}
+                          >
+                            {PAYMENT_STATUS_META[booking.payment_status ?? 'unpaid'].label}
+                          </span>
+                        </div>
                         <span className="text-xl font-bold text-[#0F172A] tabular-nums">
                           ฿{formatCurrency(booking.total_price)}
                         </span>
                       </div>
                     </div>
 
-                    <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-100 bg-[#F8FAFC] px-4 py-3 text-base text-slate-700">
-                      <span className="font-semibold">{CAR_TYPE_LABELS[booking.car_type]}</span>
-                      {booking.car_model && (
-                        <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-0.5 text-sm font-semibold text-slate-700">
-                          {booking.car_model}
+                    {/* Prominent License Plate & Car Info Strip */}
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-[#F8FAFC] px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="inline-flex items-center rounded-xl border-2 border-[#0F172A] bg-white px-3.5 py-1 text-lg font-extrabold tracking-wide text-[#0F172A] shadow-2xs">
+                          {booking.license_plate?.trim() || 'ไม่ระบุทะเบียน'}
                         </span>
-                      )}
-                      {booking.license_plate && (
-                        <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-0.5 text-sm font-bold text-[#0F172A]">
-                          ทะเบียน: {booking.license_plate}
+                        <span className="text-sm font-bold text-slate-700">
+                          {CAR_TYPE_LABELS[booking.car_type]}
+                          {booking.car_model ? ` • ${booking.car_model}` : ''}
                         </span>
-                      )}
-                      {booking.bay_number && (
-                        <span className="inline-flex items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 py-0.5 text-sm font-bold text-white tabular-nums">
-                          <Wrench className="h-3.5 w-3.5 text-blue-300" />
-                          ช่อง {booking.bay_number}
-                        </span>
-                      )}
+                        {booking.bay_number && (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 py-1 text-xs font-bold text-white tabular-nums">
+                            <Wrench className="h-3.5 w-3.5 text-blue-300" />
+                            ช่อง {booking.bay_number}
+                          </span>
+                        )}
+                        {booking.assigned_staff && (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-blue-100 px-2.5 py-1 text-xs font-bold text-[#1D4ED8]">
+                            ช่าง: {booking.assigned_staff}
+                          </span>
+                        )}
+                      </div>
                       <a
                         href={`tel:${booking.customer_phone}`}
-                        className="inline-flex items-center gap-1.5 font-bold text-[#1D4ED8] underline-offset-2 hover:underline tabular-nums"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 py-1.5 text-sm font-bold text-[#1D4ED8] hover:bg-blue-50 tabular-nums"
                       >
                         <Phone className="h-4 w-4" />
                         {formatPhoneDisplay(booking.customer_phone)}
@@ -1143,14 +1264,122 @@ export function AdminDashboard() {
                     </div>
 
                     {booking.customer_note?.trim() && (
-                      <div className="mt-3 flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-sm font-medium text-amber-950">
+                      <div className="mt-3 flex items-start gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-950">
                         <MessageSquareText className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                        <span>หมายเหตุจากลูกค้า: {booking.customer_note}</span>
+                        <span>หมายเหตุลูกค้า: {booking.customer_note}</span>
                       </div>
                     )}
 
-                    {/* 1-Tap Bay Assignment & Message to Customer */}
+                    {/* 1-Click Floor Quick Actions: Progressive Status + Instant Payment + Pickup Alert */}
                     {booking.status !== 'cancelled' && (
+                      <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                        {booking.status === 'pending' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleStatusUpdate(booking.id, 'washing')}
+                            className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-4 text-sm font-bold text-white shadow-xs hover:bg-[#1E40AF] disabled:opacity-50 sm:flex-none"
+                          >
+                            <Droplets className="h-4 w-4" />
+                            <span>เริ่มล้าง</span>
+                          </button>
+                        )}
+
+                        {booking.status === 'washing' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleStatusUpdate(booking.id, 'completed')}
+                            className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 sm:flex-none"
+                          >
+                            <CheckCircle2 className="h-4 w-4" />
+                            <span>ล้างเสร็จแล้ว</span>
+                          </button>
+                        )}
+
+                        {booking.status === 'completed' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleNotifyPickup(booking)}
+                              className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#1D4ED8] px-4 text-sm font-bold text-white shadow-xs hover:bg-[#1E40AF] disabled:opacity-50 sm:flex-none"
+                            >
+                              <BellRing className="h-4 w-4" />
+                              <span>แจ้งเตือนรับรถ</span>
+                            </button>
+
+                            {booking.payment_status !== 'paid' && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handlePaymentUpdate(booking.id, 'paid', 'cash')}
+                                className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 sm:flex-none"
+                              >
+                                <Check className="h-4 w-4" />
+                                <span>รับรถแล้ว / รับเงินสด</span>
+                              </button>
+                            )}
+                          </>
+                        )}
+
+                        {/* 1-Click Payment Recording Buttons directly on Queue Card */}
+                        {booking.payment_status !== 'paid' && booking.status !== 'completed' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handlePaymentUpdate(booking.id, 'paid', 'cash')}
+                              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-emerald-300 bg-emerald-50 px-3.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                            >
+                              <Banknote className="h-4 w-4" />
+                              <span>รับเงินสด</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handlePaymentUpdate(booking.id, 'paid', 'promptpay')}
+                              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-blue-200 bg-[#EFF6FF] px-3.5 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100 disabled:opacity-50"
+                            >
+                              <QrCode className="h-4 w-4" />
+                              <span>รับโอนแล้ว</span>
+                            </button>
+                          </>
+                        )}
+
+                        {booking.payment_slip_data && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewSlipBooking(booking)}
+                            className="inline-flex min-h-[46px] items-center gap-1.5 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                          >
+                            <Eye className="h-4 w-4" />
+                            <span>ตรวจสลิป</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedCardIds((prev) => ({
+                              ...prev,
+                              [booking.id]: !prev[booking.id],
+                            }))
+                          }
+                          className="ml-auto inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          <span>{expandedCardIds[booking.id] ? 'ซ่อนรายละเอียด' : 'จัดการเพิ่มเติม'}</span>
+                          <ChevronDown
+                            className={`h-4 w-4 transition-transform ${
+                              expandedCardIds[booking.id] ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Collapsible Advanced Tools (Bay, Staff, Reschedule, Extra Items, Inspection Photos, Cancel) */}
+                    {booking.status !== 'cancelled' && expandedCardIds[booking.id] && (
                       <div className="mt-3 space-y-3 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5">
                         {/* Bay picker */}
                         <div className="flex flex-wrap items-center gap-2">
@@ -1676,76 +1905,65 @@ export function AdminDashboard() {
                             </div>
                           )}
                         </div>
+                        {/* Secondary Status Reset / Cancel Row inside expanded details */}
+                        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/80 pt-3">
+                          {booking.status !== 'pending' && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleStatusUpdate(booking.id, 'pending')}
+                              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              <span>คืนสถานะรอคิว</span>
+                            </button>
+                          )}
+                          {isConfirmingCancel ? (
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleStatusUpdate(booking.id, 'cancelled')}
+                                className="inline-flex min-h-[40px] items-center justify-center rounded-xl bg-rose-600 px-3.5 text-xs font-bold text-white hover:bg-rose-700"
+                              >
+                                ยืนยันยกเลิกคิวนี้
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmCancelId(null)}
+                                className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                              >
+                                ไม่
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmCancelId(booking.id)}
+                              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                              <span>ยกเลิกคิวนี้</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
 
-                    <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                      <button
-                        type="button"
-                        disabled={isBusy || booking.status === 'washing'}
-                        onClick={() => void handleStatusUpdate(booking.id, 'washing')}
-                        className={`inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-base font-bold transition-colors ${booking.status === 'washing'
-                          ? 'cursor-default border-blue-200 bg-blue-50 text-blue-700'
-                          : 'border-[#1D4ED8] bg-[#1D4ED8] text-white hover:bg-[#1E40AF] disabled:opacity-50'
-                          }`}
-                      >
-                        <Droplets className="h-5 w-5" />
-                        <span>กำลังล้าง</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isBusy || booking.status === 'completed'}
-                        onClick={() => void handleStatusUpdate(booking.id, 'completed')}
-                        className={`inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-base font-bold transition-colors ${booking.status === 'completed'
-                          ? 'cursor-default border-emerald-200 bg-emerald-50 text-emerald-700'
-                          : 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50'
-                          }`}
-                      >
-                        <CheckCircle2 className="h-5 w-5" />
-                        <span>ล้างเสร็จแล้ว</span>
-                      </button>
-
-                      {booking.status === 'cancelled' ? (
+                    {booking.status === 'cancelled' && (
+                      <div className="mt-3 flex justify-end">
                         <button
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleStatusUpdate(booking.id, 'pending')}
-                          className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-base font-bold text-[#0F172A] hover:bg-slate-50 disabled:opacity-50"
+                          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-[#0F172A] hover:bg-slate-50 disabled:opacity-50"
                         >
-                          <RotateCcw className="h-5 w-5" />
+                          <RotateCcw className="h-4 w-4" />
                           <span>คืนสถานะรอคิว</span>
                         </button>
-                      ) : isConfirmingCancel ? (
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleStatusUpdate(booking.id, 'cancelled')}
-                            className="inline-flex min-h-[52px] flex-1 items-center justify-center rounded-2xl bg-rose-600 px-3 py-2 text-sm font-bold text-white hover:bg-rose-700"
-                          >
-                            ยืนยันยกเลิก
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmCancelId(null)}
-                            className="inline-flex min-h-[52px] items-center justify-center rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
-                          >
-                            ไม่
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => setConfirmCancelId(booking.id)}
-                          className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-base font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-                        >
-                          <Ban className="h-5 w-5" />
-                          <span>ยกเลิกคิว</span>
-                        </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </article>
                 );
               })}

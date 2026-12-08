@@ -23,6 +23,7 @@ import {
   Phone,
   PhoneCall,
   QrCode,
+  RotateCcw,
   Sparkles,
   Tag,
   Truck,
@@ -31,6 +32,7 @@ import {
 } from 'lucide-react';
 import {
   createBooking,
+  findBookingsByPhoneOrCode,
   getAnnouncement,
   getDailyAvailability,
   getLoyaltySummaryByPhone,
@@ -124,6 +126,7 @@ export function BookingFlow() {
 
   const [savedVehicles, setSavedVehicles] = useState<SavedVehicle[]>([]);
   const [memberVehicles, setMemberVehicles] = useState<MemberVehicle[]>([]);
+  const [lastBooking, setLastBooking] = useState<Booking | null>(null);
 
   // Booking answers
   const [carType, setCarType] = useState<CarType | null>(null);
@@ -197,18 +200,35 @@ export function BookingFlow() {
     setSavedVehicles(listSavedVehicles());
   }, [loadInitialData]);
 
-  // Sync member profile & garage
+  // Sync member profile & garage + fetch latest booking for 1-click Re-book
   useEffect(() => {
-    if (!member) {
+    const lookupPhone = member?.phone || savedVehicles[0]?.phone || '';
+    if (member) {
+      setCustomerName((prev) => prev || member.full_name);
+      setCustomerPhone((prev) => prev || member.phone);
+      void listMemberVehicles(member.id)
+        .then((list) => setMemberVehicles(list))
+        .catch(() => setMemberVehicles([]));
+    } else {
       setMemberVehicles([]);
+    }
+
+    if (!lookupPhone) {
+      setLastBooking(null);
       return;
     }
-    setCustomerName((prev) => prev || member.full_name);
-    setCustomerPhone((prev) => prev || member.phone);
-    void listMemberVehicles(member.id)
-      .then((list) => setMemberVehicles(list))
-      .catch(() => setMemberVehicles([]));
-  }, [member]);
+    let active = true;
+    void findBookingsByPhoneOrCode({ phone: lookupPhone })
+      .then((list) => {
+        if (!active) return;
+        const recent = list.find((b) => b.status !== 'cancelled') ?? null;
+        setLastBooking(recent);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [member, savedVehicles]);
 
   // Live refresh of shop snapshot
   useEffect(() => {
@@ -308,6 +328,41 @@ export function BookingFlow() {
     if (veh.name) setCustomerName(veh.name);
     if (veh.phone) setCustomerPhone(veh.phone);
     goToStep(2);
+  };
+
+  const handleRebookLastService = (veh: {
+    car_type: CarType;
+    car_model: string;
+    license_plate: string;
+    name?: string;
+    phone?: string;
+  }) => {
+    setCarType(veh.car_type);
+    setCarModel(veh.car_model);
+    setLicensePlate(veh.license_plate);
+    if (veh.name) setCustomerName(veh.name);
+    if (veh.phone) setCustomerPhone(veh.phone);
+
+    const activeIds = new Set(services.map((s) => s.id));
+    const prevIds = (
+      lastBooking?.service_ids && lastBooking.service_ids.length > 0
+        ? lastBooking.service_ids
+        : lastBooking?.service_id
+          ? [lastBooking.service_id]
+          : []
+    ).filter((id) => activeIds.has(id));
+
+    if (prevIds.length > 0) {
+      setSelectedServiceIds(prevIds);
+      setSelectedTime(null);
+      goToStep(3);
+    } else if (services.length > 0) {
+      setSelectedServiceIds([services[0].id]);
+      setSelectedTime(null);
+      goToStep(3);
+    } else {
+      goToStep(2);
+    }
   };
 
   const handleApplyPromo = async () => {
@@ -452,61 +507,64 @@ export function BookingFlow() {
         </div>
       )}
 
-      {/* Minimal Live Status Header (Clean, compact, zero clutter) */}
-      <div id="tour-live-bar" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-xs">
+      {/* Minimal Live Status Header (Airy, large thumb-friendly Map & Call buttons) */}
+      <div
+        id="tour-live-bar"
+        className="mb-4 flex flex-col gap-2.5 rounded-2xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-xs sm:flex-row sm:items-center sm:justify-between"
+      >
         <div className="flex min-w-0 items-center gap-2">
           <LiveRadarDot
             colorClass={liveSnapshot?.isClosed ? 'bg-rose-500' : 'bg-emerald-500'}
           />
-          <span className="truncate text-xs font-bold text-[#0F172A] sm:text-sm">
+          <span className="truncate text-sm font-bold text-[#0F172A]">
             {liveSnapshot?.isClosed
               ? `วันนี้ร้านปิด (${liveSnapshot.closedReason || 'วันหยุด'}) • จองวันอื่นได้`
               : liveSnapshot?.nextAvailableSlot
                 ? `เปิดอยู่ • รอบว่างเร็วสุด ${liveSnapshot.nextAvailableSlot} น.`
-                : shopSettings.business_hours_text}
+                : 'เปิดให้บริการ • จองคิวออนไลน์ได้เลย'}
           </span>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="grid grid-cols-2 gap-2.5 sm:flex sm:items-center">
           {shopSettings.google_maps_url && (
             <a
               href={shopSettings.google_maps_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-200"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 py-2 text-sm font-bold text-[#0F172A] hover:bg-slate-100"
             >
-              <Navigation className="h-3.5 w-3.5 text-[#1D4ED8]" />
+              <Navigation className="h-4 w-4 text-[#1D4ED8]" />
               <span>แผนที่</span>
             </a>
           )}
           <a
             href={toTelHref(shopSettings.shop_phone)}
-            className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-200 tabular-nums"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-bold text-emerald-800 hover:bg-emerald-100 tabular-nums"
           >
-            <PhoneCall className="h-3.5 w-3.5 text-emerald-600" />
-            <span>โทร</span>
+            <PhoneCall className="h-4 w-4 text-emerald-600" />
+            <span>โทรหาร้าน</span>
           </a>
         </div>
       </div>
 
       {/* Main Conversational 1-Question-at-a-Time Card */}
       <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-        {/* Top Progress + Back */}
+        {/* Top Progress + Back (Single clean step badge, zero redundancy) */}
         <div className="mb-5">
           <div className="flex items-center justify-between gap-2">
             {step > 1 ? (
               <button
                 type="button"
                 onClick={() => goToStep((step - 1) as 1 | 2 | 3 | 4)}
-                className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>ย้อนกลับ</span>
               </button>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8]">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-3.5 py-1.5 text-xs font-bold text-[#1D4ED8] tabular-nums">
                 <Sparkles className="h-3.5 w-3.5" />
-                จองคิวง่ายๆ 4 ข้อ
+                ขั้นตอนที่ {step} / 4
               </span>
             )}
 
@@ -518,15 +576,17 @@ export function BookingFlow() {
                     if (step !== 1) goToStep(1);
                     setGuideOpen(true);
                   }}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
                 >
                   <HelpCircle className="h-3.5 w-3.5" />
                   <span>คู่มือวิธีจอง</span>
                 </button>
               )}
-              <span className="text-xs font-bold text-slate-500 tabular-nums">
-                ข้อที่ {step} / 4
-              </span>
+              {step > 1 && (
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600 tabular-nums">
+                  ขั้นตอนที่ {step} / 4
+                </span>
+              )}
             </div>
           </div>
 
@@ -567,76 +627,91 @@ export function BookingFlow() {
                 <h1 className="text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
                   รถของคุณเป็นแบบไหนครับ?
                 </h1>
-                <p className="mt-1 text-sm text-slate-500">
-                  แตะเลือกรถของคุณด้านล่างได้เลย เดี๋ยวระบบพาไปเลือกบริการให้ทันที
+                <p className="mt-1 text-sm text-slate-600">
+                  เลือกรถของคุณเพื่อดูบริการและราคา
                 </p>
               </div>
 
-              {/* Prominent One-Tap Saved Vehicle CTA for returning / logged-in customers */}
+              {/* Full-Clickable Saved Cars Cards + 1-Tap Re-book Last Service */}
               {(memberVehicles.length > 0 || savedVehicles.length > 0) && (
-                <div className="rounded-2xl border-2 border-blue-300 bg-gradient-to-br from-[#EFF6FF] via-blue-50/80 to-white p-4 shadow-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-bold text-[#1D4ED8] sm:text-sm">
-                      ⚡ ใช้รถที่บันทึกไว้ (แตะเพื่อข้ามไปเลือกบริการทันที)
-                    </p>
-                  </div>
-                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {memberVehicles.map((v) => (
-                      <button
-                        key={v.id}
-                        type="button"
-                        onClick={() =>
-                          handlePickSavedGarage({
-                            car_type: v.car_type,
-                            car_model: v.car_model,
-                            license_plate: v.license_plate,
-                            name: member?.full_name,
-                            phone: member?.phone,
-                          })
-                        }
-                        className="flex min-h-[50px] w-full items-center justify-between gap-2 rounded-xl bg-[#1D4ED8] px-3.5 py-2.5 text-left text-xs font-bold text-white shadow-sm transition hover:bg-[#1E40AF]"
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <CarIcon type={v.car_type} className="h-4 w-4 shrink-0 text-blue-200" />
-                          <span className="truncate">
-                            {v.car_model || v.label || CAR_TYPE_LABELS[v.car_type]}
-                            {v.license_plate ? ` (${v.license_plate})` : ''}
-                          </span>
-                        </span>
-                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white">
-                          เลือกเลย
-                          <ArrowRight className="h-3 w-3" />
-                        </span>
-                      </button>
-                    ))}
-                    {memberVehicles.length === 0 &&
-                      savedVehicles.slice(0, 3).map((v) => (
-                        <button
-                          key={v.id}
-                          type="button"
-                          onClick={() =>
-                            handlePickSavedGarage({
-                              car_type: v.car_type,
-                              car_model: v.car_model,
-                              license_plate: v.license_plate,
-                              name: v.nickname,
-                              phone: v.phone,
-                            })
+                <div className="rounded-2xl border-2 border-blue-200 bg-gradient-to-br from-[#EFF6FF] via-blue-50/70 to-white p-4 shadow-xs">
+                  <p className="text-xs font-bold text-[#1D4ED8] sm:text-sm">
+                    ⚡ รถที่บันทึกไว้ของคุณ (แตะที่การ์ดเพื่อจองทันที)
+                  </p>
+                  <div className="mt-2.5 space-y-2.5">
+                    {(memberVehicles.length > 0
+                      ? memberVehicles.map((v) => ({
+                          id: v.id,
+                          car_type: v.car_type,
+                          car_model: v.car_model || v.label || CAR_TYPE_LABELS[v.car_type],
+                          license_plate: v.license_plate,
+                          name: member?.full_name,
+                          phone: member?.phone,
+                        }))
+                      : savedVehicles.slice(0, 3).map((v) => ({
+                          id: v.id,
+                          car_type: v.car_type,
+                          car_model: v.car_model || CAR_TYPE_LABELS[v.car_type],
+                          license_plate: v.license_plate,
+                          name: v.nickname,
+                          phone: v.phone,
+                        }))
+                    ).map((veh) => (
+                      <div
+                        key={veh.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handlePickSavedGarage(veh)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handlePickSavedGarage(veh);
                           }
-                          className="flex min-h-[50px] w-full items-center justify-between gap-2 rounded-xl bg-[#1D4ED8] px-3.5 py-2.5 text-left text-xs font-bold text-white shadow-sm transition hover:bg-[#1E40AF]"
-                        >
-                          <span className="flex min-w-0 items-center gap-2">
-                            <CarIcon type={v.car_type} className="h-4 w-4 shrink-0 text-blue-200" />
-                            <span className="truncate">
-                              {v.car_model || v.license_plate || v.nickname}
+                        }}
+                        className="group cursor-pointer rounded-2xl border border-blue-200 bg-white p-3.5 shadow-xs transition hover:border-[#1D4ED8] hover:shadow-md active:scale-[0.985]"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#1D4ED8] text-white shadow-xs">
+                              <CarIcon type={veh.car_type} className="h-5 w-5" />
                             </span>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-bold text-[#0F172A]">
+                                {veh.car_model}
+                                {veh.license_plate ? ` • ${veh.license_plate}` : ' • ไม่ระบุทะเบียน'}
+                              </p>
+                              <p className="mt-0.5 text-xs font-medium text-slate-600">
+                                {CAR_TYPE_LABELS[veh.car_type]}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-xl bg-[#EFF6FF] px-2.5 py-1.5 text-xs font-bold text-[#1D4ED8] group-hover:bg-[#1D4ED8] group-hover:text-white">
+                            <span>เลือก</span>
+                            <ArrowRight className="h-3.5 w-3.5" />
                           </span>
-                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white">
-                            เลือกเลย
-                            <ArrowRight className="h-3 w-3" />
+                        </div>
+
+                        {/* 1-Click Re-book Shortcut */}
+                        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                          <span className="truncate text-[11px] font-medium text-slate-600">
+                            {lastBooking
+                              ? `ล่าสุด: ${lastBooking.service_name}`
+                              : `จองด่วน: ${services[0]?.name ?? 'ล้างสี - ดูดฝุ่น'}`}
                           </span>
-                        </button>
-                      ))}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRebookLastService(veh);
+                            }}
+                            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl bg-[#0F172A] px-3 py-1 text-xs font-bold text-white shadow-xs hover:bg-[#1D4ED8]"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            <span>จองบริการเดิมซ้ำ</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

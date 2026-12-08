@@ -193,7 +193,7 @@ export function CustomerReviewsShowcase() {
                             />
                           ))}
                         </div>
-                        <span className="text-[11px] font-medium text-slate-400">
+                        <span className="text-[11px] font-semibold text-slate-600">
                           • {formatReviewTime(rev.created_at)}
                         </span>
                       </div>
@@ -206,7 +206,7 @@ export function CustomerReviewsShowcase() {
                       “{rev.comment}”
                     </p>
                   ) : (
-                    <p className="mt-3 text-xs italic text-slate-400">
+                    <p className="mt-3 text-sm font-medium text-slate-600">
                       ให้คะแนนความพึงพอใจ {rev.rating} ดาว
                     </p>
                   )}
