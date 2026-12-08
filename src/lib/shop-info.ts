@@ -10,7 +10,7 @@ export const SHOP_INFO = {
   phoneHref: 'tel:0881876998',
   mapsUrl: 'https://maps.app.goo.gl/G9kRnF6ApuxXJ2as8',
   facebookPageUrl: 'https://www.facebook.com/profile.php?id=100063776431746',
-  messengerUrl: 'https://m.me/100063776431746',
+  messengerUrl: 'https://www.facebook.com/profile.php?id=100063776431746',
   hoursRegular: '07:00 – 17:00 น.',
   hoursFull: 'เปิดบริการ 07:00 – 17:00 น. (หยุดทุกวันจันทร์)',
   bookingHoursLabel: 'รับจองคิว 07:30 – 16:30 น.',

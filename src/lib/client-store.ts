@@ -228,7 +228,7 @@ function normalizeServiceRow(row: Record<string, unknown>): ServicePackage {
     category,
     name: String(row.name),
     description: String(row.description ?? ''),
-    duration_minutes: Number(row.duration_minutes ?? 45),
+    duration_minutes: Number(row.duration_minutes ?? 60),
     features,
     price_eco: Number(row.price_eco ?? 0),
     price_sedan: Number(row.price_sedan ?? 0),
@@ -259,7 +259,7 @@ function normalizeBookingRow(row: Record<string, unknown>): Booking {
     service_ids,
     service_name: String(row.service_name),
     total_price: Number(row.total_price ?? 0),
-    duration_minutes: Number(row.duration_minutes ?? 45),
+    duration_minutes: Number(row.duration_minutes ?? 60),
     booking_date: String(row.booking_date),
     time_slot: String(row.time_slot),
     bay_number:
