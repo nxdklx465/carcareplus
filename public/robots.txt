@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /carcareplus/admin/
+Disallow: /carcareplus/board/
+Disallow: /admin/
+Disallow: /board/
+
+Sitemap: https://nxdklx465.github.io/carcareplus/sitemap.xml

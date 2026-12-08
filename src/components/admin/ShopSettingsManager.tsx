@@ -6,8 +6,10 @@ import {
   Award,
   BellRing,
   CalendarOff,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   KeyRound,
@@ -122,6 +124,7 @@ export function ShopSettingsManager({
   const [savingPayment, setSavingPayment] = useState(false);
   const [testingTelegram, setTestingTelegram] = useState(false);
   const [downloadingPoster, setDownloadingPoster] = useState(false);
+  const [copiedMapsLink, setCopiedMapsLink] = useState(false);
   const [savingClosedDate, setSavingClosedDate] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
 
@@ -271,6 +274,17 @@ export function ShopSettingsManager({
     }
   };
 
+  const handleCopyBookingLink = async () => {
+    try {
+      const url = getPublicBookingUrl();
+      await navigator.clipboard.writeText(url);
+      setCopiedMapsLink(true);
+      setTimeout(() => setCopiedMapsLink(false), 2500);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   const toggleWeekday = (dayIdx: number) => {
     setClosedWeekdays((prev) =>
       prev.includes(dayIdx) ? prev.filter((d) => d !== dayIdx) : [...prev, dayIdx],
@@ -390,29 +404,52 @@ export function ShopSettingsManager({
       {/* SECTION 1: SHOP INFO & QR POSTER */}
       {section === 'shop' && (
         <div className="space-y-4">
-          <section className="flex flex-col gap-3 rounded-3xl border border-blue-200 bg-[#EFF6FF]/60 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-            <div className="flex items-center gap-3">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#1D4ED8] text-white">
-                <QrCode className="h-5 w-5" />
-              </span>
-              <div>
-                <h2 className="text-base font-bold text-[#0F172A]">ป้าย QR Code ตั้งหน้าร้าน</h2>
-                <p className="text-xs text-slate-600">โหลดรูปไปปริ้นต์ให้ลูกค้าสแกนจองคิวได้เลย</p>
+          <section className="space-y-3 rounded-3xl border border-blue-200 bg-[#EFF6FF]/60 p-4 sm:p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#1D4ED8] text-white">
+                  <QrCode className="h-5 w-5" />
+                </span>
+                <div>
+                  <h2 className="text-base font-bold text-[#0F172A]">ป้าย QR & ลิงก์สำหรับ Google Maps / LINE</h2>
+                  <p className="text-xs text-slate-600">
+                    คัดลอกลิงก์ไปใส่ช่อง &quot;เว็บไซต์ / จองออนไลน์&quot; ใน Google Maps หรือโหลดป้าย QR ตั้งหน้าร้าน
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyBookingLink()}
+                  className="inline-flex min-h-[46px] flex-1 shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-blue-200 bg-white px-4 text-sm font-bold text-[#1D4ED8] hover:bg-blue-50 sm:flex-none"
+                >
+                  {copiedMapsLink ? (
+                    <>
+                      <Check className="h-4 w-4 text-emerald-600" />
+                      <span className="text-emerald-700">คัดลอกลิงก์แล้ว!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4" />
+                      <span>คัดลอกลิงก์ร้าน</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={downloadingPoster}
+                  onClick={() => void handleDownloadPoster()}
+                  className="inline-flex min-h-[46px] flex-1 shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-4 text-sm font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60 sm:flex-none"
+                >
+                  {downloadingPoster ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Download className="h-4 w-4" />
+                  )}
+                  <span>โหลดป้าย QR (.png)</span>
+                </button>
               </div>
             </div>
-            <button
-              type="button"
-              disabled={downloadingPoster}
-              onClick={() => void handleDownloadPoster()}
-              className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 text-sm font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60"
-            >
-              {downloadingPoster ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Download className="h-4 w-4" />
-              )}
-              <span>โหลดป้าย QR (.png)</span>
-            </button>
           </section>
 
           <form
