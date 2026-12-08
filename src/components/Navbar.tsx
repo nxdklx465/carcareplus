@@ -62,7 +62,7 @@ export function Navbar() {
             <span className="block truncate text-sm font-bold tracking-tight text-[#0F172A] sm:text-base">
               {shop.shop_name}
             </span>
-            <span className="hidden text-[11px] font-medium text-slate-500 sm:block">
+            <span className="hidden text-xs font-semibold text-slate-700 sm:block">
               {shop.business_hours_text}
             </span>
           </div>

@@ -99,7 +99,7 @@ export function CustomerReviewsShowcase() {
                       />
                     ))}
                   </div>
-                  <p className="mt-1 text-xs font-medium text-slate-300">
+                  <p className="mt-1 text-xs font-semibold text-blue-100">
                     จากทั้งหมด {stats.total} รีวิวที่ยืนยันแล้ว
                   </p>
                 </div>
@@ -110,10 +110,10 @@ export function CustomerReviewsShowcase() {
             <div className="w-full space-y-1.5 sm:w-52">
               {stats.counts.map((row) => (
                 <div key={row.star} className="flex items-center gap-2 text-[11px]">
-                  <span className="w-5 text-right font-bold text-slate-300 tabular-nums">
+                  <span className="w-5 text-right font-bold text-white tabular-nums">
                     {row.star}★
                   </span>
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10">
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/15">
                     <motion.div
                       initial={{ width: 0 }}
                       whileInView={{ width: `${row.pct}%` }}
@@ -122,7 +122,7 @@ export function CustomerReviewsShowcase() {
                       className="h-full rounded-full bg-gradient-to-r from-amber-400 to-yellow-300"
                     />
                   </div>
-                  <span className="w-7 text-right font-semibold text-slate-400 tabular-nums">
+                  <span className="w-7 text-right font-semibold text-blue-100 tabular-nums">
                     {row.count}
                   </span>
                 </div>
@@ -131,23 +131,38 @@ export function CustomerReviewsShowcase() {
           </div>
         </div>
 
-        {/* Review Cards Grid */}
+        {/* Review Cards: Full-width when 1 review, snap carousel / balanced grid when multiple */}
         <div className="p-4 sm:p-5">
           <motion.div
             variants={STAGGER_CONTAINER}
             initial="hidden"
             whileInView="show"
             viewport={{ once: true, amount: 0.1 }}
-            className="grid grid-cols-1 gap-3.5 sm:grid-cols-2"
+            className={
+              displayed.length === 1
+                ? 'grid grid-cols-1 gap-3.5'
+                : displayed.length >= 3 && !showAll
+                  ? 'flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0'
+                  : 'grid grid-cols-1 gap-3.5 sm:grid-cols-2'
+            }
           >
-            {displayed.map((rev) => (
-              <motion.article
-                key={rev.id}
-                variants={STAGGER_ITEM}
-                whileHover={{ y: -4, scale: 1.015 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 22 }}
-                className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-b from-white to-[#F8FAFC] p-4 shadow-xs transition-shadow hover:border-blue-200 hover:shadow-md"
-              >
+            {displayed.map((rev, idx) => {
+              const isOddLastCard =
+                displayed.length > 1 &&
+                displayed.length % 2 === 1 &&
+                idx === displayed.length - 1;
+              return (
+                <motion.article
+                  key={rev.id}
+                  variants={STAGGER_ITEM}
+                  whileHover={{ y: -4, scale: 1.01 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+                  className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-b from-white to-[#F8FAFC] p-4 shadow-xs transition-shadow hover:border-blue-200 hover:shadow-md ${
+                    displayed.length >= 3 && !showAll
+                      ? 'w-[86%] shrink-0 snap-center sm:w-auto'
+                      : 'w-full'
+                  } ${isOddLastCard ? 'sm:col-span-2' : ''}`}
+                >
                 <Quote className="pointer-events-none absolute right-3.5 top-3.5 h-8 w-8 text-blue-100/80 transition-colors group-hover:text-blue-200/80" />
 
                 <div>
@@ -211,7 +226,8 @@ export function CustomerReviewsShowcase() {
                   )}
                 </div>
               </motion.article>
-            ))}
+              );
+            })}
           </motion.div>
 
           {reviews.length > 4 && (

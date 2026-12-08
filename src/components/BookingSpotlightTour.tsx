@@ -150,21 +150,21 @@ function StepMiniVisual({ kind }: { kind?: GuideVisualKey }) {
   if (kind === 'step2_services') {
     return (
       <div className="mt-3 space-y-1.5 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-2.5 text-xs">
-        <div className="flex items-center justify-between rounded-xl border border-[#1D4ED8] bg-[#EFF6FF] px-3 py-2">
-          <span className="inline-flex items-center gap-2 font-bold text-[#0F172A]">
-            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#1D4ED8] text-white">
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-[#1D4ED8] bg-[#EFF6FF] px-3 py-2">
+          <span className="inline-flex min-w-0 items-center gap-2 font-bold text-[#0F172A]">
+            <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#1D4ED8] text-white">
               <Check className="h-3 w-3" />
             </span>
-            ล้างสี - ดูดฝุ่น (~45 นาที)
+            <span className="break-words">ล้างสี - ดูดฝุ่น (~45 นาที)</span>
           </span>
-          <span className="font-bold text-[#1D4ED8]">฿220</span>
+          <span className="shrink-0 font-bold text-[#1D4ED8]">฿220</span>
         </div>
-        <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-500">
-          <span className="inline-flex items-center gap-2">
-            <span className="h-4 w-4 rounded-full border border-slate-300" />
-            ขัดโคมไฟหน้า + เคลือบใส
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-500">
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <span className="h-4 w-4 shrink-0 rounded-full border border-slate-300" />
+            <span className="break-words">ขัดโคมไฟหน้า + เคลือบใส</span>
           </span>
-          <span className="font-semibold">฿550</span>
+          <span className="shrink-0 font-semibold">฿550</span>
         </div>
       </div>
     );
@@ -205,20 +205,20 @@ function StepMiniVisual({ kind }: { kind?: GuideVisualKey }) {
       <div className="mt-3 space-y-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-2.5 text-xs">
         <div className="grid grid-cols-2 gap-1.5">
           <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-600">
-            <User className="h-3.5 w-3.5 text-slate-400" />
+            <User className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             <span>ชื่อเล่น *</span>
           </div>
           <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-600">
-            <Clock className="h-3.5 w-3.5 text-slate-400" />
+            <Clock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             <span>เบอร์โทร *</span>
           </div>
         </div>
         <div className="grid grid-cols-2 gap-1.5 font-bold">
           <span className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#1D4ED8] bg-[#EFF6FF] py-1.5 text-[#1D4ED8]">
-            <Banknote className="h-3.5 w-3.5" /> จ่ายหน้าร้าน
+            <Banknote className="h-3.5 w-3.5 shrink-0" /> จ่ายหน้าร้าน
           </span>
           <span className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white py-1.5 text-slate-600">
-            <QrCode className="h-3.5 w-3.5" /> สแกน PromptPay
+            <QrCode className="h-3.5 w-3.5 shrink-0" /> PromptPay
           </span>
         </div>
       </div>
@@ -239,14 +239,20 @@ export function BookingSpotlightTour({
   open,
   onClose,
   onOpen,
+  onWelcomeBubbleChange,
 }: {
   open: boolean;
   onClose: () => void;
   onOpen: () => void;
+  onWelcomeBubbleChange?: (visible: boolean) => void;
 }) {
   const [stepIdx, setStepIdx] = useState(0);
   const [rect, setRect] = useState<SpotlightRect | null>(null);
   const [showWelcomeBubble, setShowWelcomeBubble] = useState(false);
+
+  useEffect(() => {
+    onWelcomeBubbleChange?.(showWelcomeBubble);
+  }, [showWelcomeBubble, onWelcomeBubbleChange]);
 
   // Gentle helper bubble only for brand-new visitors
   useEffect(() => {
@@ -286,9 +292,10 @@ export function BookingSpotlightTour({
 
     if (shouldScroll) {
       const r = el.getBoundingClientRect();
-      const inView = r.top >= 70 && r.bottom <= window.innerHeight - 90;
-      if (!inView) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      // Keep spotlighted element in upper half so mobile Bottom Sheet never covers it
+      const inUpperSafeZone = r.top >= 68 && r.bottom <= window.innerHeight * 0.55;
+      if (!inUpperSafeZone) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     }
 
@@ -331,45 +338,34 @@ export function BookingSpotlightTour({
   const currentStep = DETAILED_STEPS[stepIdx] ?? DETAILED_STEPS[0];
   const isLast = stepIdx === DETAILED_STEPS.length - 1;
 
-  // Smart positioning: center when visual-only step, or cleanly above/below spotlight target
-  const viewportH = typeof window !== 'undefined' ? window.innerHeight : 800;
-  let cardStyle: React.CSSProperties;
-  if (!rect) {
-    cardStyle = { top: '50%', transform: 'translate(-50%, -50%)' };
-  } else {
-    const spaceBelow = viewportH - (rect.top + rect.height);
-    const spaceAbove = rect.top;
-    if (spaceBelow >= 300) {
-      cardStyle = { top: Math.min(viewportH - 320, rect.top + rect.height + 14) };
-    } else if (spaceAbove >= 300) {
-      cardStyle = { bottom: Math.max(16, viewportH - rect.top + 14) };
-    } else {
-      cardStyle = { bottom: 16 };
-    }
-  }
+  // If the spotlight target is at the bottom (e.g. mobile bottom nav), dock the card near top; otherwise crisp centered Bottom Sheet!
+  const targetIsNearBottom =
+    rect !== null &&
+    typeof window !== 'undefined' &&
+    rect.top > window.innerHeight * 0.62;
 
   return (
     <>
-      {/* Gentle first-visit helper bubble */}
+      {/* Gentle first-visit helper bubble (centered inset-x-4 on mobile, bottom-right on desktop) */}
       <AnimatePresence>
         {showWelcomeBubble && !open && (
-          <motion.div
-            initial={{ opacity: 0, y: 24, scale: 0.92 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 18, scale: 0.92 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-            className="fixed bottom-[82px] right-3 z-40 w-[calc(100vw-1.5rem)] max-w-xs lg:bottom-6 lg:right-6"
-          >
-            <div className="rounded-3xl border border-blue-200 bg-white/95 p-4 shadow-2xl backdrop-blur-md">
+          <div className="pointer-events-none fixed inset-x-4 bottom-[82px] z-40 flex justify-center lg:left-auto lg:right-6 lg:bottom-6 lg:block">
+            <motion.div
+              initial={{ opacity: 0, y: 24, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 18, scale: 0.94 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+              className="pointer-events-auto w-full max-w-sm rounded-3xl border border-blue-200 bg-white/95 p-4 shadow-2xl backdrop-blur-md"
+            >
               <div className="flex items-start gap-3">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#1D4ED8] text-white shadow-sm">
                   <Sparkles className="h-5 w-5" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-[#0F172A]">
+                  <p className="break-words text-sm font-bold text-[#0F172A]">
                     เพิ่งเคยใช้ครั้งแรกไหมครับ?
                   </p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                  <p className="mt-0.5 break-words text-xs leading-relaxed text-slate-600">
                     เปิดคู่มือสอนแบบละเอียดทีละขั้น (ตั้งแต่เลือกรถ จ่ายเงิน จนถึงเช็กคิวและแจ้งเตือน)
                   </p>
                 </div>
@@ -380,7 +376,7 @@ export function BookingSpotlightTour({
                     markSeen();
                   }}
                   aria-label="ปิดคำแนะนำ"
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                  className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -392,9 +388,9 @@ export function BookingSpotlightTour({
                     setShowWelcomeBubble(false);
                     onOpen();
                   }}
-                  className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3.5 text-xs font-bold text-white hover:bg-[#1E40AF]"
+                  className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3.5 text-xs font-bold text-white hover:bg-[#1E40AF]"
                 >
-                  <HelpCircle className="h-4 w-4" />
+                  <HelpCircle className="h-4 w-4 shrink-0" />
                   <span>ดูวิธีใช้อย่างละเอียด</span>
                 </button>
                 <button
@@ -403,13 +399,13 @@ export function BookingSpotlightTour({
                     setShowWelcomeBubble(false);
                     markSeen();
                   }}
-                  className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                  className="inline-flex min-h-[42px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
                 >
                   ข้าม
                 </button>
               </div>
-            </div>
-          </motion.div>
+            </motion.div>
+          </div>
         )}
       </AnimatePresence>
 
@@ -448,71 +444,82 @@ export function BookingSpotlightTour({
                 }}
               >
                 <motion.div
-                  animate={{ y: [0, -7, 0] }}
+                  animate={{ y: [0, -6, 0] }}
                   transition={{ duration: 1.05, repeat: Infinity, ease: 'easeInOut' }}
-                  className="absolute -right-2 -top-4 flex h-9 w-9 items-center justify-center rounded-full bg-[#1D4ED8] text-white shadow-lg ring-4 ring-white"
+                  className="absolute -right-2 -top-3 flex h-8 w-8 items-center justify-center rounded-full bg-[#1D4ED8] text-white shadow-lg ring-4 ring-white"
                 >
                   <Hand className="h-4 w-4" />
                 </motion.div>
               </motion.div>
             )}
 
-            {/* Coach Card */}
-            <motion.div
-              key={currentStep.id}
-              initial={{ opacity: 0, y: 14, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.96 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 25 }}
-              style={cardStyle}
-              className={`fixed left-1/2 z-[85] max-h-[82vh] w-[calc(100vw-1.5rem)] max-w-md overflow-y-auto rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl ${
-                rect ? '-translate-x-1/2' : ''
+            {/*
+              Non-transforming centering shell: uses inset-x-4 (left: 16px; right: 16px)
+              so Framer Motion's y/scale animation on the inner card NEVER breaks centering
+              or pushes the card off the right edge of mobile screens!
+            */}
+            <div
+              className={`pointer-events-none fixed inset-x-4 z-[85] flex justify-center ${
+                !rect
+                  ? 'inset-y-4 items-center'
+                  : targetIsNearBottom
+                    ? 'top-4 items-start'
+                    : 'bottom-4 items-end'
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8]">
-                  {stepIdx === 1 ? (
-                    <CarFront className="h-3.5 w-3.5" />
-                  ) : stepIdx === 5 ? (
-                    <Award className="h-3.5 w-3.5" />
-                  ) : stepIdx === 6 ? (
-                    <BellRing className="h-3.5 w-3.5" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
-                  )}
-                  {currentStep.badge}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <X className="h-3.5 w-3.5" />
-                  <span>ปิด</span>
-                </button>
-              </div>
+              <motion.div
+                key={currentStep.id}
+                initial={{ opacity: 0, y: 18, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 12, scale: 0.96 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 25 }}
+                className="pointer-events-auto max-h-[78vh] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-200 bg-white p-4 shadow-2xl sm:p-5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8]">
+                    {stepIdx === 1 ? (
+                      <CarFront className="h-3.5 w-3.5 shrink-0" />
+                    ) : stepIdx === 5 ? (
+                      <Award className="h-3.5 w-3.5 shrink-0" />
+                    ) : stepIdx === 6 ? (
+                      <BellRing className="h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span>{currentStep.badge}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleClose}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    <span>ปิด</span>
+                  </button>
+                </div>
 
-              <h3 className="mt-3 text-lg font-bold text-[#0F172A]">{currentStep.title}</h3>
-              <p className="mt-1 text-sm leading-relaxed text-slate-600">
-                {currentStep.description}
-              </p>
+                <h3 className="mt-2.5 break-words text-base font-bold leading-snug text-[#0F172A] sm:text-lg">
+                  {currentStep.title}
+                </h3>
+                <p className="mt-1 break-words text-xs leading-relaxed text-slate-600 sm:text-sm">
+                  {currentStep.description}
+                </p>
 
-              {/* Visual Mini-UI Example for Step 2, 3, 4 */}
-              <StepMiniVisual kind={currentStep.visual} />
+                {/* Visual Mini-UI Example for Step 2, 3, 4 */}
+                <StepMiniVisual kind={currentStep.visual} />
 
-              {/* Detailed Bullet Tips */}
-              <ul className="mt-3 space-y-1.5 rounded-2xl bg-[#F8FAFC] p-3 text-xs text-slate-700">
-                {currentStep.tips.map((tip, i) => (
-                  <li key={i} className="flex items-start gap-2 leading-relaxed">
-                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                    <span>{tip}</span>
-                  </li>
-                ))}
-              </ul>
+                {/* Detailed Bullet Tips */}
+                <ul className="mt-3 space-y-1.5 rounded-2xl bg-[#F8FAFC] p-3 text-xs text-slate-700">
+                  {currentStep.tips.map((tip, i) => (
+                    <li key={i} className="flex items-start gap-2 break-words leading-relaxed">
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                      <span className="min-w-0 flex-1 break-words">{tip}</span>
+                    </li>
+                  ))}
+                </ul>
 
-              {/* Step Jump Dots + Prev/Next */}
-              <div className="mt-4 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1">
+                {/* Step Dots */}
+                <div className="mt-3.5 flex items-center justify-center gap-1.5">
                   {DETAILED_STEPS.map((s, idx) => (
                     <button
                       key={s.id}
@@ -521,7 +528,7 @@ export function BookingSpotlightTour({
                       aria-label={`ไปยังขั้นตอนที่ ${idx + 1}`}
                       className={`h-2 rounded-full transition-all duration-300 ${
                         idx === stepIdx
-                          ? 'w-5 bg-[#1D4ED8]'
+                          ? 'w-6 bg-[#1D4ED8]'
                           : idx < stepIdx
                             ? 'w-2 bg-blue-300'
                             : 'w-2 bg-slate-200'
@@ -530,14 +537,15 @@ export function BookingSpotlightTour({
                   ))}
                 </div>
 
-                <div className="flex items-center gap-2">
+                {/* Prev / Next Action Buttons (always 100% visible inside card on any mobile width) */}
+                <div className="mt-3 flex items-center gap-2">
                   {stepIdx > 0 && (
                     <button
                       type="button"
                       onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
-                      className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 hover:bg-slate-50"
                     >
-                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <ArrowLeft className="h-4 w-4 shrink-0" />
                       <span>ก่อนหน้า</span>
                     </button>
                   )}
@@ -546,24 +554,24 @@ export function BookingSpotlightTour({
                     <button
                       type="button"
                       onClick={() => setStepIdx((i) => Math.min(DETAILED_STEPS.length - 1, i + 1))}
-                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 text-xs font-bold text-white shadow-xs hover:bg-[#1E40AF]"
+                      className="inline-flex min-h-[44px] flex-[1.4] items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 text-sm font-bold text-white shadow-xs hover:bg-[#1E40AF]"
                     >
                       <span>ถัดไป ({stepIdx + 1}/{DETAILED_STEPS.length})</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
+                      <ArrowRight className="h-4 w-4 shrink-0" />
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={handleClose}
-                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white shadow-xs hover:bg-emerald-700"
+                      className="inline-flex min-h-[44px] flex-[1.4] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-xs hover:bg-emerald-700"
                     >
-                      <CheckCircle2 className="h-4 w-4" />
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
                       <span>เข้าใจหมดแล้ว เริ่มจองเลย!</span>
                     </button>
                   )}
                 </div>
-              </div>
-            </motion.div>
+              </motion.div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

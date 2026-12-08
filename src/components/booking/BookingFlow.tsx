@@ -19,7 +19,6 @@ import {
   Clock,
   HelpCircle,
   Loader2,
-  MapPin,
   Navigation,
   Phone,
   PhoneCall,
@@ -158,6 +157,7 @@ export function BookingFlow() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [welcomeBubbleVisible, setWelcomeBubbleVisible] = useState(false);
 
   const goToStep = (next: 1 | 2 | 3 | 4) => {
     setDirection(next >= step ? 1 : -1);
@@ -511,17 +511,19 @@ export function BookingFlow() {
             )}
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  if (step !== 1) goToStep(1);
-                  setGuideOpen(true);
-                }}
-                className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
-              >
-                <HelpCircle className="h-3.5 w-3.5" />
-                <span>คู่มือวิธีจอง</span>
-              </button>
+              {!guideOpen && !welcomeBubbleVisible && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (step !== 1) goToStep(1);
+                    setGuideOpen(true);
+                  }}
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
+                >
+                  <HelpCircle className="h-3.5 w-3.5" />
+                  <span>คู่มือวิธีจอง</span>
+                </button>
+              )}
               <span className="text-xs font-bold text-slate-500 tabular-nums">
                 ข้อที่ {step} / 4
               </span>
@@ -570,13 +572,15 @@ export function BookingFlow() {
                 </p>
               </div>
 
-              {/* One-tap shortcut for returning / logged-in customers */}
+              {/* Prominent One-Tap Saved Vehicle CTA for returning / logged-in customers */}
               {(memberVehicles.length > 0 || savedVehicles.length > 0) && (
-                <div className="rounded-2xl border border-blue-200/80 bg-[#EFF6FF]/70 p-3.5">
-                  <p className="text-xs font-bold text-[#1D4ED8]">
-                    ⚡ ใช้รถที่บันทึกไว้ (ข้ามไปเลือกบริการทันที):
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-2">
+                <div className="rounded-2xl border-2 border-blue-300 bg-gradient-to-br from-[#EFF6FF] via-blue-50/80 to-white p-4 shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-[#1D4ED8] sm:text-sm">
+                      ⚡ ใช้รถที่บันทึกไว้ (แตะเพื่อข้ามไปเลือกบริการทันที)
+                    </p>
+                  </div>
+                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {memberVehicles.map((v) => (
                       <button
                         key={v.id}
@@ -590,13 +594,19 @@ export function BookingFlow() {
                             phone: member?.phone,
                           })
                         }
-                        className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-1.5 text-xs font-bold text-[#0F172A] shadow-xs hover:border-[#1D4ED8]"
+                        className="flex min-h-[50px] w-full items-center justify-between gap-2 rounded-xl bg-[#1D4ED8] px-3.5 py-2.5 text-left text-xs font-bold text-white shadow-sm transition hover:bg-[#1E40AF]"
                       >
-                        <CarIcon type={v.car_type} className="h-4 w-4 text-[#1D4ED8]" />
-                        <span>{v.car_model || v.label || CAR_TYPE_LABELS[v.car_type]}</span>
-                        {v.license_plate && (
-                          <span className="text-slate-500">({v.license_plate})</span>
-                        )}
+                        <span className="flex min-w-0 items-center gap-2">
+                          <CarIcon type={v.car_type} className="h-4 w-4 shrink-0 text-blue-200" />
+                          <span className="truncate">
+                            {v.car_model || v.label || CAR_TYPE_LABELS[v.car_type]}
+                            {v.license_plate ? ` (${v.license_plate})` : ''}
+                          </span>
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white">
+                          เลือกเลย
+                          <ArrowRight className="h-3 w-3" />
+                        </span>
                       </button>
                     ))}
                     {memberVehicles.length === 0 &&
@@ -613,10 +623,18 @@ export function BookingFlow() {
                               phone: v.phone,
                             })
                           }
-                          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-1.5 text-xs font-bold text-[#0F172A] shadow-xs hover:border-[#1D4ED8]"
+                          className="flex min-h-[50px] w-full items-center justify-between gap-2 rounded-xl bg-[#1D4ED8] px-3.5 py-2.5 text-left text-xs font-bold text-white shadow-sm transition hover:bg-[#1E40AF]"
                         >
-                          <CarIcon type={v.car_type} className="h-4 w-4 text-[#1D4ED8]" />
-                          <span>{v.car_model || v.license_plate || v.nickname}</span>
+                          <span className="flex min-w-0 items-center gap-2">
+                            <CarIcon type={v.car_type} className="h-4 w-4 shrink-0 text-blue-200" />
+                            <span className="truncate">
+                              {v.car_model || v.license_plate || v.nickname}
+                            </span>
+                          </span>
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white">
+                            เลือกเลย
+                            <ArrowRight className="h-3 w-3" />
+                          </span>
                         </button>
                       ))}
                   </div>
@@ -1206,14 +1224,6 @@ export function BookingFlow() {
         </section>
       )}
 
-      {/* Shop Address Footer Strip */}
-      {step === 1 && shopSettings.shop_address && (
-        <p className="mt-4 flex items-center justify-center gap-1.5 text-center text-xs text-slate-400">
-          <MapPin className="h-3.5 w-3.5 shrink-0" />
-          <span>{shopSettings.shop_address}</span>
-        </p>
-      )}
-
       {/* Mobile Floating Next Button on Step 2 when services selected */}
       <AnimatePresence>
         {step === 2 && selectedServices.length > 0 && totalPrice !== null && (
@@ -1253,6 +1263,7 @@ export function BookingFlow() {
           setGuideOpen(true);
         }}
         onClose={() => setGuideOpen(false)}
+        onWelcomeBubbleChange={setWelcomeBubbleVisible}
       />
     </div>
   );
