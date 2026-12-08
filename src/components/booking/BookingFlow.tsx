@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  HelpCircle,
   Loader2,
   MapPin,
   Navigation,
@@ -75,6 +76,7 @@ import {
 } from '@/types/booking';
 import { AnnouncementBanner } from '../AnnouncementBanner';
 import { useAuth } from '../AuthProvider';
+import { BookingSpotlightTour } from '../BookingSpotlightTour';
 import { AnimatedCounter, LiveRadarDot } from '../MotionPrimitives';
 import { useShop } from '../ShopProvider';
 import { BookingTicket } from './BookingTicket';
@@ -155,6 +157,7 @@ export function BookingFlow() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const goToStep = (next: 1 | 2 | 3 | 4) => {
     setDirection(next >= step ? 1 : -1);
@@ -450,7 +453,7 @@ export function BookingFlow() {
       )}
 
       {/* Minimal Live Status Header (Clean, compact, zero clutter) */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-xs">
+      <div id="tour-live-bar" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-xs">
         <div className="flex min-w-0 items-center gap-2">
           <LiveRadarDot
             colorClass={liveSnapshot?.isClosed ? 'bg-rose-500' : 'bg-emerald-500'}
@@ -507,9 +510,22 @@ export function BookingFlow() {
               </span>
             )}
 
-            <span className="text-xs font-bold text-slate-500 tabular-nums">
-              ข้อที่ {step} / 4
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (step !== 1) goToStep(1);
+                  setGuideOpen(true);
+                }}
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
+              >
+                <HelpCircle className="h-3.5 w-3.5" />
+                <span>คู่มือวิธีจอง</span>
+              </button>
+              <span className="text-xs font-bold text-slate-500 tabular-nums">
+                ข้อที่ {step} / 4
+              </span>
+            </div>
           </div>
 
           {/* 4-segment progress bar */}
@@ -608,7 +624,7 @@ export function BookingFlow() {
               )}
 
               {/* 4 Big Crystal-Clear Car Buttons */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div id="tour-car-grid" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {CAR_TYPES.map((item) => {
                   const selected = carType === item.id;
                   return (
@@ -1229,6 +1245,15 @@ export function BookingFlow() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <BookingSpotlightTour
+        open={guideOpen}
+        onOpen={() => {
+          if (step !== 1) goToStep(1);
+          setGuideOpen(true);
+        }}
+        onClose={() => setGuideOpen(false)}
+      />
     </div>
   );
 }

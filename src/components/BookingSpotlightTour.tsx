@@ -4,63 +4,130 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
+  Award,
+  Banknote,
+  BellRing,
+  Calendar,
+  CarFront,
+  Check,
   CheckCircle2,
+  Clock,
   Hand,
   HelpCircle,
+  QrCode,
   Sparkles,
+  User,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
-const TOUR_SEEN_KEY = 'lek_carcare_spotlight_tour_seen_v1';
+const TOUR_SEEN_KEY = 'lek_carcare_detailed_guide_seen_v2';
 
-interface TourStep {
+type GuideVisualKey = 'none' | 'step2_services' | 'step3_datetime' | 'step4_confirm';
+
+interface DetailedTourStep {
   id: string;
-  selector: string;
+  selector?: string;
   badge: string;
   title: string;
   description: string;
-  ctaHint?: string;
+  tips: string[];
+  visual?: GuideVisualKey;
 }
 
-const TOUR_STEPS: TourStep[] = [
+const DETAILED_STEPS: DetailedTourStep[] = [
+  {
+    id: 'live-bar',
+    selector: '#tour-live-bar',
+    badge: '1/7 • เช็กสถานะร้าน',
+    title: 'เช็กว่าร้านเปิดไหม & รอบว่างเร็วสุด',
+    description:
+      'แถบด้านบนนี้จะอัปเดตสดตลอดเวลา บอกทันทีว่าร้านเปิดอยู่ไหม และคิวว่างเร็วสุดวันนี้กี่โมงครับ',
+    tips: [
+      'จุดสีเขียว = ร้านเปิดปกติ พร้อมบอกรอบว่างเร็วสุด',
+      'จุดสีแดง = วันหยุดร้าน (ยังกดจองล่วงหน้าวันอื่นได้)',
+      'กดปุ่ม “แผนที่” เพื่อนำทาง Google Maps หรือกด “โทร” หาร้านได้ทันที',
+    ],
+  },
   {
     id: 'car-type',
     selector: '#tour-car-grid',
-    badge: 'ขั้นตอนที่ 1 • ง่ายสุดๆ',
-    title: 'แตะเลือกรถของคุณตรงนี้เลยครับ',
+    badge: '2/7 • เลือกรถของคุณ',
+    title: 'แตะเลือกขนาดรถ (พาไปขั้นต่อไปอัตโนมัติ)',
     description:
-      'เลือกขนาดรถให้ตรงกับรถของคุณ แตะแค่ครั้งเดียวระบบจะคำนวณราคาและพาไปหน้าเลือกบริการให้ทันที ไม่ต้องกดหาปุ่มถัดไปเอง',
-    ctaHint: 'แตะเลือกที่รูปรถได้เลย',
+      'ราคาค่าล้างรถและประดับยนต์จะคิดตามขนาดรถครับ แค่แตะที่กล่องรถของคุณ 1 ครั้ง ระบบจะพาไปหน้าเลือกบริการให้เองเลย',
+    tips: [
+      'ไม่แน่ใจขนาดรถ? ดูตัวอย่างรุ่นรถใต้ชื่อ เช่น Yaris = เก๋งเล็ก, Civic = เก๋งใหญ่, CR-V = SUV',
+      'ถ้าเคยจองหรือสมัครสมาชิกไว้ จะมีปุ่ม “ใช้รถที่บันทึกไว้” ให้กดข้ามได้ทันที',
+    ],
   },
   {
-    id: 'live-status',
-    selector: '#tour-live-status',
-    badge: 'ขั้นตอนที่ 2 • เช็กคิวสด',
-    title: 'ดูคิวหน้าร้านแบบสดๆ ได้ที่นี่',
+    id: 'services',
+    badge: '3/7 • เลือกบริการ',
+    title: 'ติ๊กเลือกบริการที่ต้องการ (เลือกได้หลายอย่าง)',
     description:
-      'เช็กได้ทันทีว่าตอนนี้มีรถล้างอยู่กี่คัน และรอบว่างเร็วสุดกี่โมง ถ้าอยากจองรอบว่างเร็วสุดก็แตะปุ่ม “จองรอบนี้เลย” ได้ทันที',
+      'ระบบจะแสดงราคาจริงตามรถที่คุณเลือกไว้ พร้อมเวลาที่ใช้โดยประมาณ แตะติ๊กได้ทั้งล้างรถและประดับยนต์ในคิวเดียวครับ',
+    tips: [
+      'แตะเลือกกี่รายการก็ได้ (เช่น ล้างสี-ดูดฝุ่น + ขัดโคมไฟหน้า) ระบบจะบวกราคาและเวลาให้เอง',
+      'เลือกครบแล้วกดปุ่มสีน้ำเงิน “ไปเลือกวันและเวลา” ด้านล่างได้เลย',
+    ],
+    visual: 'step2_services',
+  },
+  {
+    id: 'datetime',
+    badge: '4/7 • เลือกวันและเวลา',
+    title: 'กดเลือกวัน แล้วแตะรอบสีเขียวที่ “ว่าง”',
+    description:
+      'เลือกวันได้ง่ายๆ จากปุ่ม “วันนี้ / พรุ่งนี้ / มะรืนนี้” หรือกด “เลือกวันอื่น” เพื่อเปิดปฏิทิน แล้วแตะเวลาที่สะดวกครับ',
+    tips: [
+      'ปุ่มสีเขียว = รอบนี้ยังว่างอยู่ แตะปุ๊บจะพาไปหน้ายืนยันทันที',
+      'ปุ่มสีเทา = รอบนี้เต็มแล้วหรือเลยเวลามาแล้ว (กดไม่ได้)',
+      'ถ้าบริการใช้เวลานาน ระบบจะเช็กช่องว่างต่อเนื่องให้เอง ป้องกันคิวชน',
+    ],
+    visual: 'step3_datetime',
+  },
+  {
+    id: 'confirm-pay',
+    badge: '5/7 • กรอกข้อมูล & ชำระเงิน',
+    title: 'กรอกแค่ “ชื่อ + เบอร์โทร” แล้วกดยืนยันจบ!',
+    description:
+      'หน้าสุดท้ายบังคับกรอกแค่ชื่อเล่นและเบอร์โทรเท่านั้น ไม่ต้องโอนมัดจำก็จองคิวได้ทันทีครับ',
+    tips: [
+      'เลือกได้ว่าจะ “จ่ายหน้าร้าน” (เงินสด) หรือ “สแกนจ่าย PromptPay” พร้อมแนบสลิป',
+      'อยากใส่ทะเบียนรถ / รุ่นรถ / โค้ดส่วนลด / หมายเหตุถึงช่าง กดเปิดตรง “รายละเอียดเพิ่มเติม” ได้',
+      'ถ้าสะสมแต้มครบสิทธิ์ล้างฟรี ระบบจะขึ้นกล่องให้ติ๊กใช้ฟรี ฿0 อัตโนมัติ',
+    ],
+    visual: 'step4_confirm',
+  },
+  {
+    id: 'status-loyalty',
+    selector: '[data-tour-status="true"]',
+    badge: '6/7 • เช็กสถานะ & แต้มสะสม',
+    title: 'ดูสถานะรถสด, รูปก่อน-หลัง, ใบเสร็จ และสะสมแต้ม',
+    description:
+      'หลังจองเสร็จ คุณจะได้บัตรคิวพร้อม QR Code และสามารถกดเข้ามาดูความคืบหน้าได้ตลอดจากปุ่ม “เช็กคิว / เช็กสถานะ” นี้ครับ',
+    tips: [
+      'เห็นสดๆ ว่ารถอยู่ขั้นไหน (รอรับบริการ → กำลังล้าง → เสร็จพร้อมรับรถ) + ชื่อช่างที่ดูแล',
+      'ดูรูปตรวจสภาพรถ ก่อน-หลังล้าง, โหลดใบเสร็จ PNG, และให้ดาวรีวิวหลังรับรถได้',
+      'เปลี่ยนใจ? กดเลื่อนวัน/เวลา หรือยกเลิกคิวเองได้ฟรี (ล่วงหน้าอย่างน้อย 2 ชม.)',
+    ],
   },
   {
     id: 'notif-bell',
     selector: '[data-tour-bell="true"]',
-    badge: 'ขั้นตอนที่ 3 • เด้งแจ้งเตือน',
-    title: 'แจ้งเตือนสถานะรถที่กระดิ่งนี้',
+    badge: '7/7 • แจ้งเตือนแบบ IG & สมาชิก',
+    title: 'กระดิ่งแจ้งเตือนสด + เข้าสู่ระบบด้วย Google ฟรี',
     description:
-      'พอจองเสร็จ เว็บจะคอยเด้งแจ้งเตือนพร้อมเสียงเมื่อถึงคิว กำลังล้าง ล้างเสร็จพร้อมรับ หรือมีข้อความจากช่าง แยกเฉพาะคิวของคุณเท่านั้น',
-  },
-  {
-    id: 'check-status',
-    selector: '[data-tour-status="true"]',
-    badge: 'ขั้นตอนที่ 4 • ครบจบที่เดียว',
-    title: 'ดูสถานะ สแกนจ่าย และสะสมแต้ม',
-    description:
-      'เข้ามาดูความคืบหน้า สแกนจ่าย PromptPay ดูรูปตรวจสภาพรถก่อน-หลัง โหลดใบเสร็จ และเช็กแต้มสะสมล้างรถฟรีได้ตลอดจากปุ่มนี้ครับ',
+      'กดที่กระดิ่งนี้เพื่อดูแจ้งเตือนย้อนหลังและเปิดแจ้งเตือนเด้งบนมือถือครับ เมื่อรถกำลังล้างหรือล้างเสร็จ เว็บจะเด้งบอกพร้อมเสียงทันที',
+    tips: [
+      'แจ้งเตือนแยกเฉพาะคิวของคุณคนเดียว ไม่ปนกับลูกค้าคนอื่น',
+      'แนะนำกด “เข้าสู่ระบบ” ด้วยปุ่ม Google (ฟรี ไม่ต้องจำรหัส) เพื่อจำรถข้ามเครื่องและเช็กแต้มอัตโนมัติ',
+    ],
   },
 ];
 
-function findVisibleElement(selector: string): HTMLElement | null {
-  if (typeof document === 'undefined') return null;
+function findVisibleElement(selector?: string): HTMLElement | null {
+  if (!selector || typeof document === 'undefined') return null;
   const list = Array.from(document.querySelectorAll<HTMLElement>(selector));
   for (const el of list) {
     const rect = el.getBoundingClientRect();
@@ -74,6 +141,90 @@ function findVisibleElement(selector: string): HTMLElement | null {
       return el;
     }
   }
+  return null;
+}
+
+function StepMiniVisual({ kind }: { kind?: GuideVisualKey }) {
+  if (!kind || kind === 'none') return null;
+
+  if (kind === 'step2_services') {
+    return (
+      <div className="mt-3 space-y-1.5 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-2.5 text-xs">
+        <div className="flex items-center justify-between rounded-xl border border-[#1D4ED8] bg-[#EFF6FF] px-3 py-2">
+          <span className="inline-flex items-center gap-2 font-bold text-[#0F172A]">
+            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#1D4ED8] text-white">
+              <Check className="h-3 w-3" />
+            </span>
+            ล้างสี - ดูดฝุ่น (~45 นาที)
+          </span>
+          <span className="font-bold text-[#1D4ED8]">฿220</span>
+        </div>
+        <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-500">
+          <span className="inline-flex items-center gap-2">
+            <span className="h-4 w-4 rounded-full border border-slate-300" />
+            ขัดโคมไฟหน้า + เคลือบใส
+          </span>
+          <span className="font-semibold">฿550</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (kind === 'step3_datetime') {
+    return (
+      <div className="mt-3 space-y-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-2.5 text-xs">
+        <div className="grid grid-cols-3 gap-1.5 text-center font-bold">
+          <span className="rounded-lg bg-[#1D4ED8] py-1.5 text-white">วันนี้</span>
+          <span className="rounded-lg border border-slate-200 bg-white py-1.5 text-slate-600">
+            พรุ่งนี้
+          </span>
+          <span className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white py-1.5 text-slate-600">
+            <Calendar className="h-3 w-3" /> อื่นๆ
+          </span>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5 text-center">
+          <div className="rounded-lg border border-slate-200 bg-slate-100 py-1.5 text-slate-400">
+            <p className="font-bold">09:30</p>
+            <p className="text-[10px]">เต็มแล้ว</p>
+          </div>
+          <div className="rounded-lg border border-emerald-300 bg-emerald-50 py-1.5 text-emerald-800 ring-2 ring-emerald-200">
+            <p className="font-bold">10:30 น.</p>
+            <p className="text-[10px] font-bold">ว่าง 2 คิว</p>
+          </div>
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 py-1.5 text-emerald-700">
+            <p className="font-bold">11:30 น.</p>
+            <p className="text-[10px]">ว่าง 2 คิว</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (kind === 'step4_confirm') {
+    return (
+      <div className="mt-3 space-y-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-2.5 text-xs">
+        <div className="grid grid-cols-2 gap-1.5">
+          <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-600">
+            <User className="h-3.5 w-3.5 text-slate-400" />
+            <span>ชื่อเล่น *</span>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-600">
+            <Clock className="h-3.5 w-3.5 text-slate-400" />
+            <span>เบอร์โทร *</span>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-1.5 font-bold">
+          <span className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#1D4ED8] bg-[#EFF6FF] py-1.5 text-[#1D4ED8]">
+            <Banknote className="h-3.5 w-3.5" /> จ่ายหน้าร้าน
+          </span>
+          <span className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white py-1.5 text-slate-600">
+            <QrCode className="h-3.5 w-3.5" /> สแกน PromptPay
+          </span>
+        </div>
+      </div>
+    );
+  }
+
   return null;
 }
 
@@ -97,14 +248,11 @@ export function BookingSpotlightTour({
   const [rect, setRect] = useState<SpotlightRect | null>(null);
   const [showWelcomeBubble, setShowWelcomeBubble] = useState(false);
 
-  // Show gentle non-blocking helper bubble for first-time visitors
+  // Gentle helper bubble only for brand-new visitors
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const seen = window.localStorage.getItem(TOUR_SEEN_KEY);
-    if (seen) return;
-    const t = setTimeout(() => {
-      setShowWelcomeBubble(true);
-    }, 1100);
+    if (window.localStorage.getItem(TOUR_SEEN_KEY)) return;
+    const t = setTimeout(() => setShowWelcomeBubble(true), 1200);
     return () => clearTimeout(t);
   }, []);
 
@@ -117,88 +265,92 @@ export function BookingSpotlightTour({
     }
   }, []);
 
-  const dismissWelcomeBubble = () => {
-    setShowWelcomeBubble(false);
-    markSeen();
-  };
-
   const handleClose = useCallback(() => {
     markSeen();
     setShowWelcomeBubble(false);
     onClose();
   }, [markSeen, onClose]);
 
-  const measureCurrent = useCallback(
-    (idx: number, shouldScroll = true) => {
-      const step = TOUR_STEPS[idx];
-      if (!step) return;
-      const el = findVisibleElement(step.selector);
-      if (!el) {
-        setRect(null);
-        return;
+  const measureStep = useCallback((idx: number, shouldScroll = true) => {
+    const step = DETAILED_STEPS[idx];
+    if (!step?.selector) {
+      setRect(null);
+      return;
+    }
+
+    const el = findVisibleElement(step.selector);
+    if (!el) {
+      setRect(null);
+      return;
+    }
+
+    if (shouldScroll) {
+      const r = el.getBoundingClientRect();
+      const inView = r.top >= 70 && r.bottom <= window.innerHeight - 90;
+      if (!inView) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
+    }
 
-      if (shouldScroll) {
-        const r = el.getBoundingClientRect();
-        const inView = r.top >= 76 && r.bottom <= window.innerHeight - 90;
-        if (!inView) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-      }
+    const update = () => {
+      const b = el.getBoundingClientRect();
+      const pad = 6;
+      setRect({
+        top: Math.max(6, b.top - pad),
+        left: Math.max(6, b.left - pad),
+        width: Math.min(window.innerWidth - 12, b.width + pad * 2),
+        height: b.height + pad * 2,
+      });
+    };
 
-      const updateBox = () => {
-        const b = el.getBoundingClientRect();
-        const pad = 8;
-        setRect({
-          top: Math.max(8, b.top - pad),
-          left: Math.max(8, b.left - pad),
-          width: Math.min(window.innerWidth - 16, b.width + pad * 2),
-          height: b.height + pad * 2,
-        });
-      };
-
-      updateBox();
-      setTimeout(updateBox, 320);
-      setTimeout(updateBox, 600);
-    },
-    [],
-  );
+    update();
+    setTimeout(update, 300);
+    setTimeout(update, 580);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     setShowWelcomeBubble(false);
     setStepIdx(0);
-    measureCurrent(0, true);
-  }, [open, measureCurrent]);
+    measureStep(0, true);
+  }, [open, measureStep]);
 
   useEffect(() => {
     if (!open) return;
-    measureCurrent(stepIdx, true);
+    measureStep(stepIdx, true);
 
-    const onReflow = () => measureCurrent(stepIdx, false);
+    const onReflow = () => measureStep(stepIdx, false);
     window.addEventListener('resize', onReflow);
     window.addEventListener('scroll', onReflow, { passive: true });
     return () => {
       window.removeEventListener('resize', onReflow);
       window.removeEventListener('scroll', onReflow);
     };
-  }, [open, stepIdx, measureCurrent]);
+  }, [open, stepIdx, measureStep]);
 
-  const currentStep = TOUR_STEPS[stepIdx] ?? TOUR_STEPS[0];
-  const isLast = stepIdx === TOUR_STEPS.length - 1;
+  const currentStep = DETAILED_STEPS[stepIdx] ?? DETAILED_STEPS[0];
+  const isLast = stepIdx === DETAILED_STEPS.length - 1;
 
-  // Decide whether tooltip sits below or above the spotlighted element
+  // Smart positioning: center when visual-only step, or cleanly above/below spotlight target
   const viewportH = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const placeBelow = rect ? rect.top + rect.height + 235 < viewportH : true;
-  const tooltipTop = rect
-    ? placeBelow
-      ? Math.min(viewportH - 220, rect.top + rect.height + 14)
-      : Math.max(16, rect.top - 225)
-    : Math.max(80, viewportH / 2 - 110);
+  let cardStyle: React.CSSProperties;
+  if (!rect) {
+    cardStyle = { top: '50%', transform: 'translate(-50%, -50%)' };
+  } else {
+    const spaceBelow = viewportH - (rect.top + rect.height);
+    const spaceAbove = rect.top;
+    if (spaceBelow >= 300) {
+      cardStyle = { top: Math.min(viewportH - 320, rect.top + rect.height + 14) };
+    } else if (spaceAbove >= 300) {
+      cardStyle = { bottom: Math.max(16, viewportH - rect.top + 14) };
+    } else {
+      cardStyle = { bottom: 16 };
+    }
+  }
 
   return (
     <>
-      {/* Gentle first-time visitor floating helper bubble */}
+      {/* Gentle first-visit helper bubble */}
       <AnimatePresence>
         {showWelcomeBubble && !open && (
           <motion.div
@@ -215,15 +367,18 @@ export function BookingSpotlightTour({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold text-[#0F172A]">
-                    เพิ่งเข้ามาจองครั้งแรกไหมครับ?
+                    เพิ่งเคยใช้ครั้งแรกไหมครับ?
                   </p>
                   <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                    ให้ผมชี้จุดใช้งานแบบจับมือทำ 4 จุด ใช้เวลาแค่ 15 วินาทีครับ
+                    เปิดคู่มือสอนแบบละเอียดทีละขั้น (ตั้งแต่เลือกรถ จ่ายเงิน จนถึงเช็กคิวและแจ้งเตือน)
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={dismissWelcomeBubble}
+                  onClick={() => {
+                    setShowWelcomeBubble(false);
+                    markSeen();
+                  }}
                   aria-label="ปิดคำแนะนำ"
                   className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
                 >
@@ -240,14 +395,17 @@ export function BookingSpotlightTour({
                   className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3.5 text-xs font-bold text-white hover:bg-[#1E40AF]"
                 >
                   <HelpCircle className="h-4 w-4" />
-                  <span>พาชมวิธีจองเลย</span>
+                  <span>ดูวิธีใช้อย่างละเอียด</span>
                 </button>
                 <button
                   type="button"
-                  onClick={dismissWelcomeBubble}
+                  onClick={() => {
+                    setShowWelcomeBubble(false);
+                    markSeen();
+                  }}
                   className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100"
                 >
-                  จองเองได้
+                  ข้าม
                 </button>
               </div>
             </div>
@@ -255,7 +413,7 @@ export function BookingSpotlightTour({
         )}
       </AnimatePresence>
 
-      {/* Interactive Live Spotlight Overlay */}
+      {/* Detailed 7-Step Interactive Spotlight Modal */}
       <AnimatePresence>
         {open && (
           <motion.div
@@ -264,14 +422,15 @@ export function BookingSpotlightTour({
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-[80]"
           >
-            {/* Click backdrop to dismiss */}
             <div
               onClick={handleClose}
               className="fixed inset-0"
-              style={{ backgroundColor: rect ? 'transparent' : 'rgba(15, 23, 42, 0.65)' }}
+              style={{
+                backgroundColor: rect ? 'transparent' : 'rgba(15, 23, 42, 0.72)',
+              }}
             />
 
-            {/* Morphing Spotlight Cutout Ring */}
+            {/* Morphing Spotlight Ring when pointing at live DOM target */}
             {rect && (
               <motion.div
                 initial={false}
@@ -282,16 +441,15 @@ export function BookingSpotlightTour({
                   height: rect.height,
                 }}
                 transition={{ type: 'spring', stiffness: 320, damping: 26 }}
-                className="pointer-events-none fixed rounded-3xl ring-4 ring-blue-400/90"
+                className="pointer-events-none fixed rounded-2xl ring-4 ring-blue-400"
                 style={{
                   boxShadow:
-                    '0 0 0 9999px rgba(15, 23, 42, 0.66), 0 0 30px rgba(59, 130, 246, 0.55)',
+                    '0 0 0 9999px rgba(15, 23, 42, 0.70), 0 0 28px rgba(59, 130, 246, 0.55)',
                 }}
               >
-                {/* Bouncing hand indicator */}
                 <motion.div
                   animate={{ y: [0, -7, 0] }}
-                  transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
+                  transition={{ duration: 1.05, repeat: Infinity, ease: 'easeInOut' }}
                   className="absolute -right-2 -top-4 flex h-9 w-9 items-center justify-center rounded-full bg-[#1D4ED8] text-white shadow-lg ring-4 ring-white"
                 >
                   <Hand className="h-4 w-4" />
@@ -299,44 +457,71 @@ export function BookingSpotlightTour({
               </motion.div>
             )}
 
-            {/* Floating Interactive Coach Card */}
+            {/* Coach Card */}
             <motion.div
               key={currentStep.id}
-              initial={{ opacity: 0, y: 16, scale: 0.94 }}
+              initial={{ opacity: 0, y: 14, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 10, scale: 0.96 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-              style={{ top: tooltipTop }}
-              className="fixed left-1/2 z-[85] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl"
+              exit={{ opacity: 0, y: 8, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 25 }}
+              style={cardStyle}
+              className={`fixed left-1/2 z-[85] max-h-[82vh] w-[calc(100vw-1.5rem)] max-w-md overflow-y-auto rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl ${
+                rect ? '-translate-x-1/2' : ''
+              }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8]">
-                  <Sparkles className="h-3.5 w-3.5" />
+                  {stepIdx === 1 ? (
+                    <CarFront className="h-3.5 w-3.5" />
+                  ) : stepIdx === 5 ? (
+                    <Award className="h-3.5 w-3.5" />
+                  ) : stepIdx === 6 ? (
+                    <BellRing className="h-3.5 w-3.5" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
                   {currentStep.badge}
                 </span>
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="rounded-lg px-2 py-1 text-xs font-semibold text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 >
-                  ข้าม
+                  <X className="h-3.5 w-3.5" />
+                  <span>ปิด</span>
                 </button>
               </div>
 
               <h3 className="mt-3 text-lg font-bold text-[#0F172A]">{currentStep.title}</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+              <p className="mt-1 text-sm leading-relaxed text-slate-600">
                 {currentStep.description}
               </p>
 
-              {/* Progress dots + Navigation */}
-              <div className="mt-4 flex items-center justify-between gap-3 pt-1">
-                <div className="flex items-center gap-1.5">
-                  {TOUR_STEPS.map((s, idx) => (
-                    <span
+              {/* Visual Mini-UI Example for Step 2, 3, 4 */}
+              <StepMiniVisual kind={currentStep.visual} />
+
+              {/* Detailed Bullet Tips */}
+              <ul className="mt-3 space-y-1.5 rounded-2xl bg-[#F8FAFC] p-3 text-xs text-slate-700">
+                {currentStep.tips.map((tip, i) => (
+                  <li key={i} className="flex items-start gap-2 leading-relaxed">
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <span>{tip}</span>
+                  </li>
+                ))}
+              </ul>
+
+              {/* Step Jump Dots + Prev/Next */}
+              <div className="mt-4 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1">
+                  {DETAILED_STEPS.map((s, idx) => (
+                    <button
                       key={s.id}
+                      type="button"
+                      onClick={() => setStepIdx(idx)}
+                      aria-label={`ไปยังขั้นตอนที่ ${idx + 1}`}
                       className={`h-2 rounded-full transition-all duration-300 ${
                         idx === stepIdx
-                          ? 'w-6 bg-[#1D4ED8]'
+                          ? 'w-5 bg-[#1D4ED8]'
                           : idx < stepIdx
                             ? 'w-2 bg-blue-300'
                             : 'w-2 bg-slate-200'
@@ -360,10 +545,10 @@ export function BookingSpotlightTour({
                   {!isLast ? (
                     <button
                       type="button"
-                      onClick={() => setStepIdx((i) => Math.min(TOUR_STEPS.length - 1, i + 1))}
+                      onClick={() => setStepIdx((i) => Math.min(DETAILED_STEPS.length - 1, i + 1))}
                       className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 text-xs font-bold text-white shadow-xs hover:bg-[#1E40AF]"
                     >
-                      <span>ต่อไป ({stepIdx + 1}/{TOUR_STEPS.length})</span>
+                      <span>ถัดไป ({stepIdx + 1}/{DETAILED_STEPS.length})</span>
                       <ArrowRight className="h-3.5 w-3.5" />
                     </button>
                   ) : (
@@ -373,7 +558,7 @@ export function BookingSpotlightTour({
                       className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white shadow-xs hover:bg-emerald-700"
                     >
                       <CheckCircle2 className="h-4 w-4" />
-                      <span>เข้าใจแล้ว เริ่มจองเลย!</span>
+                      <span>เข้าใจหมดแล้ว เริ่มจองเลย!</span>
                     </button>
                   )}
                 </div>
