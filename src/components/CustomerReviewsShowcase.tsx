@@ -1,20 +1,49 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Star } from 'lucide-react';
+import { BadgeCheck, CarFront, Quote, Sparkles, Star } from 'lucide-react';
 import { listBookingReviews } from '@/lib/client-store';
+import { formatThaiDate } from '@/lib/date-utils';
 import type { BookingReview } from '@/types/booking';
-import { STAGGER_CONTAINER, STAGGER_ITEM } from './MotionPrimitives';
+import { SpecularSheen, STAGGER_CONTAINER, STAGGER_ITEM } from './MotionPrimitives';
+
+const AVATAR_GRADIENTS = [
+  'from-blue-600 to-indigo-600',
+  'from-emerald-500 to-teal-600',
+  'from-amber-500 to-orange-600',
+  'from-violet-600 to-purple-600',
+  'from-sky-500 to-blue-600',
+];
+
+function getAvatarGradient(name: string): string {
+  let sum = 0;
+  for (let i = 0; i < name.length; i += 1) sum += name.charCodeAt(i);
+  return AVATAR_GRADIENTS[sum % AVATAR_GRADIENTS.length];
+}
+
+function getInitial(name: string): string {
+  const cleaned = name.replace(/^คุณ\s*/i, '').trim();
+  return (cleaned || name || 'ล').charAt(0).toUpperCase();
+}
+
+function formatReviewTime(iso: string): string {
+  const diffDays = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  if (diffDays <= 0) return 'วันนี้';
+  if (diffDays === 1) return 'เมื่อวาน';
+  if (diffDays < 7) return `${diffDays} วันที่แล้ว`;
+  return formatThaiDate(iso.slice(0, 10), 'short');
+}
 
 export function CustomerReviewsShowcase() {
   const [reviews, setReviews] = useState<BookingReview[]>([]);
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     let active = true;
     void listBookingReviews()
       .then((list) => {
-        if (active) setReviews(list.slice(0, 6));
+        if (active) setReviews(list);
       })
       .catch(() => {});
     return () => {
@@ -22,63 +51,181 @@ export function CustomerReviewsShowcase() {
     };
   }, []);
 
-  if (reviews.length === 0) return null;
+  const stats = useMemo(() => {
+    if (reviews.length === 0) return null;
+    const total = reviews.length;
+    const sum = reviews.reduce((acc, r) => acc + r.rating, 0);
+    const avg = sum / total;
+    const counts = [5, 4, 3, 2, 1].map((star) => ({
+      star,
+      count: reviews.filter((r) => r.rating === star).length,
+      pct: Math.round((reviews.filter((r) => r.rating === star).length / total) * 100),
+    }));
+    return { total, avg, counts };
+  }, [reviews]);
 
-  const avg = (reviews.reduce((s, r) => s + r.rating, 0) / reviews.length).toFixed(1);
+  if (!stats || reviews.length === 0) return null;
+
+  const displayed = showAll ? reviews : reviews.slice(0, 4);
 
   return (
-    <section className="mx-auto max-w-5xl px-4 pb-12">
-      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-[#1D4ED8]">
-              Customer Reviews
-            </p>
-            <h2 className="text-lg font-bold text-[#0F172A] sm:text-xl">
-              รีวิวจริงจากลูกค้าที่ใช้บริการ
-            </h2>
-          </div>
-          <div className="inline-flex items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2">
-            <Star className="h-4 w-4 fill-amber-500 text-amber-500" />
-            <span className="text-base font-bold text-amber-900 tabular-nums">{avg}</span>
-            <span className="text-xs text-amber-700">({reviews.length} รีวิว)</span>
+    <section className="mx-auto max-w-2xl px-4 pb-12">
+      <div className="overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-sm">
+        {/* Studio-Grade Dark Header with Rating Summary & Breakdown Bars */}
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#0F172A] via-[#13203B] to-[#1E3A8A] p-5 text-white sm:p-6">
+          <SpecularSheen />
+          <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+            {/* Left: Big Score + Glowing Stars */}
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-bold text-blue-200 backdrop-blur-xs">
+                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                รีวิวจริงจากลูกค้าที่ใช้บริการ
+              </span>
+
+              <div className="mt-3 flex items-end gap-3">
+                <span className="text-5xl font-bold leading-none tracking-tight tabular-nums">
+                  {stats.avg.toFixed(1)}
+                </span>
+                <div className="pb-1">
+                  <div className="flex items-center gap-0.5">
+                    {[1, 2, 3, 4, 5].map((s) => (
+                      <Star
+                        key={s}
+                        className={`h-4 w-4 ${
+                          s <= Math.round(stats.avg)
+                            ? 'fill-amber-400 text-amber-400 drop-shadow-[0_0_6px_rgba(251,191,36,0.6)]'
+                            : 'text-slate-600'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <p className="mt-1 text-xs font-medium text-slate-300">
+                    จากทั้งหมด {stats.total} รีวิวที่ยืนยันแล้ว
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: 5-Star Breakdown Bars */}
+            <div className="w-full space-y-1.5 sm:w-52">
+              {stats.counts.map((row) => (
+                <div key={row.star} className="flex items-center gap-2 text-[11px]">
+                  <span className="w-5 text-right font-bold text-slate-300 tabular-nums">
+                    {row.star}★
+                  </span>
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      whileInView={{ width: `${row.pct}%` }}
+                      viewport={{ once: true }}
+                      transition={{ type: 'spring', stiffness: 240, damping: 24 }}
+                      className="h-full rounded-full bg-gradient-to-r from-amber-400 to-yellow-300"
+                    />
+                  </div>
+                  <span className="w-7 text-right font-semibold text-slate-400 tabular-nums">
+                    {row.count}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 
-        <motion.div
-          variants={STAGGER_CONTAINER}
-          initial="hidden"
-          whileInView="show"
-          viewport={{ once: true, amount: 0.15 }}
-          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
-        >
-          {reviews.map((rev) => (
-            <motion.article
-              key={rev.id}
-              variants={STAGGER_ITEM}
-              whileHover={{ y: -4, scale: 1.015 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 22 }}
-              className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-4 shadow-xs hover:shadow-md"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-bold text-[#0F172A]">{rev.customer_name}</p>
-                  <span className="text-xs font-semibold text-amber-500">
-                    {'★'.repeat(rev.rating)}
-                    {'☆'.repeat(5 - rev.rating)}
-                  </span>
+        {/* Review Cards Grid */}
+        <div className="p-4 sm:p-5">
+          <motion.div
+            variants={STAGGER_CONTAINER}
+            initial="hidden"
+            whileInView="show"
+            viewport={{ once: true, amount: 0.1 }}
+            className="grid grid-cols-1 gap-3.5 sm:grid-cols-2"
+          >
+            {displayed.map((rev) => (
+              <motion.article
+                key={rev.id}
+                variants={STAGGER_ITEM}
+                whileHover={{ y: -4, scale: 1.015 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+                className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-b from-white to-[#F8FAFC] p-4 shadow-xs transition-shadow hover:border-blue-200 hover:shadow-md"
+              >
+                <Quote className="pointer-events-none absolute right-3.5 top-3.5 h-8 w-8 text-blue-100/80 transition-colors group-hover:text-blue-200/80" />
+
+                <div>
+                  {/* Reviewer Profile Row */}
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br text-sm font-bold text-white shadow-xs ${getAvatarGradient(rev.customer_name)}`}
+                    >
+                      {getInitial(rev.customer_name)}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1">
+                        <p className="truncate text-sm font-bold text-[#0F172A]">
+                          {rev.customer_name}
+                        </p>
+                        <BadgeCheck className="h-4 w-4 shrink-0 text-emerald-500" />
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-1.5">
+                        <div className="flex items-center gap-0.5">
+                          {[1, 2, 3, 4, 5].map((s) => (
+                            <Star
+                              key={s}
+                              className={`h-3.5 w-3.5 ${
+                                s <= rev.rating
+                                  ? 'fill-amber-400 text-amber-400'
+                                  : 'text-slate-200'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <span className="text-[11px] font-medium text-slate-400">
+                          • {formatReviewTime(rev.created_at)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Comment */}
+                  {rev.comment ? (
+                    <p className="mt-3 text-sm leading-relaxed text-slate-700">
+                      “{rev.comment}”
+                    </p>
+                  ) : (
+                    <p className="mt-3 text-xs italic text-slate-400">
+                      ให้คะแนนความพึงพอใจ {rev.rating} ดาว
+                    </p>
+                  )}
                 </div>
-                <p className="mt-0.5 text-[11px] text-slate-500">
-                  {rev.service_name}
-                  {rev.car_model ? ` • ${rev.car_model}` : ''}
-                </p>
-                {rev.comment && (
-                  <p className="mt-2 text-sm leading-relaxed text-slate-700">“{rev.comment}”</p>
-                )}
-              </div>
-            </motion.article>
-          ))}
-        </motion.div>
+
+                {/* Service & Car Tag Footer */}
+                <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8]">
+                    <Sparkles className="h-3 w-3" />
+                    <span className="max-w-[180px] truncate">{rev.service_name}</span>
+                  </span>
+                  {rev.car_model && (
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600">
+                      <CarFront className="h-3 w-3 text-slate-400" />
+                      <span className="max-w-[120px] truncate">{rev.car_model}</span>
+                    </span>
+                  )}
+                </div>
+              </motion.article>
+            ))}
+          </motion.div>
+
+          {reviews.length > 4 && (
+            <div className="mt-4 text-center">
+              <button
+                type="button"
+                onClick={() => setShowAll((v) => !v)}
+                className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-xs font-bold text-[#0F172A] hover:bg-slate-100"
+              >
+                {showAll ? 'ย่อรายการรีวิว' : `ดูรีวิวทั้งหมด (${reviews.length} รีวิว)`}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );

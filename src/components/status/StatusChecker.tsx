@@ -1056,45 +1056,106 @@ export function StatusChecker() {
 
                 {/* Customer Review Form for Completed Bookings */}
                 {booking.status === 'completed' && (
-                  <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
+                  <div className="mt-4 overflow-hidden rounded-2xl border border-amber-200/90 bg-gradient-to-br from-amber-50/80 via-white to-orange-50/50 p-4 shadow-xs">
                     {reviewedCodes.has(booking.booking_code) ? (
-                      <div className="flex items-center gap-2 text-xs font-bold text-emerald-700">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                        <span>ขอบคุณที่ร่วมรีวิวและให้คะแนนบริการของเราครับ</span>
-                      </div>
+                      <motion.div
+                        initial={{ scale: 0.95, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        className="flex items-center gap-2.5 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800"
+                      >
+                        <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+                        <span>ขอบคุณสำหรับรีวิวและคะแนนครับ! ความเห็นของคุณขึ้นแสดงหน้าแรกเรียบร้อยแล้ว</span>
+                      </motion.div>
                     ) : (
-                      <div className="space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-sm font-bold text-[#0F172A]">
-                            ให้คะแนนความพึงพอใจบริการครั้งนี้
+                      <div className="space-y-3">
+                        <div className="flex flex-col items-center text-center">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                            <Sparkles className="h-3 w-3" />
+                            รีวิวบริการครั้งนี้
+                          </span>
+                          <p className="mt-1.5 text-base font-bold text-[#0F172A]">
+                            รถสะอาดถูกใจแค่ไหนครับ?
                           </p>
-                          <div className="flex items-center gap-1">
+
+                          <div className="mt-2 flex items-center gap-1.5">
                             {[1, 2, 3, 4, 5].map((star) => {
                               const current = reviewRatingDrafts[booking.booking_code] ?? 5;
                               return (
-                                <button
+                                <motion.button
                                   key={star}
                                   type="button"
+                                  whileHover={{ scale: 1.18 }}
+                                  whileTap={{ scale: 0.88 }}
                                   onClick={() =>
                                     setReviewRatingDrafts((prev) => ({
                                       ...prev,
                                       [booking.booking_code]: star,
                                     }))
                                   }
-                                  className="p-0.5 transition hover:scale-110"
+                                  className="p-1"
                                   aria-label={`ให้ ${star} ดาว`}
                                 >
                                   <Star
-                                    className={`h-6 w-6 ${star <= current
-                                      ? 'fill-amber-400 text-amber-400'
-                                      : 'text-slate-300'
-                                      }`}
+                                    className={`h-8 w-8 transition-colors ${
+                                      star <= current
+                                        ? 'fill-amber-400 text-amber-400 drop-shadow-[0_2px_6px_rgba(251,191,36,0.5)]'
+                                        : 'text-slate-300'
+                                    }`}
                                   />
-                                </button>
+                                </motion.button>
                               );
                             })}
                           </div>
+
+                          <p className="mt-1 text-xs font-bold text-amber-700">
+                            {(() => {
+                              const r = reviewRatingDrafts[booking.booking_code] ?? 5;
+                              if (r === 5) return 'ประทับใจมาก! ยอดเยี่ยมเลย ✨';
+                              if (r === 4) return 'ดีมากครับ สะอาดเรียบร้อย 👍';
+                              if (r === 3) return 'ดีครับ พอใจกับบริการ';
+                              if (r === 2) return 'พอใช้ มีจุดให้ปรับปรุง';
+                              return 'ควรปรับปรุงเพิ่มเติม';
+                            })()}
+                          </p>
                         </div>
+
+                        {/* 1-Tap Quick Praise Chips */}
+                        <div className="flex flex-wrap justify-center gap-1.5">
+                          {[
+                            'ล้างสะอาดมาก',
+                            'เคลือบสีเงาฉ่ำ',
+                            'ตรงเวลา ไม่รอนาน',
+                            'ช่างบริการดี',
+                            'คุ้มราคา',
+                          ].map((tag) => {
+                            const currentText = reviewCommentDrafts[booking.booking_code] ?? '';
+                            const active = currentText.includes(tag);
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                onClick={() =>
+                                  setReviewCommentDrafts((prev) => {
+                                    const cur = (prev[booking.booking_code] ?? '').trim();
+                                    if (cur.includes(tag)) return prev;
+                                    return {
+                                      ...prev,
+                                      [booking.booking_code]: cur ? `${cur} ${tag}` : tag,
+                                    };
+                                  })
+                                }
+                                className={`rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                                  active
+                                    ? 'border-amber-400 bg-amber-100 text-amber-900'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50'
+                                }`}
+                              >
+                                + {tag}
+                              </button>
+                            );
+                          })}
+                        </div>
+
                         <div className="flex flex-col gap-2 sm:flex-row">
                           <input
                             type="text"
@@ -1105,19 +1166,19 @@ export function StatusChecker() {
                                 [booking.booking_code]: e.target.value,
                               }))
                             }
-                            placeholder="เขียนรีวิวสั้นๆ เช่น ล้างสะอาด เคลือบเงา ตรงเวลา..."
-                            className="min-h-[42px] flex-1 rounded-xl border border-amber-200 bg-white px-3 text-xs text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
+                            placeholder="เขียนความประทับใจเพิ่มเติม (หรือแตะปุ่มด้านบนได้เลย)"
+                            className="min-h-[44px] flex-1 rounded-xl border border-amber-200 bg-white px-3.5 text-sm text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
                           />
                           <button
                             type="button"
                             disabled={submittingReviewCode === booking.booking_code}
                             onClick={() => void handleSubmitReview(booking)}
-                            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#0F172A] px-4 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F172A] to-[#1D4ED8] px-5 text-sm font-bold text-white shadow-xs hover:opacity-95 disabled:opacity-50"
                           >
                             {submittingReviewCode === booking.booking_code ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              <Loader2 className="h-4 w-4 animate-spin" />
                             ) : (
-                              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                              <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
                             )}
                             <span>ส่งรีวิว</span>
                           </button>
