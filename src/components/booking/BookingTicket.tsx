@@ -10,21 +10,22 @@ import {
   Clock,
   Copy,
   Download,
+  Home,
   MapPin,
   MessageSquareText,
   Navigation,
   Phone,
   PhoneCall,
-  RotateCcw,
   SearchCheck,
   Sparkles,
 } from 'lucide-react';
 import { formatCurrency, formatPhoneDisplay, formatThaiDate } from '@/lib/date-utils';
+import { getReceiptTimeRow, getReceiptVehicleDisplay } from '@/lib/receipt-image';
 import { toTelHref } from '@/lib/shop-info';
 import { downloadBookingTicketPng } from '@/lib/ticket-image';
+import { ReceiptPreviewModal } from '../ReceiptPreviewModal';
 import {
   BOOKING_STATUS_META,
-  CAR_TYPE_LABELS,
   type Booking,
   type PublicShopSettings,
 } from '@/types/booking';
@@ -38,6 +39,8 @@ interface BookingTicketProps {
 export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingTicketProps) {
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [timeLabel] = getReceiptTimeRow(booking);
 
   const statusMeta = BOOKING_STATUS_META[booking.status];
   const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/+$/, '');
@@ -115,7 +118,7 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
             <div className="flex items-start justify-between gap-4">
               <dt className="flex items-center gap-2 text-slate-500">
                 <Clock className="h-4 w-4 shrink-0 text-slate-400" />
-                <span>เวลา</span>
+                <span>{timeLabel}</span>
               </dt>
               <dd className="text-right font-semibold text-[#0F172A] tabular-nums">
                 {booking.time_slot} น. (~{booking.duration_minutes} นาที)
@@ -133,12 +136,10 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
             <div className="flex items-start justify-between gap-4">
               <dt className="flex items-center gap-2 text-slate-500">
                 <CarFront className="h-4 w-4 shrink-0 text-slate-400" />
-                <span>ประเภทรถ / ทะเบียน</span>
+                <span>รถยนต์ / ทะเบียน</span>
               </dt>
               <dd className="text-right font-semibold text-[#0F172A]">
-                {CAR_TYPE_LABELS[booking.car_type]}
-                {booking.car_model ? ` • ${booking.car_model}` : ''}
-                {booking.license_plate ? ` (${booking.license_plate})` : ''}
+                {getReceiptVehicleDisplay(booking)}
               </dd>
             </div>
 
@@ -221,51 +222,66 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <button
           type="button"
+          onClick={() => setShowReceiptModal(true)}
+          className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-4 py-3 text-base font-semibold text-white shadow-sm transition-colors hover:bg-[#1E40AF]"
+        >
+          <Download className="h-5 w-5" />
+          <span>บันทึกรูปภาพใบเสร็จ / ใบรับรถ</span>
+        </button>
+
+        <button
+          type="button"
           onClick={handleDownloadImage}
           disabled={downloading}
           className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-[#1D4ED8] bg-[#EFF6FF] px-4 py-3 text-base font-semibold text-[#1D4ED8] transition-colors hover:bg-blue-100 disabled:opacity-60"
         >
           <Download className="h-5 w-5" />
-          <span>{downloading ? 'กำลังสร้างรูป...' : 'บันทึกรูปตั๋วคิว'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={handleCopyLink}
-          className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-base font-semibold text-[#0F172A] transition-colors hover:bg-slate-50"
-        >
-          {copied ? (
-            <>
-              <Check className="h-5 w-5 text-emerald-600" />
-              <span className="text-emerald-700">คัดลอกลิงก์แล้ว</span>
-            </>
-          ) : (
-            <>
-              <Copy className="h-5 w-5 text-slate-500" />
-              <span>คัดลอกลิงก์เช็กสถานะ</span>
-            </>
-          )}
+          <span>{downloading ? 'กำลังสร้างรูป...' : 'บันทึกรูปตั๋วคิว QR'}</span>
         </button>
       </div>
 
-      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+      <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         <Link
           href={statusRelativeUrl}
-          className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#0F172A] transition-colors hover:bg-slate-50"
+          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#0F172A] transition-colors hover:bg-slate-50"
         >
           <SearchCheck className="h-4 w-4 text-[#1D4ED8]" />
-          <span>ไปหน้าเช็กสถานะรถตอนนี้</span>
+          <span>เช็กสถานะรถ</span>
         </Link>
 
         <button
           type="button"
-          onClick={onBookAnother}
-          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-200/60"
+          onClick={handleCopyLink}
+          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#0F172A] transition-colors hover:bg-slate-50"
         >
-          <RotateCcw className="h-4 w-4" />
-          <span>จองคิวเพิ่ม</span>
+          {copied ? (
+            <>
+              <Check className="h-4 w-4 text-emerald-600" />
+              <span className="text-emerald-700">คัดลอกแล้ว</span>
+            </>
+          ) : (
+            <>
+              <Copy className="h-4 w-4 text-slate-500" />
+              <span>คัดลอกลิงก์</span>
+            </>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onBookAnother}
+          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#0F172A] transition-colors hover:bg-slate-50"
+        >
+          <Home className="h-4 w-4 text-[#1D4ED8]" />
+          <span>กลับหน้าหลัก</span>
         </button>
       </div>
+
+      <ReceiptPreviewModal
+        booking={showReceiptModal ? booking : null}
+        shop={shopSettings}
+        onClose={() => setShowReceiptModal(false)}
+      />
     </div>
   );
 }

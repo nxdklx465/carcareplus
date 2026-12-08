@@ -7,6 +7,30 @@ import {
 import { formatCurrency, formatPhoneDisplay, formatThaiDate } from './date-utils';
 import { DEFAULT_SHOP_SETTINGS } from './shop-info';
 
+export function getReceiptDocumentTitle(booking: Booking): string {
+  return booking.payment_status === 'paid'
+    ? 'ใบเสร็จรับเงิน / ใบส่งมอบรถ'
+    : 'ใบยืนยันการจอง / ใบรับรถ';
+}
+
+export function getReceiptDateLabel(booking: Booking): string {
+  return booking.payment_status === 'paid' ? 'วันที่ออกใบเสร็จ' : 'วันที่นัดหมาย';
+}
+
+export function getReceiptTimeRow(booking: Booking): [string, string] {
+  if (booking.bay_number) {
+    return ['รอบเวลา / ช่องบริการ', `${booking.time_slot} น. (ช่อง ${booking.bay_number})`];
+  }
+  return ['รอบเวลาที่จอง', `${booking.time_slot} น.`];
+}
+
+export function getReceiptVehicleDisplay(booking: Booking): string {
+  const carTypeLabel = CAR_TYPE_LABELS[booking.car_type];
+  const model = booking.car_model?.trim();
+  const plate = booking.license_plate?.trim() || 'ไม่ระบุทะเบียน';
+  return `${carTypeLabel}${model ? ` - ${model}` : ''} (${plate})`;
+}
+
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -37,8 +61,40 @@ export async function downloadBookingReceiptPng(
     await document.fonts.ready;
   }
 
-  const width = 840;
-  const height = 1120;
+  const isPaid = booking.payment_status === 'paid';
+  const docTitle = getReceiptDocumentTitle(booking);
+  const dateLabel = getReceiptDateLabel(booking);
+  const timeRow = getReceiptTimeRow(booking);
+  const vehicleDisplay = getReceiptVehicleDisplay(booking);
+
+  const rows: Array<[string, string]> = [
+    [dateLabel, formatThaiDate(booking.booking_date, 'long')],
+    timeRow,
+    ['ชื่อลูกค้า', booking.customer_name],
+    ['เบอร์โทรศัพท์', formatPhoneDisplay(booking.customer_phone)],
+    ['รถยนต์ / ทะเบียน', vehicleDisplay],
+    ['รายการบริการ', booking.service_name],
+    ['วิธีชำระเงิน', booking.payment_method === 'promptpay' ? 'สแกนจ่าย PromptPay' : 'เงินสดหน้าร้าน'],
+  ];
+
+  if (booking.assigned_staff) {
+    rows.push(['ช่างผู้ดูแล', booking.assigned_staff]);
+  }
+  if (booking.extra_items && booking.extra_items.length > 0) {
+    for (const extra of booking.extra_items.slice(0, 4)) {
+      rows.push([`+ ${extra.name}`, `฿${formatCurrency(extra.price)}`]);
+    }
+  }
+  if (booking.discount_amount && booking.discount_amount > 0) {
+    rows.push([
+      `ส่วนลด (${booking.promo_code || 'PROMO'})`,
+      `-฿${formatCurrency(booking.discount_amount)}`,
+    ]);
+  }
+
+  const width = 880;
+  const baseRowsHeight = rows.length * 56;
+  const height = Math.max(1060, 620 + baseRowsHeight);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -86,11 +142,11 @@ export async function downloadBookingReceiptPng(
 
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `700 34px ${fontFamily}`;
-  ctx.fillText('ใบเสร็จรับเงิน / ใบส่งมอบรถ', cardX + 40, cardY + 104);
+  ctx.fillText(docTitle, cardX + 40, cardY + 104);
 
-  ctx.fillStyle = '#CBD5E1';
+  ctx.fillStyle = '#E2E8F0';
   ctx.font = `500 17px ${fontFamily}`;
-  ctx.fillText(`โทร. ${shop.shop_phone} • ${shop.shop_address.slice(0, 58)}`, cardX + 40, cardY + 142);
+  ctx.fillText(`โทร. ${shop.shop_phone} • ${shop.shop_address.slice(0, 62)}`, cardX + 40, cardY + 142);
 
   // Payment Status Stamp + Receipt No
   const boxY = cardY + 196;
@@ -109,58 +165,34 @@ export async function downloadBookingReceiptPng(
   ctx.font = `700 32px ${fontFamily}`;
   ctx.fillText(booking.booking_code, cardX + 64, boxY + 84);
 
-  const isPaid = booking.payment_status === 'paid';
   const payMeta = PAYMENT_STATUS_META[booking.payment_status ?? 'unpaid'];
   ctx.fillStyle = isPaid ? '#DCFCE7' : '#FEF3C7';
-  drawRoundedRect(ctx, cardX + cardW - 280, boxY + 28, 216, 56, 14);
+  drawRoundedRect(ctx, cardX + cardW - 290, boxY + 28, 226, 56, 14);
   ctx.fill();
   ctx.fillStyle = isPaid ? '#15803D' : '#B45309';
-  ctx.font = `700 20px ${fontFamily}`;
+  ctx.font = `700 19px ${fontFamily}`;
   ctx.textAlign = 'center';
-  ctx.fillText(payMeta.label, cardX + cardW - 172, boxY + 63);
+  ctx.fillText(payMeta.label, cardX + cardW - 177, boxY + 63);
   ctx.textAlign = 'left';
 
-  // Details
-  const rows: Array<[string, string]> = [
-    ['วันที่ออกใบเสร็จ', formatThaiDate(booking.booking_date, 'long')],
-    ['รอบเวลา / ช่องบริการ', `${booking.time_slot} น.${booking.bay_number ? ` (ช่อง ${booking.bay_number})` : ''}`],
-    ['ชื่อลูกค้า', booking.customer_name],
-    ['เบอร์โทรศัพท์', formatPhoneDisplay(booking.customer_phone)],
-    [
-      'รถยนต์ / ทะเบียน',
-      `${CAR_TYPE_LABELS[booking.car_type]}${booking.car_model ? ` • ${booking.car_model}` : ''}${booking.license_plate ? ` (${booking.license_plate})` : ''}`,
-    ],
-    ['รายการบริการ', booking.service_name],
-    ['วิธีชำระเงิน', booking.payment_method === 'promptpay' ? 'สแกนจ่าย PromptPay' : 'เงินสดหน้าร้าน'],
-  ];
-
-  if (booking.assigned_staff) {
-    rows.push(['ช่างผู้ดูแล', booking.assigned_staff]);
-  }
-  if (booking.extra_items && booking.extra_items.length > 0) {
-    for (const extra of booking.extra_items.slice(0, 3)) {
-      rows.push([`+ ${extra.name}`, `฿${formatCurrency(extra.price)}`]);
-    }
-  }
-  if (booking.discount_amount && booking.discount_amount > 0) {
-    rows.push([
-      `ส่วนลด (${booking.promo_code || 'PROMO'})`,
-      `-฿${formatCurrency(booking.discount_amount)}`,
-    ]);
-  }
-
+  // Details with auto-fit font so full car model + license plate is never cut off
   let y = boxY + 154;
+  const maxValueWidth = cardW - 290;
   for (const [label, value] of rows) {
     ctx.fillStyle = '#64748B';
     ctx.font = `500 20px ${fontFamily}`;
     ctx.fillText(label, cardX + 44, y);
 
     ctx.fillStyle = '#0F172A';
-    ctx.font = `700 21px ${fontFamily}`;
-    const maxChars = 36;
-    const text = value.length > maxChars ? `${value.slice(0, maxChars - 1)}…` : value;
+    let fontSize = 21;
+    ctx.font = `700 ${fontSize}px ${fontFamily}`;
+    while (ctx.measureText(value).width > maxValueWidth && fontSize > 14) {
+      fontSize -= 1;
+      ctx.font = `700 ${fontSize}px ${fontFamily}`;
+    }
+
     ctx.textAlign = 'right';
-    ctx.fillText(text, cardX + cardW - 44, y);
+    ctx.fillText(value, cardX + cardW - 44, y);
     ctx.textAlign = 'left';
 
     ctx.strokeStyle = '#F1F5F9';
@@ -170,7 +202,7 @@ export async function downloadBookingReceiptPng(
     ctx.lineTo(cardX + cardW - 44, y + 18);
     ctx.stroke();
 
-    y += 54;
+    y += 56;
   }
 
   // Total Box
@@ -184,7 +216,7 @@ export async function downloadBookingReceiptPng(
 
   ctx.fillStyle = '#1E3A8A';
   ctx.font = `700 24px ${fontFamily}`;
-  ctx.fillText('ยอดชำระสุทธิ', cardX + 68, totalBoxY + 56);
+  ctx.fillText(isPaid ? 'ยอดชำระสุทธิ' : 'ยอดชำระโดยประมาณ', cardX + 68, totalBoxY + 56);
 
   ctx.fillStyle = '#1D4ED8';
   ctx.font = `700 38px ${fontFamily}`;
@@ -203,7 +235,7 @@ export async function downloadBookingReceiptPng(
   ctx.textAlign = 'left';
 
   const link = document.createElement('a');
-  link.download = `receipt-${booking.booking_code}.png`;
+  link.download = `${isPaid ? 'receipt' : 'booking'}-${booking.booking_code}.png`;
   link.href = canvas.toDataURL('image/png');
   link.click();
 }

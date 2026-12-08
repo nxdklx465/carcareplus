@@ -63,7 +63,6 @@ import {
   getTodayBangkok,
   normalizePhone,
 } from '@/lib/date-utils';
-import { downloadBookingReceiptPng } from '@/lib/receipt-image';
 import { toTelHref } from '@/lib/shop-info';
 import {
   BOOKING_STATUS_META,
@@ -77,6 +76,7 @@ import {
 import { useAuth } from '../AuthProvider';
 import { PromptPayPanel } from '../booking/PromptPayPanel';
 import { LiveRadarDot } from '../MotionPrimitives';
+import { ReceiptPreviewModal } from '../ReceiptPreviewModal';
 import { useShop } from '../ShopProvider';
 
 const PROGRESS_STEPS = [
@@ -135,6 +135,7 @@ export function StatusChecker() {
 
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [receiptBooking, setReceiptBooking] = useState<Booking | null>(null);
 
   useEffect(() => {
     setNotifEnabled(isWebNotificationEnabled());
@@ -877,14 +878,18 @@ export function StatusChecker() {
                 {(canCancel || booking.payment_status === 'paid' || booking.status === 'completed') && (
                   <div className="mt-4 space-y-3 border-t border-slate-100 pt-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      {(booking.payment_status === 'paid' || booking.status === 'completed') && (
+                      {booking.status !== 'cancelled' && (
                         <button
                           type="button"
-                          onClick={() => void downloadBookingReceiptPng(booking, shop)}
+                          onClick={() => setReceiptBooking(booking)}
                           className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-blue-200 bg-[#EFF6FF] px-3.5 py-1.5 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
                         >
                           <Download className="h-3.5 w-3.5" />
-                          <span>ดาวน์โหลดใบเสร็จ (.png)</span>
+                          <span>
+                            {booking.payment_status === 'paid'
+                              ? 'ดู / บันทึกรูปภาพใบเสร็จ'
+                              : 'ดูใบยืนยันการจอง / ใบรับรถ'}
+                          </span>
                         </button>
                       )}
 
@@ -1192,6 +1197,12 @@ export function StatusChecker() {
           })}
         </div>
       )}
+
+      <ReceiptPreviewModal
+        booking={receiptBooking}
+        shop={shop}
+        onClose={() => setReceiptBooking(null)}
+      />
     </div>
   );
 }
