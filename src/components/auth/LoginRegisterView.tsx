@@ -288,7 +288,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
             </div>
             <div className="rounded-xl bg-white/5 px-2 py-2 backdrop-blur-xs">
               <Award className="mx-auto mb-1 h-4 w-4 text-blue-300" />
-              <span>สะสมแต้มฟรี</span>
+              <span>จองซ้ำใน 1 คลิก</span>
             </div>
             <div className="rounded-xl bg-white/5 px-2 py-2 backdrop-blur-xs">
               <ShieldCheck className="mx-auto mb-1 h-4 w-4 text-blue-300" />
@@ -306,7 +306,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                   ยืนยันบัญชี Google สำเร็จแล้ว ({googlePending.email})
                 </p>
                 <p className="mt-1 text-xs text-emerald-700">
-                  กรอกเบอร์โทรศัพท์อีกเพียงขั้นตอนเดียว เพื่อใช้เช็กคิวและสะสมแต้มล้างรถฟรีครับ
+                  กรอกเบอร์โทรศัพท์อีกเพียงขั้นตอนเดียว เพื่อใช้เช็กคิวและจำข้อมูลรถของคุณครับ
                 </p>
               </div>
 

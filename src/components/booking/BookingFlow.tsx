@@ -802,7 +802,7 @@ export function BookingFlow() {
                 })}
               </motion.div>
 
-              {shopSettings.loyalty_enabled && (
+              {false && shopSettings.loyalty_enabled && (
                 <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-100 bg-[#F8FAFC] px-4 py-3 text-xs text-slate-600">
                   <span className="inline-flex items-center gap-1.5 font-semibold">
                     <Award className="h-4 w-4 text-[#1D4ED8]" />
@@ -1225,8 +1225,8 @@ export function BookingFlow() {
                 </div>
               </div>
 
-              {/* Free wash loyalty reward banner (only if user actually has free wash!) */}
-              {customerLoyalty && customerLoyalty.availableFreeWashes > 0 && (
+              {/* Free wash loyalty reward disabled per shop policy */}
+              {customerLoyalty && customerLoyalty.availableFreeWashes > 0 && Boolean(0) && (
                 <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
                   <div>
                     <p className="text-sm font-bold text-emerald-900">

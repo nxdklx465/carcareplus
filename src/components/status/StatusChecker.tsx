@@ -472,10 +472,10 @@ export function StatusChecker() {
     <div className="mx-auto max-w-2xl px-4 py-8 sm:py-10">
       <div className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-          เช็กสถานะคิวและสะสมแต้ม
+          เช็กสถานะคิวล้างรถ
         </h1>
         <p className="mt-1.5 text-base text-slate-600">
-          กรอกเบอร์โทรศัพท์ที่ใช้จอง (หรือรหัสคิว เช่น CC-8824) เพื่อดูสถานะรถและแต้มสะสมแบบ Real-time
+          กรอกเบอร์โทรศัพท์ที่ใช้จอง (หรือรหัสคิว เช่น CC-8824) เพื่อดูสถานะรถและประวัติบริการแบบ Real-time
         </p>
       </div>
 
@@ -551,8 +551,8 @@ export function StatusChecker() {
         </div>
       )}
 
-      {/* Digital Loyalty Stamp Card */}
-      {searched && loyalty && shop.loyalty_enabled && (
+      {/* Digital Loyalty Stamp Card (disabled per shop policy) */}
+      {searched && loyalty && shop.loyalty_enabled && Boolean(0) && (
         <section className="mt-6 rounded-2xl border border-blue-200 bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">

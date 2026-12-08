@@ -13,7 +13,7 @@ const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/+$/, '');
 const SITE_URL = (
   process.env.NEXT_PUBLIC_SITE_URL ?? 'https://nxdklx465.github.io/carcareplus'
 ).replace(/\/+$/, '');
-const OG_IMAGE_URL = `${SITE_URL}/og-cover.png`;
+const OG_IMAGE_URL = `${SITE_URL}/og-cover-v2.png`;
 
 const LOCAL_BUSINESS_JSON_LD = {
   '@context': 'https://schema.org',

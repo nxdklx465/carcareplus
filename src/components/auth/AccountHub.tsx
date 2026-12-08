@@ -701,7 +701,7 @@ export function AccountHub() {
           animate={{ opacity: 1, y: 0 }}
           className="space-y-4"
         >
-          {loyalty && shop.loyalty_enabled && (
+          {loyalty && shop.loyalty_enabled && Boolean(0) && (
             <div className="rounded-2xl border border-blue-200 bg-white p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2 text-base font-bold text-[#0F172A]">
