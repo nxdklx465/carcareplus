@@ -19,6 +19,7 @@ import {
   Clock,
   HelpCircle,
   Loader2,
+  MessageCircle,
   Navigation,
   Phone,
   PhoneCall,
@@ -54,7 +55,7 @@ import {
 } from '@/lib/date-utils';
 import { listMemberVehicles } from '@/lib/member-store';
 import { listSavedVehicles, upsertSavedVehicle } from '@/lib/saved-vehicles';
-import { toTelHref } from '@/lib/shop-info';
+import { SHOP_INFO, toTelHref } from '@/lib/shop-info';
 import { getSupabaseSqlEditorUrl } from '@/lib/supabase';
 import {
   CAR_TYPES,
@@ -91,6 +92,7 @@ import {
 } from '../MotionPrimitives';
 import { useShop } from '../ShopProvider';
 import { BookingTicket } from './BookingTicket';
+import { PriceFaqModal } from './PriceFaqModal';
 import { PromptPayPanel } from './PromptPayPanel';
 import { ThaiCalendar } from './ThaiCalendar';
 
@@ -172,6 +174,7 @@ export function BookingFlow() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [priceFaqOpen, setPriceFaqOpen] = useState(false);
   const [welcomeBubbleVisible, setWelcomeBubbleVisible] = useState(false);
 
   const goToStep = (next: 1 | 2 | 3 | 4) => {
@@ -521,42 +524,60 @@ export function BookingFlow() {
         </div>
       )}
 
-      {/* Minimal Live Status Header (Airy, large thumb-friendly Map & Call buttons) */}
+      {/* Minimal Live Status Header (Airy, Live Queue Count + Thumb-Friendly Map / Chat / Call) */}
       <div
         id="tour-live-bar"
         className="mb-4 flex flex-col gap-2.5 rounded-2xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-xs sm:flex-row sm:items-center sm:justify-between"
       >
-        <div className="flex min-w-0 items-center gap-2">
-          <LiveRadarDot
-            colorClass={liveSnapshot?.isClosed ? 'bg-rose-500' : 'bg-emerald-500'}
-          />
-          <span className="truncate text-sm font-bold text-[#0F172A]">
-            {liveSnapshot?.isClosed
-              ? `วันนี้ร้านปิด (${liveSnapshot.closedReason || 'วันหยุด'}) • จองวันอื่นได้`
-              : liveSnapshot?.nextAvailableSlot
-                ? `เปิดอยู่ • รอบว่างเร็วสุด ${liveSnapshot.nextAvailableSlot} น.`
-                : 'เปิดให้บริการ • จองคิวออนไลน์ได้เลย'}
-          </span>
+        <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-2">
+            <LiveRadarDot
+              colorClass={liveSnapshot?.isClosed ? 'bg-rose-500' : 'bg-emerald-500'}
+            />
+            <span className="truncate text-sm font-bold text-[#0F172A]">
+              {liveSnapshot?.isClosed
+                ? `วันนี้ร้านปิด (${liveSnapshot.closedReason || 'วันหยุด'}) • จองวันอื่นได้`
+                : liveSnapshot?.nextAvailableSlot
+                  ? `เปิดอยู่ • รอบว่างเร็วสุด ${liveSnapshot.nextAvailableSlot} น.`
+                  : 'เปิดให้บริการ • จองคิวออนไลน์ได้เลย'}
+            </span>
+          </div>
+          {liveSnapshot && !liveSnapshot.isClosed && (
+            <p className="mt-0.5 pl-4 text-[11px] font-semibold text-slate-500 tabular-nums">
+              {liveSnapshot.washingCount === 0 && liveSnapshot.pendingCount === 0
+                ? 'หน้าร้านตอนนี้คิวว่าง พร้อมรับรถทันที'
+                : `หน้าร้านตอนนี้: กำลังล้าง ${liveSnapshot.washingCount} คัน • รอคิว ${liveSnapshot.pendingCount} คัน`}
+            </p>
+          )}
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:flex sm:items-center">
+        <div className="grid grid-cols-3 gap-2 sm:flex sm:shrink-0 sm:items-center">
           {shopSettings.google_maps_url && (
             <a
               href={shopSettings.google_maps_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 py-2 text-sm font-bold text-[#0F172A] hover:bg-slate-100"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs font-bold text-[#0F172A] hover:bg-slate-100 sm:text-sm"
             >
               <Navigation className="h-4 w-4 text-[#1D4ED8]" />
               <span>แผนที่</span>
             </a>
           )}
           <a
+            href={SHOP_INFO.messengerUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-[#EFF6FF] px-3 py-2 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100 sm:text-sm"
+          >
+            <MessageCircle className="h-4 w-4 text-[#1877F2]" />
+            <span>แชทเพจ</span>
+          </a>
+          <a
             href={toTelHref(shopSettings.shop_phone)}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-bold text-emerald-800 hover:bg-emerald-100 tabular-nums"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 sm:text-sm tabular-nums"
           >
             <PhoneCall className="h-4 w-4 text-emerald-600" />
-            <span>โทรหาร้าน</span>
+            <span>โทร</span>
           </a>
         </div>
       </div>
@@ -582,19 +603,32 @@ export function BookingFlow() {
               </span>
             )}
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               {!guideOpen && !welcomeBubbleVisible && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (step !== 1) goToStep(1);
-                    setGuideOpen(true);
-                  }}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
-                >
-                  <HelpCircle className="h-3.5 w-3.5" />
-                  <span>คู่มือวิธีจอง</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setPriceFaqOpen(true);
+                    }}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-slate-200 bg-[#F8FAFC] px-3 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  >
+                    <Tag className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                    <span>ราคา / FAQ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (step !== 1) goToStep(1);
+                      setGuideOpen(true);
+                    }}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
+                  >
+                    <HelpCircle className="h-3.5 w-3.5" />
+                    <span>คู่มือ</span>
+                  </button>
+                </>
               )}
               {step > 1 && (
                 <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600 tabular-nums">
@@ -1463,6 +1497,13 @@ export function BookingFlow() {
         }}
         onClose={() => setGuideOpen(false)}
         onWelcomeBubbleChange={setWelcomeBubbleVisible}
+      />
+
+      <PriceFaqModal
+        open={priceFaqOpen}
+        onClose={() => setPriceFaqOpen(false)}
+        services={services}
+        shop={shopSettings}
       />
     </div>
   );

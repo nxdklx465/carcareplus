@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import Link from 'next/link';
 import {
   Calendar,
+  CalendarPlus,
   CarFront,
   Check,
   Clock,
@@ -12,6 +13,7 @@ import {
   Download,
   Home,
   MapPin,
+  MessageCircle,
   MessageSquareText,
   Navigation,
   Phone,
@@ -20,9 +22,10 @@ import {
   Share2,
   Sparkles,
 } from 'lucide-react';
+import { buildGoogleCalendarUrl, downloadBookingIcsFile } from '@/lib/calendar-export';
 import { formatCurrency, formatPhoneDisplay, formatThaiDate } from '@/lib/date-utils';
 import { getReceiptTimeRow, getReceiptVehicleDisplay } from '@/lib/receipt-image';
-import { toTelHref } from '@/lib/shop-info';
+import { SHOP_INFO, toTelHref } from '@/lib/shop-info';
 import { downloadBookingTicketPng } from '@/lib/ticket-image';
 import {
   AnimatedCheckmark,
@@ -242,24 +245,34 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
           </div>
         </div>
 
-        <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="mt-3.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
           {shopSettings.google_maps_url && (
             <a
               href={shopSettings.google_maps_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF]"
+              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF]"
             >
               <Navigation className="h-4 w-4" />
-              <span>เปิดแผนที่นำทาง</span>
+              <span>แผนที่นำทาง</span>
             </a>
           )}
 
           <a
-            href={toTelHref(shopSettings.shop_phone)}
-            className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 py-2.5 text-sm font-semibold text-[#0F172A] transition-colors hover:bg-slate-100 tabular-nums"
+            href={SHOP_INFO.messengerUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-[#EFF6FF] px-3 py-2 text-sm font-semibold text-[#1D4ED8] transition-colors hover:bg-blue-100"
           >
-            <PhoneCall className="h-4 w-4 text-[#1D4ED8]" />
+            <MessageCircle className="h-4 w-4 text-[#1877F2]" />
+            <span>แชทเพจร้าน</span>
+          </a>
+
+          <a
+            href={toTelHref(shopSettings.shop_phone)}
+            className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-sm font-semibold text-[#0F172A] transition-colors hover:bg-slate-100 tabular-nums"
+          >
+            <PhoneCall className="h-4 w-4 text-emerald-600" />
             <span>โทร {shopSettings.shop_phone}</span>
           </a>
         </div>
@@ -327,6 +340,34 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
           <Home className="h-4 w-4 text-[#1D4ED8]" />
           <span>กลับหน้าหลัก</span>
         </button>
+      </div>
+
+      {/* 1-Tap Add to Mobile Calendar (Remind 30 mins before) */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200/80 bg-[#EFF6FF]/60 px-4 py-3">
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F172A]">
+          <CalendarPlus className="h-4 w-4 text-[#1D4ED8]" />
+          กันลืมนัด! เพิ่มลงปฏิทิน (เตือนก่อน 30 นาที):
+        </span>
+        <div className="flex items-center gap-2">
+          <a
+            href={buildGoogleCalendarUrl(booking, shopSettings)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-bold text-[#1D4ED8] border border-blue-200 hover:bg-blue-50"
+          >
+            <span>Google Calendar</span>
+          </a>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              downloadBookingIcsFile(booking, shopSettings);
+            }}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#0F172A] px-3 text-xs font-bold text-white hover:bg-slate-800"
+          >
+            <span>ปฏิทิน iPhone (.ics)</span>
+          </button>
+        </div>
       </div>
 
       {/* 1-Tap Social Share Strip */}
