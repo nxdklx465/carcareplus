@@ -437,7 +437,7 @@ export function CustomerNotificationBell() {
       </AnimatePresence>
 
       {/* Bell Button + Instagram-style Dropdown Feed */}
-      <div ref={containerRef} className="relative">
+      <div ref={containerRef} data-tour-bell="true" className="relative">
         <motion.button
           type="button"
           whileHover={{ scale: 1.07 }}

@@ -127,38 +127,12 @@ function readLocalMembers(): StoredLocalMember[] {
     const raw = window.localStorage.getItem(LOCAL_MEMBERS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed as StoredLocalMember[];
+      if (Array.isArray(parsed)) return parsed as StoredLocalMember[];
     }
   } catch {
-    // Seed default below
+    // Ignore parse error
   }
-
-  const demo: StoredLocalMember = {
-    id: 'demo-member-001',
-    full_name: 'คุณต้น (สมาชิกตัวอย่าง)',
-    phone: '0812345678',
-    email: 'demo@lekcarcare.local',
-    password_hash: hashMemberPassword('0812345678', '123456'),
-    avatar_color: '#1D4ED8',
-    created_at: new Date().toISOString(),
-  };
-  writeLocalMembers([demo]);
-  const existingVehicles = readLocalVehiclesRaw();
-  if (existingVehicles.length === 0) {
-    writeLocalVehicles([
-      {
-        id: 'demo-vehicle-001',
-        member_id: demo.id,
-        label: 'รถคันหลัก',
-        car_type: 'sedan',
-        car_model: 'Honda Civic สีขาว',
-        license_plate: 'กข 1234 นครปฐม',
-        is_default: true,
-        created_at: new Date().toISOString(),
-      },
-    ]);
-  }
-  return [demo];
+  return [];
 }
 
 function writeLocalMembers(list: StoredLocalMember[]): void {

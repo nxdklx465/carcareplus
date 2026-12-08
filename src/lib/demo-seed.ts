@@ -6,7 +6,6 @@ import type {
   ShopSettings,
   StoreAnnouncement,
 } from '@/types/booking';
-import { getTodayBangkok } from './date-utils';
 import { DEFAULT_ANNOUNCEMENT, DEFAULT_SHOP_SETTINGS } from './shop-info';
 
 export interface DemoStoreState {
@@ -182,7 +181,6 @@ export const INITIAL_SERVICES: ServicePackage[] = [
 ];
 
 export function createInitialDemoState(): DemoStoreState {
-  const today = getTodayBangkok();
   const nowIso = new Date().toISOString();
 
   return {
@@ -201,58 +199,6 @@ export function createInitialDemoState(): DemoStoreState {
     },
     closed_dates: [],
     gallery_items: [],
-    bookings: [
-      {
-        id: 'demo-booking-1',
-        booking_code: 'CC-DEMO-001',
-        customer_name: 'คุณต้น',
-        customer_phone: '0812345678',
-        license_plate: 'กข 1234 นครปฐม',
-        car_type: 'sedan',
-        service_id: 'wash-wax',
-        service_name: 'ล้างสี - ดูดฝุ่น + เคลือบสี',
-        total_price: 420,
-        duration_minutes: 60,
-        booking_date: today,
-        time_slot: '09:30',
-        status: 'completed',
-        created_at: nowIso,
-        updated_at: nowIso,
-      },
-      {
-        id: 'demo-booking-2',
-        booking_code: 'CC-DEMO-002',
-        customer_name: 'คุณเมย์',
-        customer_phone: '0898765432',
-        license_plate: 'ขค 5678 นครปฐม',
-        car_type: 'suv',
-        service_id: 'full-detailing',
-        service_name: 'แพ็กเกจดูแลครบวงจร',
-        total_price: 1050,
-        duration_minutes: 120,
-        booking_date: today,
-        time_slot: '10:30',
-        status: 'washing',
-        created_at: nowIso,
-        updated_at: nowIso,
-      },
-      {
-        id: 'demo-booking-3',
-        booking_code: 'CC-DEMO-003',
-        customer_name: 'คุณบอย',
-        customer_phone: '0812345678',
-        license_plate: '1กง 9900',
-        car_type: 'eco',
-        service_id: 'acc-headlight-polish',
-        service_name: 'ขัดโคมไฟหน้า + เคลือบใส',
-        total_price: 500,
-        duration_minutes: 60,
-        booking_date: today,
-        time_slot: '13:30',
-        status: 'pending',
-        created_at: nowIso,
-        updated_at: nowIso,
-      },
-    ],
+    bookings: [],
   };
 }

@@ -50,6 +50,7 @@ export function MobileBottomNav() {
             <Link
               key={item.href}
               href={item.href}
+              data-tour-status={item.href === '/status' ? 'true' : undefined}
               className="relative flex min-h-[54px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1.5 text-center transition-colors active:scale-95"
             >
               {item.active && (

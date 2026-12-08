@@ -77,6 +77,7 @@ export function Navbar() {
                 <Link
                   key={item.href}
                   href={item.href}
+                  data-tour-status={item.href === '/status' ? 'true' : undefined}
                   className={`relative inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold transition-colors ${
                     item.active ? 'text-[#1D4ED8]' : 'text-slate-600 hover:text-[#0F172A]'
                   }`}

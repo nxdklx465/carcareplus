@@ -414,29 +414,7 @@ VALUES
   )
 ON CONFLICT (id) DO NOTHING;
 
--- ข้อมูลตัวอย่างรายการจองของวันนี้ (อิงเวลาประเทศไทย) เพื่อทดสอบหน้า /status และ /admin
-INSERT INTO public.bookings (
-  booking_code, customer_name, customer_phone, license_plate,
-  car_type, service_id, service_ids, service_name, total_price, duration_minutes,
-  booking_date, time_slot, status
-)
-VALUES
-  (
-    'CC-DEMO-001', 'คุณต้น', '0812345678', 'กข 1234 นครปฐม',
-    'sedan', 'wash-wax', '["wash-wax"]'::jsonb, 'ล้างสี - ดูดฝุ่น + เคลือบสี', 420, 60,
-    (NOW() AT TIME ZONE 'Asia/Bangkok')::date, '09:30', 'completed'
-  ),
-  (
-    'CC-DEMO-002', 'คุณเมย์', '0898765432', 'ขค 5678 นครปฐม',
-    'suv', 'full-detailing', '["full-detailing"]'::jsonb, 'แพ็กเกจดูแลครบวงจร', 1050, 120,
-    (NOW() AT TIME ZONE 'Asia/Bangkok')::date, '10:30', 'washing'
-  ),
-  (
-    'CC-DEMO-003', 'คุณบอย', '0812345678', '1กง 9900',
-    'eco', 'acc-headlight-polish', '["acc-headlight-polish"]'::jsonb, 'ขัดโคมไฟหน้า + เคลือบใส', 500, 60,
-    (NOW() AT TIME ZONE 'Asia/Bangkok')::date, '13:30', 'pending'
-  )
-ON CONFLICT (booking_code) DO NOTHING;
+-- พร้อมเปิดใช้งานจริง (ไม่มีข้อมูลรายการจองตัวอย่าง)
 
 -- ============================================================================
 -- 7) ตารางบัญชีสมาชิก (member_accounts) และโรงรถส่วนตัว (member_vehicles)
@@ -496,22 +474,7 @@ CREATE POLICY "Allow owner manage member_vehicles"
   ON public.member_vehicles FOR ALL TO authenticated
   USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
 
--- บัญชีสมาชิกตัวอย่างสำหรับทดสอบเข้าสู่ระบบ (เบอร์: 0812345678 / รหัสผ่าน: 123456)
-INSERT INTO public.member_accounts (full_name, phone, email, password_hash, avatar_color)
-VALUES (
-  'คุณต้น (สมาชิกตัวอย่าง)',
-  '0812345678',
-  'demo@lekcarcare.local',
-  '2a4d32d613178eb387b59e3f0ca4db4311181a6efac3c46a72d38eaf18d093f7',
-  '#1D4ED8'
-)
-ON CONFLICT (phone) DO NOTHING;
-
-INSERT INTO public.member_vehicles (member_id, label, car_type, car_model, license_plate, is_default)
-SELECT m.id, 'รถคันหลัก', 'sedan', 'Honda Civic สีขาว', 'กข 1234 นครปฐม', true
-FROM public.member_accounts m
-WHERE m.phone = '0812345678'
-  AND NOT EXISTS (SELECT 1 FROM public.member_vehicles v WHERE v.member_id = m.id);
+-- พร้อมเปิดใช้งานจริง (ไม่มีบัญชีสมาชิกและรถตัวอย่าง)
 
 -- ============================================================================
 -- 8) ตารางประวัติ Log กันโกง (audit_logs - บันทึกอย่างเดียว แก้ไข/ลบไม่ได้)
@@ -833,11 +796,7 @@ CREATE POLICY "Allow owner manage shop_staff"
   ON public.shop_staff FOR ALL TO authenticated
   USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
 
-INSERT INTO public.shop_staff (name, role, commission_rate, is_active)
-VALUES
-  ('ช่างเล็ก', 'หัวหน้าช่าง / ประดับยนต์', 15, true),
-  ('ช่างต้น', 'ช่างล้าง-เคลือบสี', 10, true)
-ON CONFLICT (name) DO NOTHING;
+-- พร้อมเพิ่มรายชื่อช่างจริงได้เองจากหน้า /admin > แท็บ ช่าง & รีวิว
 
 -- ============================================================================
 -- 13) ตารางรีวิวและให้คะแนนจากลูกค้า (booking_reviews)
@@ -1459,3 +1418,15 @@ GRANT EXECUTE ON FUNCTION public.member_list_vehicles(UUID, TEXT) TO anon, authe
 GRANT EXECUTE ON FUNCTION public.member_add_vehicle(UUID, TEXT, TEXT, TEXT, TEXT, TEXT, BOOLEAN) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.member_delete_vehicle(UUID, TEXT, UUID) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.member_set_default_vehicle(UUID, TEXT, UUID) TO anon, authenticated;
+
+
+-- ============================================================================
+-- 16) ล้างข้อมูลตัวอย่าง / ข้อมูลทดสอบทั้งหมดออกเพื่อเปิดใช้งานจริง (Production Ready)
+-- (ลบเฉพาะข้อมูล Demo ที่ระบบสร้างไว้ทดสอบ ไม่ลบข้อมูลลูกค้าจริงหรือแพ็กเกจบริการ)
+-- ============================================================================
+DELETE FROM public.bookings WHERE booking_code LIKE 'CC-DEMO-%';
+DELETE FROM public.booking_reviews WHERE booking_code LIKE 'CC-DEMO-%';
+DELETE FROM public.member_accounts
+WHERE lower(email) = 'demo@lekcarcare.local'
+   OR (phone = '0812345678' AND full_name LIKE '%ตัวอย่าง%');
+DELETE FROM public.shop_staff WHERE name IN ('ช่างเล็ก', 'ช่างต้น');

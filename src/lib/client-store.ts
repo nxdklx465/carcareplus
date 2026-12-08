@@ -355,8 +355,8 @@ function normalizeShopSettingsRow(row: Record<string, unknown> | null | undefine
     slip_verify_enabled: Boolean(row.slip_verify_enabled ?? false),
     slip_verify_provider:
       row.slip_verify_provider === 'slipok' ||
-      row.slip_verify_provider === 'easyslip' ||
-      row.slip_verify_provider === 'custom'
+        row.slip_verify_provider === 'easyslip' ||
+        row.slip_verify_provider === 'custom'
         ? (row.slip_verify_provider as SlipVerifyProvider)
         : 'local',
     slip_verify_endpoint: String(row.slip_verify_endpoint ?? ''),
@@ -908,7 +908,7 @@ export async function updateShopSettings(
         },
         { onConflict: 'id' },
       )
-      .then(() => {}, () => {});
+      .then(() => { }, () => { });
 
     const { data, error } = await supabase
       .from('shop_settings')
@@ -2797,38 +2797,17 @@ export async function deleteShopExpense(id: string): Promise<void> {
 
 const LOCAL_STAFF_KEY = 'lek_carcare_local_staff_v1';
 
-const DEFAULT_STAFF_LIST: ShopStaff[] = [
-  {
-    id: 'staff-lek',
-    name: 'ช่างเล็ก',
-    role: 'หัวหน้าช่าง / ประดับยนต์',
-    phone: '',
-    commission_rate: 15,
-    is_active: true,
-    created_at: new Date().toISOString(),
-  },
-  {
-    id: 'staff-ton',
-    name: 'ช่างต้น',
-    role: 'ช่างล้าง-เคลือบสี',
-    phone: '',
-    commission_rate: 10,
-    is_active: true,
-    created_at: new Date().toISOString(),
-  },
-];
+const DEFAULT_STAFF_LIST: ShopStaff[] = [];
 
 function readLocalStaff(): ShopStaff[] {
-  if (typeof window === 'undefined') return [...DEFAULT_STAFF_LIST];
+  if (typeof window === 'undefined') return [];
   try {
     const raw = window.localStorage.getItem(LOCAL_STAFF_KEY);
-    if (!raw) return [...DEFAULT_STAFF_LIST];
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0
-      ? (parsed as ShopStaff[])
-      : [...DEFAULT_STAFF_LIST];
+    return Array.isArray(parsed) ? (parsed as ShopStaff[]) : [];
   } catch {
-    return [...DEFAULT_STAFF_LIST];
+    return [];
   }
 }
 
@@ -2948,40 +2927,17 @@ export async function deleteShopStaff(id: string): Promise<void> {
 
 const LOCAL_REVIEWS_KEY = 'lek_carcare_local_reviews_v1';
 
-const DEFAULT_REVIEWS: BookingReview[] = [
-  {
-    id: 'rev-demo-1',
-    booking_code: 'CC-DEMO-001',
-    customer_name: 'คุณต้น',
-    car_model: 'Honda Civic สีขาว',
-    service_name: 'ล้างสี - ดูดฝุ่น + เคลือบสี',
-    rating: 5,
-    comment: 'งานละเอียดมากครับ เคลือบสีเงาฉ่ำ รถสะอาดทั้งภายนอกภายใน ตรงเวลาสุดๆ',
-    is_published: true,
-    created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
-  },
-  {
-    id: 'rev-demo-2',
-    booking_code: 'CC-DEMO-002',
-    customer_name: 'คุณเมย์',
-    car_model: 'Honda CR-V',
-    service_name: 'แพ็กเกจดูแลครบวงจร',
-    rating: 5,
-    comment: 'จองคิวออนไลน์สะดวกมาก ไม่ต้องรอนาน ช่างดูแลรถดีมากค่ะ',
-    is_published: true,
-    created_at: new Date(Date.now() - 86400000 * 5).toISOString(),
-  },
-];
+const DEFAULT_REVIEWS: BookingReview[] = [];
 
 function readLocalReviews(): BookingReview[] {
-  if (typeof window === 'undefined') return [...DEFAULT_REVIEWS];
+  if (typeof window === 'undefined') return [];
   try {
     const raw = window.localStorage.getItem(LOCAL_REVIEWS_KEY);
-    if (!raw) return [...DEFAULT_REVIEWS];
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as BookingReview[]) : [...DEFAULT_REVIEWS];
+    return Array.isArray(parsed) ? (parsed as BookingReview[]) : [];
   } catch {
-    return [...DEFAULT_REVIEWS];
+    return [];
   }
 }
 

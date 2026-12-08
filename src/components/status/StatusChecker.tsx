@@ -459,7 +459,7 @@ export function StatusChecker() {
           เช็กสถานะคิวและสะสมแต้ม
         </h1>
         <p className="mt-1.5 text-base text-slate-600">
-          กรอกเบอร์โทรศัพท์ที่ใช้จอง (หรือรหัสคิว เช่น CC-DEMO-002) เพื่อดูสถานะรถและแต้มสะสมแบบ Real-time
+          กรอกเบอร์โทรศัพท์ที่ใช้จอง (หรือรหัสคิว เช่น CC-8824) เพื่อดูสถานะรถและแต้มสะสมแบบ Real-time
         </p>
       </div>
 
@@ -519,30 +519,6 @@ export function StatusChecker() {
             ))}
           </div>
         )}
-
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          <span>ทดลองค้นหาด้วยเบอร์ตัวอย่าง:</span>
-          <button
-            type="button"
-            onClick={() => {
-              setQueryInput('0812345678');
-              void runSearch('0812345678');
-            }}
-            className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 font-semibold text-[#1D4ED8] hover:bg-blue-50 tabular-nums"
-          >
-            0812345678
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setQueryInput('0898765432');
-              void runSearch('0898765432');
-            }}
-            className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 font-semibold text-[#1D4ED8] hover:bg-blue-50 tabular-nums"
-          >
-            0898765432
-          </button>
-        </div>
       </form>
 
       {noticeMsg && (

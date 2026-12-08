@@ -88,6 +88,7 @@ import {
 } from '@/types/booking';
 import { AnnouncementBanner } from '../AnnouncementBanner';
 import { useAuth } from '../AuthProvider';
+import { BookingSpotlightTour } from '../BookingSpotlightTour';
 import { AnimatedCounter, LiveRadarDot, SpecularSheen } from '../MotionPrimitives';
 import { useShop } from '../ShopProvider';
 import { BookingTicket } from './BookingTicket';
@@ -632,11 +633,14 @@ export function BookingFlow() {
 
               <button
                 type="button"
-                onClick={() => setShowHowToGuide((v) => !v)}
+                onClick={() => {
+                  setStep(1);
+                  setShowHowToGuide(true);
+                }}
                 className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-blue-400/40 bg-blue-500/15 px-4 py-2.5 text-sm font-bold text-blue-100 transition-colors hover:bg-blue-500/25"
               >
                 <HelpCircle className="h-4 w-4 text-blue-300" />
-                <span>{showHowToGuide ? 'ซ่อนวิธีจอง' : 'วิธีจอง (ดู 10 วิ)'}</span>
+                <span>สอนวิธีจอง (จับมือทำ)</span>
               </button>
 
               {shopSettings.google_maps_url && (
@@ -659,40 +663,10 @@ export function BookingFlow() {
                 <span>{shopSettings.shop_phone}</span>
               </a>
             </div>
-
-            <AnimatePresence>
-              {showHowToGuide && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  className="relative z-10 mt-4 overflow-hidden"
-                >
-                  <div className="grid grid-cols-2 gap-2 rounded-2xl border border-white/15 bg-white/10 p-3 text-xs text-slate-100 backdrop-blur-xs">
-                    <div className="rounded-xl bg-black/20 p-2.5">
-                      <span className="font-bold text-blue-300">1. แตะรูปรถ</span>
-                      <p className="mt-0.5 text-[11px] text-slate-300">เลือกขนาดรถ ระบบพาไปหน้าถัดไปให้เอง</p>
-                    </div>
-                    <div className="rounded-xl bg-black/20 p-2.5">
-                      <span className="font-bold text-blue-300">2. แตะบริการ</span>
-                      <p className="mt-0.5 text-[11px] text-slate-300">เลือกบริการที่อยากทำ แล้วกดปุ่ม “ถัดไป”</p>
-                    </div>
-                    <div className="rounded-xl bg-black/20 p-2.5">
-                      <span className="font-bold text-blue-300">3. แตะเวลาว่าง</span>
-                      <p className="mt-0.5 text-[11px] text-slate-300">เลือกวันที่และรอบสีเขียวที่ว่างอยู่</p>
-                    </div>
-                    <div className="rounded-xl bg-black/20 p-2.5">
-                      <span className="font-bold text-emerald-300">4. กรอกชื่อ-เบอร์</span>
-                      <p className="mt-0.5 text-[11px] text-slate-300">กดยืนยัน รับบัตรคิวทันที ไม่ต้องมัดจำ</p>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
           </div>
 
           {/* Right: Real-Time Shop Live Bay Status Board */}
-          <div className="flex flex-col justify-between bg-white p-6 lg:col-span-5">
+          <div id="tour-live-status" className="flex flex-col justify-between bg-white p-6 lg:col-span-5">
             <div>
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -864,12 +838,6 @@ export function BookingFlow() {
               className="h-full rounded-full bg-[#1D4ED8]"
             />
           </div>
-          <div className="mt-3 rounded-xl border border-blue-200/80 bg-[#EFF6FF] px-3.5 py-2.5 text-xs font-bold text-[#1D4ED8] sm:text-sm">
-            {step === 1 && '👆 ขั้นที่ 1/4: แตะเลือกรถของคุณด้านล่าง (ระบบจะพาไปเลือกบริการให้อัตโนมัติ)'}
-            {step === 2 && '👆 ขั้นที่ 2/4: แตะเลือกบริการที่ต้องการ (เลือกได้หลายอย่าง) แล้วกดปุ่ม “ถัดไป” สีน้ำเงินด้านล่าง'}
-            {step === 3 && '👆 ขั้นที่ 3/4: แตะเลือกวันที่ และแตะเวลาที่ขึ้นสีเขียวว่า “ว่าง” เพื่อไปต่อทันที'}
-            {step === 4 && '👆 ขั้นที่ 4/4: กรอกชื่อและเบอร์โทร แล้วกด “ยืนยันคิว” เสร็จเรียบร้อย!'}
-          </div>
         </div>
 
         {/* Error Banner */}
@@ -1031,13 +999,13 @@ export function BookingFlow() {
             )}
 
             {/* Car Type Interactive Cards */}
-            <section className="space-y-4">
+            <section id="tour-car-grid" className="space-y-4">
               <div>
                 <h2 className="text-lg font-bold text-[#0F172A] sm:text-xl">
                   1. เลือกประเภทรถของคุณ
                 </h2>
                 <p className="mt-0.5 text-sm text-slate-500">
-                  ราคาบริการล้างรถและประดับยนต์จะคำนวณตามขนาดรถของคุณโดยอัตโนมัติ
+                  แตะเลือกรถด้านล่าง ระบบจะคำนวณราคาและพาไปหน้าเลือกบริการให้ทันที
                 </p>
               </div>
 
@@ -1068,7 +1036,7 @@ export function BookingFlow() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <h3 className="text-base font-bold text-[#0F172A]">{item.label}</h3>
-                          {isSelected && (
+                          {isSelected ? (
                             <motion.span
                               initial={{ scale: 0 }}
                               animate={{ scale: 1 }}
@@ -1077,6 +1045,11 @@ export function BookingFlow() {
                             >
                               <Check className="h-3.5 w-3.5" />
                             </motion.span>
+                          ) : (
+                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8]">
+                              แตะเลือก
+                              <ArrowRight className="h-3 w-3" />
+                            </span>
                           )}
                         </div>
                         <p className="mt-1 text-sm text-slate-600">{item.subtitle}</p>
@@ -2062,6 +2035,15 @@ export function BookingFlow() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <BookingSpotlightTour
+        open={showHowToGuide}
+        onOpen={() => {
+          setStep(1);
+          setShowHowToGuide(true);
+        }}
+        onClose={() => setShowHowToGuide(false)}
+      />
     </div>
   );
 }

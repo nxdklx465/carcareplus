@@ -243,22 +243,6 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
     }
   };
 
-  const handleDemoLogin = async () => {
-    setErrorMsg(null);
-    setLoginIdentifier('0812345678');
-    setPassword('123456');
-    setSubmitting(true);
-    try {
-      const member = await loginMember('0812345678', '123456');
-      setSuccessMsg(`เข้าสู่ระบบด้วยบัญชีตัวอย่าง: ${member.full_name}`);
-      setTimeout(() => router.push(redirectTo), 320);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'เข้าสู่ระบบไม่สำเร็จ');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   return (
     <div className="mx-auto max-w-lg px-4 py-7 sm:py-10">
       <motion.div
@@ -551,22 +535,6 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                     <span>เข้าสู่ระบบทันที</span>
                   </motion.button>
                 </form>
-
-                <div className="mt-4 rounded-2xl border border-blue-100 bg-[#EFF6FF]/70 p-3.5">
-                  <p className="text-xs font-semibold text-slate-600">
-                    อยากลองใช้งานระบบสมาชิกทันที? กดปุ่มด้านล่างได้เลย:
-                  </p>
-                  <motion.button
-                    whileTap={{ scale: 0.98 }}
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => void handleDemoLogin()}
-                    className="mt-2 inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 py-2 text-xs font-bold text-[#1D4ED8] transition-colors hover:bg-blue-50"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>เข้าสู่ระบบบัญชีตัวอย่าง (081-234-5678 / 123456)</span>
-                  </motion.button>
-                </div>
               </motion.div>
             )}
 
