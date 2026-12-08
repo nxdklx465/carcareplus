@@ -31,7 +31,7 @@ export function buildGoogleCalendarUrl(booking: Booking, shop: PublicShopSetting
   const end = toUtcCalendarStamp(
     booking.booking_date,
     booking.time_slot,
-    Math.max(30, booking.duration_minutes || 45),
+    Math.max(30, booking.duration_minutes || 60),
   );
   const title = `นัดล้างรถ: ${booking.service_name} (${shop.shop_name})`;
   const details = [
@@ -66,7 +66,7 @@ export function downloadBookingIcsFile(booking: Booking, shop: PublicShopSetting
   const end = toUtcCalendarStamp(
     booking.booking_date,
     booking.time_slot,
-    Math.max(30, booking.duration_minutes || 45),
+    Math.max(30, booking.duration_minutes || 60),
   );
   const nowStamp = new Date()
     .toISOString()

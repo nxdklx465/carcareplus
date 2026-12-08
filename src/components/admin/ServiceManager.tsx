@@ -50,7 +50,7 @@ const EMPTY_FORM: ServiceFormState = {
   category: 'carcare',
   name: '',
   description: '',
-  duration_minutes: 45,
+  duration_minutes: 60,
   featuresText: '',
   price_eco: 200,
   price_sedan: 250,
