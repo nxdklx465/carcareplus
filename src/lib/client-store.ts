@@ -878,7 +878,7 @@ export type ShopSettingsUpdateInput = Partial<Omit<ShopSettings, 'id' | 'updated
 export async function updateShopSettings(
   patch: ShopSettingsUpdateInput,
 ): Promise<PublicShopSettings> {
-  const current = await getShopSettings();
+  const current = await getAdminShopSettings();
   const next: ShopSettings = { ...current };
 
   if (patch.shop_name !== undefined) {
@@ -1008,6 +1008,8 @@ export async function updateShopSettings(
     const {
       admin_pin: _ignoredPin,
       updated_at: _ignoredTs,
+      telegram_bot_token: _tbt,
+      telegram_chat_id: _tci,
       vapid_public_key: _vpub,
       vapid_private_key: _vpriv,
       vapid_subject: _vsub,
@@ -1019,6 +1021,8 @@ export async function updateShopSettings(
     } = next;
     void _ignoredPin;
     void _ignoredTs;
+    void _tbt;
+    void _tci;
     void _vpub;
     void _vpriv;
     void _vsub;
@@ -1027,47 +1031,61 @@ export async function updateShopSettings(
     void _svep;
     void _svak;
 
-    // Persist secrets in owner-only shop_secrets table (non-fatal if table not yet migrated)
-    void supabase
-      .from('shop_secrets')
-      .upsert(
-        {
-          id: 1,
-          telegram_enabled: Boolean(next.telegram_enabled),
-          telegram_bot_token: next.telegram_bot_token ?? '',
-          telegram_chat_id: next.telegram_chat_id ?? '',
-          vapid_public_key: next.vapid_public_key ?? next.web_push_public_key ?? '',
-          vapid_private_key: next.vapid_private_key ?? '',
-          vapid_subject: next.vapid_subject ?? 'mailto:admin@carcare.local',
-          slip_verify_enabled: Boolean(next.slip_verify_enabled),
-          slip_verify_provider: next.slip_verify_provider ?? 'local',
-          slip_verify_endpoint: next.slip_verify_endpoint ?? '',
-          slip_verify_api_key: next.slip_verify_api_key ?? '',
-        },
-        { onConflict: 'id' },
-      )
-      .then(
-        async (res) => {
-          if (res.error && isMissingColumnError(res.error)) {
-            await supabase
-              .from('shop_secrets')
-              .upsert(
-                {
-                  id: 1,
-                  telegram_enabled: Boolean(next.telegram_enabled),
-                  telegram_bot_token: next.telegram_bot_token ?? '',
-                  telegram_chat_id: next.telegram_chat_id ?? '',
-                  slip_verify_enabled: Boolean(next.slip_verify_enabled),
-                  slip_verify_provider: next.slip_verify_provider ?? 'local',
-                  slip_verify_endpoint: next.slip_verify_endpoint ?? '',
-                  slip_verify_api_key: next.slip_verify_api_key ?? '',
-                },
-                { onConflict: 'id' },
-              );
-          }
-        },
-        () => { },
-      );
+    const hasSecretPatch =
+      patch.telegram_enabled !== undefined ||
+      patch.telegram_bot_token !== undefined ||
+      patch.telegram_chat_id !== undefined ||
+      patch.vapid_public_key !== undefined ||
+      patch.vapid_private_key !== undefined ||
+      patch.vapid_subject !== undefined ||
+      patch.slip_verify_enabled !== undefined ||
+      patch.slip_verify_provider !== undefined ||
+      patch.slip_verify_endpoint !== undefined ||
+      patch.slip_verify_api_key !== undefined;
+
+    // Only write shop_secrets when secret fields were explicitly updated (never overwrite on hours/info saves!)
+    if (hasSecretPatch) {
+      await supabase
+        .from('shop_secrets')
+        .upsert(
+          {
+            id: 1,
+            telegram_enabled: Boolean(next.telegram_enabled),
+            telegram_bot_token: next.telegram_bot_token ?? '',
+            telegram_chat_id: next.telegram_chat_id ?? '',
+            vapid_public_key: next.vapid_public_key ?? next.web_push_public_key ?? '',
+            vapid_private_key: next.vapid_private_key ?? '',
+            vapid_subject: next.vapid_subject ?? 'mailto:admin@carcare.local',
+            slip_verify_enabled: Boolean(next.slip_verify_enabled),
+            slip_verify_provider: next.slip_verify_provider ?? 'local',
+            slip_verify_endpoint: next.slip_verify_endpoint ?? '',
+            slip_verify_api_key: next.slip_verify_api_key ?? '',
+          },
+          { onConflict: 'id' },
+        )
+        .then(
+          async (res) => {
+            if (res.error && isMissingColumnError(res.error)) {
+              await supabase
+                .from('shop_secrets')
+                .upsert(
+                  {
+                    id: 1,
+                    telegram_enabled: Boolean(next.telegram_enabled),
+                    telegram_bot_token: next.telegram_bot_token ?? '',
+                    telegram_chat_id: next.telegram_chat_id ?? '',
+                    slip_verify_enabled: Boolean(next.slip_verify_enabled),
+                    slip_verify_provider: next.slip_verify_provider ?? 'local',
+                    slip_verify_endpoint: next.slip_verify_endpoint ?? '',
+                    slip_verify_api_key: next.slip_verify_api_key ?? '',
+                  },
+                  { onConflict: 'id' },
+                );
+            }
+          },
+          () => { },
+        );
+    }
 
     const { data, error } = await supabase
       .from('shop_settings')
@@ -1101,8 +1119,8 @@ export async function updateShopSettings(
           promptpay_id: _pid,
           promptpay_name: _pnm,
           telegram_enabled: _te,
-          telegram_bot_token: _tt,
-          telegram_chat_id: _tc,
+          web_push_public_key: _wp,
+          max_bookings_per_day: _mb,
           ...legacyPayload
         } = upsertPayload;
         void _le;
@@ -1111,8 +1129,8 @@ export async function updateShopSettings(
         void _pid;
         void _pnm;
         void _te;
-        void _tt;
-        void _tc;
+        void _wp;
+        void _mb;
 
         const retry = await supabase
           .from('shop_settings')
