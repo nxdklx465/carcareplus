@@ -1378,3 +1378,127 @@ export async function completeGoogleMemberRegistration(input: {
 
   throw new Error('ระบบยังไม่ได้เชื่อมต่อ Supabase');
 }
+
+/**
+ * Step 1 of Free Member Password Reset: sends an Email OTP via Supabase Auth
+ * using an isolated ephemeral client (never disturbs owner /admin session).
+ */
+export async function sendMemberPasswordResetOtp(emailInput: string): Promise<void> {
+  const cleanEmail = emailInput.trim().toLowerCase();
+  if (!isValidEmail(cleanEmail)) {
+    throw new Error('กรุณากรอกอีเมลที่ใช้สมัครสมาชิกให้ถูกต้อง');
+  }
+
+  if (!isSupabaseConfigured()) {
+    const localList = readLocalMembers();
+    const exists = localList.some((m) => m.email.toLowerCase() === cleanEmail);
+    if (!exists) {
+      throw new Error('ไม่พบบัญชีสมาชิกที่ใช้อีเมลนี้ในโหมดทดสอบ');
+    }
+    return;
+  }
+
+  const sb = getEphemeralAuthClient();
+  const { error } = await sb.auth.signInWithOtp({
+    email: cleanEmail,
+    options: { shouldCreateUser: true },
+  });
+
+  if (error) {
+    const msg = error.message.toLowerCase();
+    if (msg.includes('rate limit') || msg.includes('429')) {
+      throw new Error(
+        'ระบบส่งอีเมลฟรีของ Supabase ถึงโควตาชั่วคราว (2 ฉบับ/ชม.) แนะนำเข้าสู่ระบบด้วยปุ่ม Google ด้านบนแทน หรือรอสักครู่ครับ',
+      );
+    }
+    throw new Error(`ส่งรหัส OTP ไม่สำเร็จ: ${error.message}`);
+  }
+}
+
+/**
+ * Step 2 of Free Member Password Reset: verifies the Email OTP and invokes
+ * `member_reset_password_by_email` RPC to update the member's password securely.
+ */
+export async function completeMemberPasswordResetWithOtp(
+  emailInput: string,
+  otpCode: string,
+  newPassword: string,
+): Promise<MemberAccount> {
+  const cleanEmail = emailInput.trim().toLowerCase();
+  const token = otpCode.replace(/\s+/g, '').trim();
+  const cleanPass = newPassword.trim();
+
+  if (!isValidEmail(cleanEmail)) {
+    throw new Error('กรุณากรอกอีเมลให้ถูกต้อง');
+  }
+  if (token.length < 6) {
+    throw new Error('กรุณากรอกรหัส OTP 6 หลักจากอีเมลให้ครบถ้วน');
+  }
+  if (cleanPass.length < 4) {
+    throw new Error('กรุณาตั้งรหัสผ่านใหม่อย่างน้อย 4 ตัวอักษร');
+  }
+
+  if (!isSupabaseConfigured()) {
+    const localList = readLocalMembers();
+    const idx = localList.findIndex((m) => m.email.toLowerCase() === cleanEmail);
+    if (idx < 0) throw new Error('ไม่พบบัญชีสมาชิกที่ใช้อีเมลนี้');
+    localList[idx] = {
+      ...localList[idx],
+      password_hash: hashMemberPassword(localList[idx].phone, cleanPass),
+      email_verified: true,
+    };
+    writeLocalMembers(localList);
+    const pub = toPublicMember(localList[idx] as unknown as Record<string, unknown>);
+    setMemberSession(pub);
+    return pub;
+  }
+
+  const sb = getEphemeralAuthClient();
+  let verified = false;
+  let lastErr: string | null = null;
+
+  for (const otpType of ['email', 'magiclink', 'signup'] as const) {
+    const { data, error } = await sb.auth.verifyOtp({
+      email: cleanEmail,
+      token,
+      type: otpType,
+    });
+    if (!error && data.session) {
+      verified = true;
+      break;
+    }
+    if (error) lastErr = error.message;
+  }
+
+  if (!verified) {
+    throw new Error(
+      lastErr?.toLowerCase().includes('expired')
+        ? 'รหัส OTP หมดอายุแล้ว กรุณากดส่งรหัสใหม่อีกครั้ง'
+        : 'รหัส OTP ไม่ถูกต้อง กรุณาตรวจสอบตัวเลข 6 หลักจากอีเมลล่าสุด',
+    );
+  }
+
+  const { data: updated, error: rpcErr } = await sb.rpc('member_reset_password_by_email', {
+    p_new_password: cleanPass,
+  });
+
+  await sb.auth.signOut().catch(() => {});
+
+  if (rpcErr || !updated) {
+    if (rpcErr && String(rpcErr.message ?? '').includes('member_reset_password_by_email')) {
+      throw new Error('กรุณาให้เจ้าของร้านรัน SQL อัปเกรด Section 18 ก่อนใช้งานรีเซ็ตรหัสผ่าน หรือใช้ปุ่มเข้าสู่ระบบด้วย Google แทน');
+    }
+    throw new Error(rpcErr?.message || 'รีเซ็ตรหัสผ่านไม่สำเร็จ กรุณาตรวจสอบว่าอีเมลนี้สมัครสมาชิกไว้แล้ว');
+  }
+
+  const member = toPublicMember(updated as Record<string, unknown>);
+  setMemberSession(member);
+  void recordAuditLog({
+    category: 'security',
+    action: 'member_password_reset',
+    actor: member.full_name,
+    targetRef: member.phone,
+    summary: `สมาชิกรีเซ็ตรหัสผ่านผ่าน Email OTP (${member.email})`,
+  });
+  return member;
+}

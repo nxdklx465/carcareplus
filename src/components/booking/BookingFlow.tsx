@@ -36,7 +36,6 @@ import {
   findBookingsByPhoneOrCode,
   getAnnouncement,
   getDailyAvailability,
-  getLoyaltySummaryByPhone,
   getTodayLiveSnapshot,
   isSupabaseSchemaReady,
   listActiveServices,
@@ -45,6 +44,7 @@ import {
   subscribeBookingsRealtime,
   validatePromoCode,
 } from '@/lib/client-store';
+import { lookupCustomerWashPasses } from '@/lib/ops-store';
 import {
   addDays,
   formatCurrency,
@@ -67,7 +67,6 @@ import {
   type ClosedDate,
   type DailyAvailability,
   type GalleryItem,
-  type LoyaltySummary,
   type MemberVehicle,
   type PaymentMethod,
   type SavedVehicle,
@@ -75,6 +74,7 @@ import {
   type ServicePackage,
   type StoreAnnouncement,
   type TodayLiveSnapshot,
+  type WashPass,
 } from '@/types/booking';
 import { AnnouncementBanner } from '../AnnouncementBanner';
 import { useAuth } from '../AuthProvider';
@@ -160,15 +160,15 @@ export function BookingFlow() {
   const [customerNote, setCustomerNote] = useState('');
   const [showOptionalDetails, setShowOptionalDetails] = useState(false);
 
-  // Payment, Promo & Loyalty
+  // Payment, Promo & Wash Pass
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [paymentSlipData, setPaymentSlipData] = useState('');
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<{ code: string; discount: number; description: string } | null>(null);
   const [promoError, setPromoError] = useState<string | null>(null);
   const [promoLoading, setPromoLoading] = useState(false);
-  const [customerLoyalty, setCustomerLoyalty] = useState<LoyaltySummary | null>(null);
-  const [redeemFreeWash, setRedeemFreeWash] = useState(false);
+  const [customerPasses, setCustomerPasses] = useState<WashPass[]>([]);
+  const [selectedWashPassId, setSelectedWashPassId] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -256,19 +256,31 @@ export function BookingFlow() {
     return () => unsub();
   }, []);
 
-  // Load loyalty balance on Step 4
+  // Load active Wash Passes for customer phone on Step 4
   useEffect(() => {
     const cleanPhone = normalizePhone(customerPhone);
     if (step !== 4 || !isValidThaiPhone(cleanPhone)) {
-      setCustomerLoyalty(null);
+      setCustomerPasses([]);
+      setSelectedWashPassId(null);
       return;
     }
     let active = true;
-    void getLoyaltySummaryByPhone(cleanPhone)
-      .then((summary) => {
-        if (active) setCustomerLoyalty(summary);
+    const todayStr = getTodayBangkok();
+    void lookupCustomerWashPasses(cleanPhone)
+      .then((passes) => {
+        if (!active) return;
+        const usable = passes.filter(
+          (p) =>
+            p.is_active &&
+            p.used_credits < p.total_credits &&
+            (!p.expires_at || p.expires_at >= todayStr),
+        );
+        setCustomerPasses(usable);
+        setSelectedWashPassId((prev) => (prev && usable.some((p) => p.id === prev) ? prev : null));
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setCustomerPasses([]);
+      });
     return () => {
       active = false;
     };
@@ -293,10 +305,10 @@ export function BookingFlow() {
 
   const finalPrice = useMemo(() => {
     if (totalPrice === null) return null;
-    if (redeemFreeWash && (customerLoyalty?.availableFreeWashes ?? 0) > 0) return 0;
+    if (selectedWashPassId && customerPasses.some((p) => p.id === selectedWashPassId)) return 0;
     const discount = appliedPromo?.discount ?? 0;
     return Math.max(0, totalPrice - discount);
-  }, [totalPrice, appliedPromo, redeemFreeWash, customerLoyalty]);
+  }, [totalPrice, appliedPromo, selectedWashPassId, customerPasses]);
 
   // Fetch time slots when entering Step 3 or changing date
   const fetchAvailability = useCallback(async (dateStr: string, durationMins: number) => {
@@ -392,7 +404,7 @@ export function BookingFlow() {
         discount: res.discountAmount,
         description: res.promo.description,
       });
-      setRedeemFreeWash(false);
+      setSelectedWashPassId(null);
     } catch (err) {
       setAppliedPromo(null);
       setPromoError(err instanceof Error ? err.message : 'ใช้โค้ดส่วนลดไม่ได้');
@@ -429,10 +441,10 @@ export function BookingFlow() {
         licensePlate: licensePlate.trim(),
         carModel: carModel.trim(),
         customerNote: customerNote.trim(),
-        paymentMethod,
-        paymentSlipData: paymentMethod === 'promptpay' ? paymentSlipData : '',
-        promoCode: appliedPromo?.code ?? '',
-        redeemFreeWash,
+        paymentMethod: selectedWashPassId ? 'cash' : paymentMethod,
+        paymentSlipData: !selectedWashPassId && paymentMethod === 'promptpay' ? paymentSlipData : '',
+        promoCode: selectedWashPassId ? '' : appliedPromo?.code ?? '',
+        washPassId: selectedWashPassId ?? undefined,
       });
 
       upsertSavedVehicle({
@@ -464,7 +476,8 @@ export function BookingFlow() {
     setPaymentSlipData('');
     setAppliedPromo(null);
     setPromoInput('');
-    setRedeemFreeWash(false);
+    setSelectedWashPassId(null);
+    setCustomerPasses([]);
     setCustomerNote('');
     setErrorMsg(null);
     goToStep(1);
@@ -1225,25 +1238,44 @@ export function BookingFlow() {
                 </div>
               </div>
 
-              {/* Free wash loyalty reward disabled per shop policy */}
-              {customerLoyalty && customerLoyalty.availableFreeWashes > 0 && Boolean(0) && (
-                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5">
-                  <div>
-                    <p className="text-sm font-bold text-emerald-900">
-                      🎉 คุณมีสิทธิ์ล้างรถฟรี {customerLoyalty.availableFreeWashes} ครั้ง!
-                    </p>
-                    <p className="text-xs text-emerald-700">ติ๊กเพื่อใช้สิทธิ์ฟรีกับคิวนี้ (ลดเหลือ ฿0)</p>
+              {/* Active Wash Pass Redemption (auto-detected by phone number) */}
+              {customerPasses.length > 0 && (
+                <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-3.5">
+                  <p className="text-sm font-bold text-emerald-900">
+                    🎟️ คุณมีแพ็กเกจเหมาล้างรถพร้อมใช้งาน!
+                  </p>
+                  <div className="space-y-2">
+                    {customerPasses.map((pass) => {
+                      const remaining = pass.total_credits - pass.used_credits;
+                      const isSelected = selectedWashPassId === pass.id;
+                      return (
+                        <label
+                          key={pass.id}
+                          className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border bg-white px-3.5 py-2.5 transition ${
+                            isSelected ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-emerald-200/80'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-[#0F172A]">{pass.package_name}</p>
+                            <p className="text-xs font-semibold text-emerald-700">
+                              คงเหลือ {remaining}/{pass.total_credits} ครั้ง • ติ๊กเพื่อใช้สิทธิ์ 1 ครั้ง (฿0)
+                            </p>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={(e) => {
+                              triggerHaptic('light');
+                              setSelectedWashPassId(e.target.checked ? pass.id : null);
+                              if (e.target.checked) setAppliedPromo(null);
+                            }}
+                            className="h-5 w-5 shrink-0 accent-emerald-600"
+                          />
+                        </label>
+                      );
+                    })}
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={redeemFreeWash}
-                    onChange={(e) => {
-                      setRedeemFreeWash(e.target.checked);
-                      if (e.target.checked) setAppliedPromo(null);
-                    }}
-                    className="h-5 w-5 accent-emerald-600"
-                  />
-                </label>
+                </div>
               )}
 
               {/* Simple Payment Method Choice */}
@@ -1414,6 +1446,13 @@ export function BookingFlow() {
                     : `ยืนยันจองคิวเลย (฿${formatCurrency(finalPrice ?? totalPrice ?? 0)})`}
                 </span>
               </button>
+
+              <p className="text-center text-[11px] leading-relaxed text-slate-400">
+                การกดยืนยันถือว่ายอมรับ{' '}
+                <Link href="/privacy" className="font-semibold text-slate-600 underline hover:text-[#1D4ED8]">
+                  เงื่อนไขการจองและนโยบายความเป็นส่วนตัว (PDPA)
+                </Link>
+              </p>
             </motion.form>
           )}
         </AnimatePresence>

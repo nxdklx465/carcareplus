@@ -52,6 +52,8 @@ import {
   requestWebNotificationPermission,
   sendWebNotification,
   setWebNotificationEnabled,
+  subscribeWebPush,
+  unsubscribeWebPush,
 } from '@/lib/notifications';
 import { lookupCustomerWashPasses } from '@/lib/ops-store';
 import { verifyPaymentSlip } from '@/lib/slip-verify';
@@ -165,6 +167,7 @@ export function StatusChecker() {
     if (notifEnabled) {
       setWebNotificationEnabled(false);
       setNotifEnabled(false);
+      void unsubscribeWebPush();
       setNoticeMsg('ปิดการแจ้งเตือนผ่านเว็บชั่วคราวแล้ว');
       return;
     }
@@ -176,7 +179,18 @@ export function StatusChecker() {
     if (nextPerm === 'granted') {
       setWebNotificationEnabled(true);
       setNotifEnabled(true);
-      setNoticeMsg('เปิดแจ้งเตือนผ่านเว็บสำเร็จ! เว็บจะเด้งแจ้งเตือนเมื่อถึงเวลานัด, กำลังล้าง, หรือล้างเสร็จครับ');
+      const firstBooking = bookings[0];
+      const pushRes = await subscribeWebPush({
+        publicKey: shop.web_push_public_key,
+        role: 'customer',
+        customerPhone: firstBooking?.customer_phone || member?.phone || activeQuery,
+        bookingCode: firstBooking?.booking_code || '',
+      });
+      setNoticeMsg(
+        pushRes.subscribed
+          ? 'เปิดแจ้งเตือนสำเร็จ! ระบบจะเด้งแจ้งเตือนฟรีทันทีเมื่อรถล้างเสร็จ แม้คุณจะปิดหน้าเว็บไปแล้วครับ'
+          : 'เปิดแจ้งเตือนผ่านเว็บสำเร็จ! เว็บจะเด้งแจ้งเตือนเมื่อถึงเวลานัด, กำลังล้าง, หรือล้างเสร็จครับ',
+      );
       void sendWebNotification({
         title: `🔔 เปิดแจ้งเตือนสำเร็จ — ${shop.shop_name}`,
         body: 'ระบบจะแจ้งเตือนคุณผ่านเว็บทันทีเมื่อสถานะรถเปลี่ยนแปลงหรือใกล้ถึงเวลานัด',
@@ -286,6 +300,14 @@ export function StatusChecker() {
       setBookings(results);
       setActiveQuery(trimmed);
       setSearched(true);
+      if (!silent && isWebNotificationEnabled() && results.length > 0 && shop.web_push_public_key) {
+        void subscribeWebPush({
+          publicKey: shop.web_push_public_key,
+          role: 'customer',
+          customerPhone: results[0].customer_phone,
+          bookingCode: results[0].booking_code,
+        });
+      }
       setLiveUpdatedAt(
         new Date().toLocaleTimeString('th-TH', {
           hour: '2-digit',

@@ -1,7 +1,8 @@
 'use client';
 
 import type { Booking } from '@/types/booking';
-import { getTodayBangkok } from './date-utils';
+import { getTodayBangkok, normalizePhone } from './date-utils';
+import { getSupabaseClient, isSupabaseConfigured } from './supabase';
 
 const WEB_NOTIFY_PREF_KEY = 'lek_carcare_web_notify_enabled_v1';
 const SENT_REMINDERS_KEY = 'lek_carcare_sent_reminders_v1';
@@ -212,4 +213,99 @@ export async function checkAndNotifyUpcomingBookings(
   }
 
   return triggeredMessages;
+}
+
+// ============================================================================
+// Free Background Web Push (VAPID) — Works even when browser/tab is closed!
+// ============================================================================
+
+export function isWebPushSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window
+  );
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+export async function subscribeWebPush(params: {
+  publicKey?: string;
+  role: 'customer' | 'owner' | 'staff';
+  customerPhone?: string;
+  bookingCode?: string;
+}): Promise<{ subscribed: boolean; reason?: string }> {
+  const key = (params.publicKey ?? '').trim();
+  if (!key) return { subscribed: false, reason: 'missing_vapid_key' };
+  if (!isWebPushSupported()) return { subscribed: false, reason: 'unsupported' };
+  if (Notification.permission !== 'granted') return { subscribed: false, reason: 'not_granted' };
+  if (!isSupabaseConfigured()) return { subscribed: false, reason: 'demo_mode' };
+
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(key),
+      });
+    }
+
+    const json = sub.toJSON();
+    const endpoint = json.endpoint ?? sub.endpoint;
+    const p256dh = json.keys?.p256dh ?? '';
+    const auth = json.keys?.auth ?? '';
+    if (!endpoint || !p256dh || !auth) {
+      return { subscribed: false, reason: 'invalid_keys' };
+    }
+
+    const sb = getSupabaseClient();
+    const { error } = await sb.rpc('register_push_subscription', {
+      p_endpoint: endpoint,
+      p_p256dh: p256dh,
+      p_auth: auth,
+      p_role: params.role,
+      p_customer_phone: params.customerPhone ? normalizePhone(params.customerPhone) : '',
+      p_booking_code: (params.bookingCode ?? '').trim().toUpperCase(),
+      p_user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+    });
+
+    if (error) {
+      return { subscribed: false, reason: error.message };
+    }
+    return { subscribed: true };
+  } catch (err) {
+    return {
+      subscribed: false,
+      reason: err instanceof Error ? err.message : 'subscribe_failed',
+    };
+  }
+}
+
+export async function unsubscribeWebPush(): Promise<void> {
+  if (!isWebPushSupported()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager?.getSubscription();
+    if (!sub) return;
+    const endpoint = sub.endpoint;
+    await sub.unsubscribe().catch(() => {});
+    if (isSupabaseConfigured() && endpoint) {
+      const sb = getSupabaseClient();
+      await sb.rpc('unregister_push_subscription', { p_endpoint: endpoint });
+    }
+  } catch {
+    // non-fatal
+  }
 }

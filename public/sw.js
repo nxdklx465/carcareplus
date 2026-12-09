@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lek-carcare-app-v2';
+const CACHE_NAME = 'lek-carcare-app-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -63,6 +63,41 @@ self.addEventListener('fetch', (event) => {
       }),
     );
   }
+});
+
+self.addEventListener('push', (event) => {
+  let data = {
+    title: 'แจ้งเตือนจากร้านเล็กคาร์แคร์',
+    body: 'สถานะคิวของคุณมีการอัปเดตใหม่ครับ',
+    url: './status/',
+    tag: `lek-push-${Date.now()}`,
+  };
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === 'object') {
+        data = { ...data, ...parsed };
+      }
+    }
+  } catch {
+    try {
+      const txt = event.data ? event.data.text() : '';
+      if (txt) data.body = txt;
+    } catch {
+      // ignore
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: './icon-192.png',
+      badge: './icon-192.png',
+      tag: data.tag || `lek-push-${Date.now()}`,
+      renotify: true,
+      data: { url: data.url || './status/' },
+    }),
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {

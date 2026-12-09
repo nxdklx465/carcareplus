@@ -28,10 +28,12 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
   completeGoogleMemberRegistration,
+  completeMemberPasswordResetWithOtp,
   completeMemberRegistrationWithOtp,
   loginMember,
   registerMemberDeferredVerification,
   resolveGoogleMemberSession,
+  sendMemberPasswordResetOtp,
   sendMemberRegistrationOtp,
   signInMemberWithGoogle,
   subscribeGoogleMemberAuth,
@@ -41,7 +43,7 @@ import { SpecularSheen } from '../MotionPrimitives';
 import { useShop } from '../ShopProvider';
 import { OtpDigitInput } from './OtpDigitInput';
 
-type AuthMode = 'login' | 'register';
+type AuthMode = 'login' | 'register' | 'forgot';
 type RegisterStep = 'form' | 'otp';
 
 export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: string }) {
@@ -70,6 +72,11 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
   const [otpCooldown, setOtpCooldown] = useState(0);
   const [otpErrorShake, setOtpErrorShake] = useState(0);
   const [rateLimitHit, setRateLimitHit] = useState(false);
+
+  // Forgot password state (free Email OTP reset)
+  const [forgotStep, setForgotStep] = useState<'email' | 'verify'>('email');
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotNewPassword, setForgotNewPassword] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -243,6 +250,41 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
     }
   };
 
+  const handleSendForgotOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setSubmitting(true);
+    try {
+      await sendMemberPasswordResetOtp(forgotEmail);
+      setForgotStep('verify');
+      setOtpCode('');
+      setOtpCooldown(60);
+      setSuccessMsg(`ส่งรหัส OTP ไปที่ ${forgotEmail.trim().toLowerCase()} แล้ว กรุณาเช็กกล่องจดหมาย (หรือ Spam)`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ส่งรหัส OTP ไม่สำเร็จ');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCompleteForgotReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setSubmitting(true);
+    try {
+      const member = await completeMemberPasswordResetWithOtp(forgotEmail, otpCode, forgotNewPassword);
+      setSuccessMsg(`ตั้งรหัสผ่านใหม่เรียบร้อย! ยินดีต้อนรับ ${member.full_name}`);
+      setTimeout(() => router.push(redirectTo), 400);
+    } catch (err) {
+      setOtpErrorShake((n) => n + 1);
+      setErrorMsg(err instanceof Error ? err.message : 'ตั้งรหัสผ่านใหม่ไม่สำเร็จ');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-lg px-4 py-7 sm:py-10">
       <motion.div
@@ -274,9 +316,11 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
               <h1 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">
                 {mode === 'login'
                   ? 'เข้าสู่ระบบสมาชิก'
-                  : registerStep === 'otp'
-                    ? 'ยืนยันรหัส OTP ทางอีเมล'
-                    : 'สมัครสมาชิกใหม่ (ยืนยันอีเมล)'}
+                  : mode === 'forgot'
+                    ? 'ตั้งรหัสผ่านใหม่ (OTP อีเมล)'
+                    : registerStep === 'otp'
+                      ? 'ยืนยันรหัส OTP ทางอีเมล'
+                      : 'สมัครสมาชิกใหม่ (ยืนยันอีเมล)'}
               </h1>
             </div>
           </div>
@@ -496,9 +540,24 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
-                      รหัสผ่าน <span className="text-rose-600">*</span>
-                    </label>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <label className="block text-sm font-bold text-[#0F172A]">
+                        รหัสผ่าน <span className="text-rose-600">*</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMode('forgot');
+                          setForgotStep('email');
+                          if (loginIdentifier.includes('@')) setForgotEmail(loginIdentifier.trim());
+                          setErrorMsg(null);
+                          setSuccessMsg(null);
+                        }}
+                        className="text-xs font-bold text-[#1D4ED8] hover:underline"
+                      >
+                        ลืมรหัสผ่าน?
+                      </button>
+                    </div>
                     <div className="relative">
                       <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
                       <input
@@ -535,6 +594,111 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                     <span>เข้าสู่ระบบทันที</span>
                   </motion.button>
                 </form>
+              </motion.div>
+            )}
+
+            {/* MODE 1B: FORGOT PASSWORD VIA FREE EMAIL OTP */}
+            {mode === 'forgot' && (
+              <motion.div
+                key="mode-forgot"
+                initial={{ opacity: 0, x: 16 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -16 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="mt-5 space-y-4"
+              >
+                {forgotStep === 'email' ? (
+                  <form onSubmit={handleSendForgotOtp} className="space-y-4">
+                    <p className="rounded-2xl border border-blue-100 bg-[#EFF6FF] px-3.5 py-2.5 text-xs leading-relaxed text-slate-700">
+                      กรอกอีเมลที่ใช้สมัครสมาชิก ระบบจะส่งรหัส OTP 6 หลักให้ฟรีเพื่อตั้งรหัสผ่านใหม่ครับ
+                    </p>
+                    <div>
+                      <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                        อีเมลสมาชิก <span className="text-rose-600">*</span>
+                      </label>
+                      <div className="relative">
+                        <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="email"
+                          required
+                          value={forgotEmail}
+                          onChange={(e) => setForgotEmail(e.target.value)}
+                          placeholder="เช่น name@gmail.com"
+                          className="min-h-[50px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                        />
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 text-base font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                    >
+                      {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
+                      <span>ส่งรหัส OTP ตั้งรหัสผ่านใหม่</span>
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleCompleteForgotReset} className="space-y-4">
+                    <div className="rounded-2xl border border-blue-100 bg-[#EFF6FF] px-3.5 py-2.5 text-xs text-slate-700">
+                      ส่งรหัสไปที่ <strong className="text-[#0F172A]">{forgotEmail}</strong> แล้ว กรอกรหัส OTP และตั้งรหัสผ่านใหม่ด้านล่าง
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">รหัส OTP 6 หลัก</label>
+                      <OtpDigitInput
+                        value={otpCode}
+                        onChange={setOtpCode}
+                        errorShakeKey={otpErrorShake}
+                        disabled={submitting}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                        รหัสผ่านใหม่ (อย่างน้อย 4 ตัวอักษร) *
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={4}
+                        value={forgotNewPassword}
+                        onChange={(e) => setForgotNewPassword(e.target.value)}
+                        placeholder="ตั้งรหัสผ่านใหม่ของคุณ"
+                        className="min-h-[50px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={submitting || otpCode.length < 6}
+                      className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 text-base font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                    >
+                      {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : <CheckCircle2 className="h-5 w-5" />}
+                      <span>ยืนยันและตั้งรหัสผ่านใหม่</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting || otpCooldown > 0}
+                      onClick={() => void handleSendForgotOtp()}
+                      className="inline-flex w-full items-center justify-center gap-1.5 text-xs font-bold text-slate-500 hover:text-[#1D4ED8] disabled:opacity-50"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>
+                        {otpCooldown > 0 ? `ส่งรหัสอีกครั้งได้ใน ${otpCooldown} วินาที` : 'ส่งรหัส OTP อีกครั้ง'}
+                      </span>
+                    </button>
+                  </form>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setErrorMsg(null);
+                    setSuccessMsg(null);
+                  }}
+                  className="inline-flex w-full items-center justify-center gap-1.5 text-sm font-bold text-slate-500 hover:text-[#0F172A]"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  <span>กลับไปหน้าเข้าสู่ระบบ</span>
+                </button>
               </motion.div>
             )}
 

@@ -71,8 +71,8 @@ const SETTINGS_TABS: Array<{
 }> = [
   { id: 'shop', label: 'ข้อมูลร้าน & QR', desc: 'ชื่อร้าน เบอร์ แผนที่', icon: Store },
   { id: 'schedule', label: 'วันหยุด & เวลา', desc: 'ปิดร้าน ช่องล้าง รอบคิว', icon: CalendarOff },
-  { id: 'payment', label: 'พร้อมเพย์ & แต้ม', desc: 'รับโอน สะสมแต้มฟรี', icon: QrCode },
-  { id: 'advanced', label: 'ขั้นสูง', desc: 'Telegram สลิป รหัสผ่าน', icon: Wrench },
+  { id: 'payment', label: 'พร้อมเพย์', desc: 'รับโอน PromptPay', icon: QrCode },
+  { id: 'advanced', label: 'ขั้นสูง', desc: 'Telegram Push รหัสผ่าน', icon: Wrench },
 ];
 
 export function ShopSettingsManager({
@@ -106,6 +106,10 @@ export function ShopSettingsManager({
   const [telegramEnabled, setTelegramEnabled] = useState(false);
   const [telegramToken, setTelegramToken] = useState('');
   const [telegramChatId, setTelegramChatId] = useState('');
+
+  const [vapidPublicKey, setVapidPublicKey] = useState('');
+  const [vapidPrivateKey, setVapidPrivateKey] = useState('');
+  const [vapidSubject, setVapidSubject] = useState('mailto:admin@carcare.local');
 
   const [slipVerifyEnabled, setSlipVerifyEnabled] = useState(false);
   const [slipVerifyProvider, setSlipVerifyProvider] = useState<SlipVerifyProvider>('local');
@@ -158,6 +162,9 @@ export function ShopSettingsManager({
       setTelegramEnabled(Boolean(s.telegram_enabled));
       setTelegramToken(s.telegram_bot_token ?? '');
       setTelegramChatId(s.telegram_chat_id ?? '');
+      setVapidPublicKey(s.vapid_public_key || s.web_push_public_key || '');
+      setVapidPrivateKey(s.vapid_private_key ?? '');
+      setVapidSubject(s.vapid_subject || 'mailto:admin@carcare.local');
       setSlipVerifyEnabled(Boolean(s.slip_verify_enabled));
       setSlipVerifyProvider(s.slip_verify_provider ?? 'local');
       setSlipVerifyEndpoint(s.slip_verify_endpoint ?? '');
@@ -236,6 +243,10 @@ export function ShopSettingsManager({
         telegram_enabled: telegramEnabled,
         telegram_bot_token: telegramToken,
         telegram_chat_id: telegramChatId,
+        web_push_public_key: vapidPublicKey,
+        vapid_public_key: vapidPublicKey,
+        vapid_private_key: vapidPrivateKey,
+        vapid_subject: vapidSubject,
         slip_verify_enabled: slipVerifyEnabled,
         slip_verify_provider: slipVerifyProvider,
         slip_verify_endpoint: slipVerifyEndpoint,
@@ -804,50 +815,18 @@ export function ShopSettingsManager({
           </div>
 
           <div className="border-t border-slate-100 pt-5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-                  <Award className="h-5 w-5" />
-                </span>
-                <div>
-                  <h2 className="text-lg font-bold text-[#0F172A]">บัตรสะสมแต้มลูกค้า</h2>
-                  <p className="text-xs text-slate-500">ล้างครบตามจำนวนครั้ง รับสิทธิ์ล้างฟรี 1 ครั้ง</p>
-                </div>
+            <div className="flex items-start gap-2.5 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#1D4ED8]">
+                <Award className="h-5 w-5" />
+              </span>
+              <div className="text-xs leading-relaxed text-slate-600">
+                <p className="font-bold text-[#0F172A]">ระบบบัตรสะสมแต้มปิดแสดงผลตามนโยบายร้าน</p>
+                <p className="mt-0.5">
+                  ข้อมูลแต้มเดิมถูกเก็บรักษาไว้ครบถ้วนไม่หายครับ และแนะนำให้ใช้ระบบ{' '}
+                  <strong className="text-[#0F172A]">แพ็กเกจเหมาล้างรถ (Wash Pass)</strong> ในเมนูร้านแทน ซึ่งเชื่อมกับหน้าจองคิวและตัดสิทธิ์อัตโนมัติแล้ว
+                </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setLoyaltyEnabled((v) => !v)}
-                className={`min-h-[42px] shrink-0 rounded-xl px-4 text-xs font-bold ${
-                  loyaltyEnabled ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                {loyaltyEnabled ? 'เปิดอยู่' : 'ปิดอยู่'}
-              </button>
             </div>
-
-            {loyaltyEnabled && (
-              <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3.5">
-                <span className="text-sm font-bold text-[#0F172A]">ล้างครบ:</span>
-                <button
-                  type="button"
-                  onClick={() => setLoyaltyTarget((v) => Math.max(3, v - 1))}
-                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white"
-                >
-                  <Minus className="h-4 w-4" />
-                </button>
-                <span className="text-xl font-bold text-[#1D4ED8] tabular-nums">
-                  {loyaltyTarget} ครั้ง
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setLoyaltyTarget((v) => Math.min(30, v + 1))}
-                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white"
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
-                <span className="text-xs font-semibold text-slate-600">ฟรี 1 ครั้ง</span>
-              </div>
-            )}
           </div>
 
           <button
@@ -857,7 +836,7 @@ export function ShopSettingsManager({
             className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-6 text-base font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60 sm:w-auto"
           >
             {savingPayment ? <Loader2 className="h-5 w-5 animate-spin" /> : <Save className="h-5 w-5" />}
-            <span>บันทึกพร้อมเพย์และสะสมแต้ม</span>
+            <span>บันทึกการตั้งค่าพร้อมเพย์</span>
           </button>
         </section>
       )}
@@ -912,6 +891,43 @@ export function ShopSettingsManager({
                 <Send className="h-3.5 w-3.5 text-[#1D4ED8]" />
                 <span>ทดสอบส่ง Telegram</span>
               </button>
+            </div>
+
+            <div className="space-y-3 border-t border-slate-100 pt-4">
+              <div className="flex items-center gap-2">
+                <BellRing className="h-5 w-5 text-emerald-600" />
+                <div>
+                  <h3 className="text-base font-bold text-[#0F172A]">
+                    แจ้งเตือน Web Push ฟรีไม่จำกัด (VAPID)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    แจ้งเตือนลูกค้าตอนรถเสร็จ & แจ้งเตือนร้านตอนมีคิวใหม่แม้ปิดหน้าเว็บ (รันคำสั่ง npx web-push generate-vapid-keys เพื่อสร้างคีย์ฟรี)
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={vapidPublicKey}
+                  onChange={(e) => setVapidPublicKey(e.target.value)}
+                  placeholder="VAPID Public Key"
+                  className="min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-xs font-mono"
+                />
+                <input
+                  type="password"
+                  value={vapidPrivateKey}
+                  onChange={(e) => setVapidPrivateKey(e.target.value)}
+                  placeholder="VAPID Private Key (เก็บเป็นความลับฝั่ง Server)"
+                  className="min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-xs font-mono"
+                />
+              </div>
+              <input
+                type="text"
+                value={vapidSubject}
+                onChange={(e) => setVapidSubject(e.target.value)}
+                placeholder="mailto:your-email@gmail.com"
+                className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-xs"
+              />
             </div>
 
             <div className="space-y-3 border-t border-slate-100 pt-4">

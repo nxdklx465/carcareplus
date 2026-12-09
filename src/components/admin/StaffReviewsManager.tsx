@@ -34,6 +34,8 @@ export function StaffReviewsManager() {
   const [role, setRole] = useState('ช่างล้าง-เคลือบสี');
   const [phone, setPhone] = useState('');
   const [commissionRate, setCommissionRate] = useState('10');
+  const [authEmail, setAuthEmail] = useState('');
+  const [canLogin, setCanLogin] = useState(false);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -67,10 +69,14 @@ export function StaffReviewsManager() {
         role,
         phone,
         commission_rate: Number(commissionRate) || 0,
+        auth_email: authEmail,
+        can_login: canLogin && Boolean(authEmail.trim()),
         is_active: true,
       });
       setName('');
       setPhone('');
+      setAuthEmail('');
+      setCanLogin(false);
       setCommissionRate('10');
       setNotice('เพิ่มรายชื่อช่างเรียบร้อยแล้ว');
       await loadAll();
@@ -145,51 +151,75 @@ export function StaffReviewsManager() {
           </div>
         </div>
 
-        <form onSubmit={handleAddStaff} className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <input
-            type="text"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="ชื่อช่าง เช่น ช่างบอย"
-            className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
-          />
-          <input
-            type="text"
-            value={role}
-            onChange={(e) => setRole(e.target.value)}
-            placeholder="ตำแหน่ง เช่น ช่างประดับยนต์"
-            className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
-          />
-          <input
-            type="tel"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="เบอร์โทร (ไม่บังคับ)"
-            className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
-          />
-          <div className="relative">
+        <form onSubmit={handleAddStaff} className="mb-5 space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <input
-              type="number"
-              min={0}
-              max={100}
-              value={commissionRate}
-              onChange={(e) => setCommissionRate(e.target.value)}
-              placeholder="ค่าคอม %"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 pr-14 text-sm text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="ชื่อช่าง เช่น ช่างบอย"
+              className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
             />
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
-              % คอมฯ
-            </span>
+            <input
+              type="text"
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+              placeholder="ตำแหน่ง เช่น ช่างประดับยนต์"
+              className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
+            />
+            <input
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="เบอร์โทร (ไม่บังคับ)"
+              className="rounded-xl border border-slate-200 px-3 py-2 text-sm text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
+            />
+            <div className="relative">
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={commissionRate}
+                onChange={(e) => setCommissionRate(e.target.value)}
+                placeholder="ค่าคอม %"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 pr-14 text-sm text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
+              />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">
+                % คอมฯ
+              </span>
+            </div>
+            <button
+              type="submit"
+              disabled={savingStaff || !name.trim()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 py-2 text-sm font-bold text-white hover:bg-blue-800 disabled:opacity-50"
+            >
+              {savingStaff ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              <span>เพิ่มช่าง</span>
+            </button>
           </div>
-          <button
-            type="submit"
-            disabled={savingStaff || !name.trim()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 py-2 text-sm font-bold text-white hover:bg-blue-800 disabled:opacity-50"
-          >
-            {savingStaff ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-            <span>เพิ่มช่าง</span>
-          </button>
+          <div className="flex flex-col gap-2.5 rounded-xl border border-blue-100 bg-blue-50/50 p-3 sm:flex-row sm:items-center">
+            <input
+              type="email"
+              value={authEmail}
+              onChange={(e) => {
+                setAuthEmail(e.target.value);
+                if (e.target.value.trim()) setCanLogin(true);
+              }}
+              placeholder="อีเมล Google/ล็อกอินของพนักงาน (ไม่บังคับ — ใส่เพื่อเปิดสิทธิ์ช่วยกดคิว)"
+              className="min-h-[40px] flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
+            />
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-[#0F172A]">
+              <input
+                type="checkbox"
+                checked={canLogin}
+                onChange={(e) => setCanLogin(e.target.checked)}
+                disabled={!authEmail.trim()}
+                className="h-4 w-4 accent-[#1D4ED8]"
+              />
+              <span>อนุญาตล็อกอินโหมดพนักงาน (ดูเฉพาะคิว & ตัดแพ็กเกจ/สต็อก)</span>
+            </label>
+          </div>
         </form>
 
         {loading ? (
@@ -211,6 +241,11 @@ export function StaffReviewsManager() {
                   </p>
                   {member.phone && (
                     <p className="mt-0.5 text-[11px] text-slate-400">โทร {member.phone}</p>
+                  )}
+                  {member.can_login && member.auth_email && (
+                    <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                      ล็อกอินพนักงานได้ • {member.auth_email}
+                    </span>
                   )}
                 </div>
                 <button

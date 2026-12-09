@@ -2,6 +2,7 @@
 
 import type { User } from '@supabase/supabase-js';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
+import type { AdminSessionInfo } from '@/types/booking';
 
 // Stored as SHA-256 hash so the owner's email address is never exposed in client-side JS or UI
 const OWNER_EMAIL_SHA256 = '28a24c27af18bc03d542b183cc0488e1c8ed06e6d68402a9a67a21a977ccdac7';
@@ -98,6 +99,76 @@ export function getAdminRedirectUrl(): string {
   return `${window.location.origin}${basePath}/admin/`;
 }
 
+export async function resolveAdminSessionFromUser(
+  user: User | null | undefined,
+): Promise<AdminSessionInfo | null> {
+  if (!user?.email) return null;
+  const confirmed = Boolean(user.email_confirmed_at || user.confirmed_at);
+  if (!confirmed) return null;
+
+  if (isAllowedOwnerEmail(user.email)) {
+    return { role: 'owner', name: 'เจ้าของร้าน', email: user.email.toLowerCase() };
+  }
+
+  if (!isSupabaseConfigured()) return null;
+  try {
+    const sb = getSupabaseClient();
+    const { data, error } = await sb.rpc('get_admin_access_role');
+    if (!error && data && typeof data === 'object') {
+      const rec = data as { role?: string; name?: string; email?: string };
+      if (rec.role === 'owner' || rec.role === 'staff') {
+        return {
+          role: rec.role,
+          name: String(rec.name ?? (rec.role === 'owner' ? 'เจ้าของร้าน' : 'พนักงาน')),
+          email: String(rec.email ?? user.email).toLowerCase(),
+        };
+      }
+    }
+  } catch {
+    // Fallback when Section 18 SQL hasn't been applied yet
+  }
+  return null;
+}
+
+export async function getAdminSessionInfo(): Promise<AdminSessionInfo | null> {
+  if (!isSupabaseConfigured()) return null;
+  const sb = getSupabaseClient();
+  const { data, error } = await sb.auth.getSession();
+  if (error || !data.session?.user) return null;
+
+  const info = await resolveAdminSessionFromUser(data.session.user);
+  if (!info) {
+    await sb.auth.signOut().catch(() => {});
+    return null;
+  }
+  return info;
+}
+
+export function subscribeAdminAuth(
+  onSessionChange: (info: AdminSessionInfo | null) => void,
+): () => void {
+  if (!isSupabaseConfigured()) return () => {};
+  const sb = getSupabaseClient();
+  const {
+    data: { subscription },
+  } = sb.auth.onAuthStateChange((_event, session) => {
+    const user = session?.user ?? null;
+    if (!user) {
+      onSessionChange(null);
+      return;
+    }
+    void resolveAdminSessionFromUser(user).then((info) => {
+      if (info) {
+        onSessionChange(info);
+      } else {
+        void sb.auth.signOut().catch(() => {});
+        onSessionChange(null);
+      }
+    });
+  });
+  return () => subscription.unsubscribe();
+}
+
 export async function getVerifiedOwnerUser(): Promise<User | null> {
   if (!isSupabaseConfigured()) return null;
   const sb = getSupabaseClient();
@@ -106,6 +177,8 @@ export async function getVerifiedOwnerUser(): Promise<User | null> {
 
   const user = data.session.user;
   if (!isVerifiedOwnerUser(user)) {
+    const info = await resolveAdminSessionFromUser(user);
+    if (info) return user;
     await sb.auth.signOut().catch(() => {});
     return null;
   }
@@ -136,8 +209,8 @@ export async function sendOwnerEmailOtp(emailInput: string): Promise<void> {
     throw new Error('ระบบยังไม่ได้เชื่อมต่อ Supabase Auth จึงไม่สามารถส่งอีเมลยืนยันได้');
   }
   const email = emailInput.trim().toLowerCase();
-  if (!isAllowedOwnerEmail(email)) {
-    throw new Error('อีเมลนี้ไม่ได้รับอนุญาตให้เข้าจัดการร้าน');
+  if (!email || !email.includes('@')) {
+    throw new Error('กรุณากรอกอีเมลให้ถูกต้อง');
   }
 
   const sb = getSupabaseClient();
@@ -167,8 +240,8 @@ export async function verifyOwnerEmailOtp(emailInput: string, tokenInput: string
   const email = emailInput.trim().toLowerCase();
   const token = tokenInput.replace(/\s+/g, '').trim();
 
-  if (!isAllowedOwnerEmail(email)) {
-    throw new Error('อีเมลนี้ไม่ได้รับอนุญาตให้เข้าจัดการร้าน');
+  if (!email || !email.includes('@')) {
+    throw new Error('กรุณากรอกอีเมลให้ถูกต้อง');
   }
   if (token.length < 6) {
     throw new Error('กรุณากรอกรหัสยืนยันจากอีเมลให้ครบถ้วน');
@@ -182,8 +255,11 @@ export async function verifyOwnerEmailOtp(emailInput: string, tokenInput: string
       token,
       type: otpType,
     });
-    if (!error && data.user && isVerifiedOwnerUser(data.user)) {
-      return data.user;
+    if (!error && data.user) {
+      const info = await resolveAdminSessionFromUser(data.user);
+      if (info) return data.user;
+      await sb.auth.signOut().catch(() => {});
+      throw new Error('อีเมลนี้ไม่ได้รับอนุญาตให้เข้าจัดการร้าน (กรุณาให้เจ้าของร้านเพิ่มสิทธิ์พนักงานก่อน)');
     }
     if (error) lastError = error.message;
   }
@@ -205,8 +281,8 @@ export async function signInOwnerWithPassword(
   const email = emailInput.trim().toLowerCase();
   const password = passwordInput.trim();
 
-  if (!isAllowedOwnerEmail(email)) {
-    throw new Error('อีเมลนี้ไม่ได้รับอนุญาตให้เข้าจัดการร้าน');
+  if (!email || !email.includes('@')) {
+    throw new Error('กรุณากรอกอีเมลให้ถูกต้อง');
   }
   if (password.length < 6) {
     throw new Error('กรุณากรอกรหัสผ่านอย่างน้อย 6 ตัวอักษร');
@@ -220,9 +296,14 @@ export async function signInOwnerWithPassword(
     }
     throw new Error('รหัสผ่านไม่ถูกต้อง หรือยังไม่ได้ตั้งรหัสผ่าน (กรุณาเข้าสู่ระบบด้วยลิงก์/รหัสทางอีเมลก่อน)');
   }
-  if (!data.user || !isVerifiedOwnerUser(data.user)) {
+  if (!data.user) {
     await sb.auth.signOut().catch(() => {});
-    throw new Error('บัญชีนี้ยังไม่ได้รับการยืนยันอีเมล หรือไม่มีสิทธิ์เจ้าของร้าน');
+    throw new Error('บัญชีนี้ยังไม่ได้รับการยืนยันอีเมล หรือไม่มีสิทธิ์เข้าจัดการร้าน');
+  }
+  const info = await resolveAdminSessionFromUser(data.user);
+  if (!info) {
+    await sb.auth.signOut().catch(() => {});
+    throw new Error('อีเมลนี้ไม่มีสิทธิ์เจ้าของร้านหรือพนักงานที่ได้รับอนุญาต');
   }
   return data.user;
 }

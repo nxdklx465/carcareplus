@@ -52,9 +52,9 @@ import {
   X,
 } from 'lucide-react';
 import {
-  getVerifiedOwnerUser,
+  getAdminSessionInfo,
   signOutOwner,
-  subscribeOwnerAuth,
+  subscribeAdminAuth,
 } from '@/lib/admin-auth';
 import {
   addBookingInspectionPhoto,
@@ -79,10 +79,17 @@ import {
   requestWebNotificationPermission,
   sendWebNotification,
   setWebNotificationEnabled,
+  subscribeWebPush,
+  unsubscribeWebPush,
 } from '@/lib/notifications';
 import { verifyPaymentSlip } from '@/lib/slip-verify';
 import { uploadMediaImage } from '@/lib/storage';
-import { adjustInventoryStock, listInventoryItems } from '@/lib/ops-store';
+import {
+  adjustInventoryStock,
+  listInventoryItems,
+  listWashPasses,
+  useWashPassCredit,
+} from '@/lib/ops-store';
 import {
   THAI_WEEKDAYS_FULL,
   addDays,
@@ -92,6 +99,7 @@ import {
   generateTimeSlots,
   getTodayBangkok,
   getWeekdayIndex,
+  normalizePhone,
 } from '@/lib/date-utils';
 import { downloadBookingReceiptPng } from '@/lib/receipt-image';
 import { getSupabaseSqlEditorUrl } from '@/lib/supabase';
@@ -100,6 +108,7 @@ import {
   CAR_TYPE_LABELS,
   PAYMENT_STATUS_META,
   type AdminBookingsSummary,
+  type AdminSessionInfo,
   type Booking,
   type BookingStatus,
   type ClosedDate,
@@ -107,6 +116,7 @@ import {
   type PaymentMethod,
   type PaymentStatus,
   type ShopStaff,
+  type WashPass,
 } from '@/types/booking';
 import { useShop } from '../ShopProvider';
 import { ThaiCalendar } from '../booking/ThaiCalendar';
@@ -150,7 +160,9 @@ export function AdminDashboard() {
   const sqlEditorUrl = useMemo(() => getSupabaseSqlEditorUrl(), []);
 
   const [authChecked, setAuthChecked] = useState(false);
-  const [authenticated, setAuthenticated] = useState(false);
+  const [adminSession, setAdminSession] = useState<AdminSessionInfo | null>(null);
+  const authenticated = Boolean(adminSession);
+  const isOwner = adminSession?.role === 'owner';
   const [supabaseReady, setSupabaseReady] = useState(true);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('bookings');
@@ -177,6 +189,7 @@ export function AdminDashboard() {
   const [closedDates, setClosedDates] = useState<ClosedDate[]>([]);
   const [staffList, setStaffList] = useState<ShopStaff[]>([]);
   const [inventoryList, setInventoryList] = useState<InventoryItem[]>([]);
+  const [washPasses, setWashPasses] = useState<WashPass[]>([]);
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [updatingBookingId, setUpdatingBookingId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
@@ -207,14 +220,14 @@ export function AdminDashboard() {
 
   useEffect(() => {
     let active = true;
-    void getVerifiedOwnerUser().then((user) => {
+    void getAdminSessionInfo().then((info) => {
       if (!active) return;
-      setAuthenticated(Boolean(user));
+      setAdminSession(info);
       setAuthChecked(true);
     });
 
-    const unsub = subscribeOwnerAuth((user) => {
-      setAuthenticated(Boolean(user));
+    const unsub = subscribeAdminAuth((info) => {
+      setAdminSession(info);
       setAuthChecked(true);
     });
 
@@ -274,16 +287,18 @@ export function AdminDashboard() {
 
   const fetchMetaSettings = useCallback(async () => {
     try {
-      const [settings, closedList, staffData, invData] = await Promise.all([
+      const [settings, closedList, staffData, invData, passData] = await Promise.all([
         getPublicShopSettings(),
         listClosedDates(),
         listShopStaff().catch(() => [] as ShopStaff[]),
         listInventoryItems().catch(() => [] as InventoryItem[]),
+        listWashPasses().catch(() => [] as WashPass[]),
       ]);
       setShopLocal(settings);
       setClosedDates(closedList);
       setStaffList(staffData);
       setInventoryList(invData);
+      setWashPasses(passData);
     } catch {
       // Ignore silent sync error
     }
@@ -395,7 +410,7 @@ export function AdminDashboard() {
 
   const handleLogout = async () => {
     await signOutOwner();
-    setAuthenticated(false);
+    setAdminSession(null);
   };
 
   const handleStaffSave = async (bookingId: string, staffName: string) => {
@@ -419,6 +434,7 @@ export function AdminDashboard() {
     if (webNotifyOn) {
       setWebNotificationEnabled(false);
       setWebNotifyOn(false);
+      void unsubscribeWebPush();
       setNoticeMsg('ปิดการแจ้งเตือนผ่านเว็บชั่วคราวแล้ว');
       return;
     }
@@ -431,7 +447,15 @@ export function AdminDashboard() {
     if (result === 'granted') {
       setWebNotificationEnabled(true);
       setWebNotifyOn(true);
-      setNoticeMsg('เปิดแจ้งเตือนคิวใหม่และสลิปโอนเงินผ่านเว็บเรียบร้อยแล้ว');
+      const pushRes = await subscribeWebPush({
+        publicKey: shopSettings.web_push_public_key,
+        role: isOwner ? 'owner' : 'staff',
+      });
+      setNoticeMsg(
+        pushRes.subscribed
+          ? 'เปิดแจ้งเตือนสำเร็จ (รองรับแจ้งเตือนแม้ปิดหน้าเว็บผ่าน Web Push ฟรี!)'
+          : 'เปิดแจ้งเตือนคิวใหม่และสลิปโอนเงินผ่านเว็บเรียบร้อยแล้ว',
+      );
       void sendWebNotification({
         title: `🔔 เปิดแจ้งเตือนสำเร็จ — ${shopSettings.shop_name}`,
         body: 'เมื่อมีคิวใหม่หรือลูกค้าแนบสลิป เว็บจะแจ้งเตือนพร้อมเสียงทันที',
@@ -440,6 +464,25 @@ export function AdminDashboard() {
       });
     } else {
       setErrorMsg('เบราว์เซอร์บล็อกการแจ้งเตือน กรุณาอนุญาตการแจ้งเตือนในตั้งค่าเบราว์เซอร์');
+    }
+  };
+
+  const handleRedeemWashPassForBooking = async (booking: Booking, pass: WashPass) => {
+    setUpdatingBookingId(booking.id);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const updatedPass = await useWashPassCredit(pass, 1);
+      await updateBookingPaymentStatus(booking.id, 'paid', 'cash');
+      const remaining = updatedPass.total_credits - updatedPass.used_credits;
+      setNoticeMsg(
+        `ตัดสิทธิ์ "${pass.package_name}" 1 ครั้งให้คิว ${booking.booking_code} และมาร์คชำระแล้ว (คงเหลือ ${remaining}/${updatedPass.total_credits} ครั้ง)`,
+      );
+      await Promise.all([fetchBookings(selectedDate), fetchMetaSettings()]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ตัดสิทธิ์แพ็กเกจเหมาไม่สำเร็จ');
+    } finally {
+      setUpdatingBookingId(null);
     }
   };
 
@@ -665,8 +708,8 @@ export function AdminDashboard() {
       <OwnerEmailLogin
         shopName={shopSettings.shop_name}
         onSuccess={() => {
-          void getVerifiedOwnerUser().then((user) => {
-            setAuthenticated(Boolean(user));
+          void getAdminSessionInfo().then((info) => {
+            setAdminSession(info);
           });
         }}
       />
@@ -678,14 +721,20 @@ export function AdminDashboard() {
   const isSpecialClosed = closedDates.some((c) => c.closed_date === selectedDate);
   const isWeeklyClosed = shopSettings.closed_weekdays.includes(weekdayIdx);
 
-  const primaryTabs: Array<{ id: 'bookings' | 'analytics' | 'services' | 'hub'; label: string; icon: typeof ListChecks }> = [
-    { id: 'bookings', label: 'คิววันนี้', icon: ListChecks },
-    { id: 'analytics', label: 'ยอดขาย', icon: BarChart3 },
-    { id: 'services', label: 'บริการ/ราคา', icon: Sparkles },
-    { id: 'hub', label: 'เมนูร้าน', icon: LayoutGrid },
-  ];
+  const primaryTabs: Array<{ id: AdminTab; label: string; icon: typeof ListChecks }> = isOwner
+    ? [
+        { id: 'bookings', label: 'คิววันนี้', icon: ListChecks },
+        { id: 'analytics', label: 'ยอดขาย', icon: BarChart3 },
+        { id: 'services', label: 'บริการ/ราคา', icon: Sparkles },
+        { id: 'hub', label: 'เมนูร้าน', icon: LayoutGrid },
+      ]
+    : [
+        { id: 'bookings', label: 'คิววันนี้', icon: ListChecks },
+        { id: 'passes_stock', label: 'แพ็กเกจ/สต็อก', icon: Package },
+      ];
 
   const isSubToolTab =
+    isOwner &&
     activeTab !== 'bookings' &&
     activeTab !== 'analytics' &&
     activeTab !== 'services' &&
@@ -765,7 +814,11 @@ export function AdminDashboard() {
               </span>
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-slate-500">โหมดเจ้าของร้าน (ใช้งานง่าย)</p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {isOwner
+              ? 'โหมดเจ้าของร้าน (สิทธิ์เต็ม)'
+              : `โหมดพนักงานหน้าร้าน • ${adminSession?.name ?? 'พนักงาน'}`}
+          </p>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -809,8 +862,8 @@ export function AdminDashboard() {
         </div>
       )}
 
-      {/* Super Clean 4 Main Tabs (Zero Dropdown Confusion!) */}
-      <div className="mt-3 grid grid-cols-4 gap-2">
+      {/* Super Clean Main Tabs (Owner: 4 tabs / Staff: Queue + Passes/Stock) */}
+      <div className={`mt-3 grid gap-2 ${isOwner ? 'grid-cols-4' : 'grid-cols-2'}`}>
         {primaryTabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id || (tab.id === 'hub' && isSubToolTab);
@@ -849,7 +902,7 @@ export function AdminDashboard() {
       )}
 
       {/* TAB: VISUAL MENU HUB (Easy Thai Cards for Everyone in the Family) */}
-      {activeTab === 'hub' && (
+      {isOwner && activeTab === 'hub' && (
         <div className="mt-4 space-y-5">
           <section>
             <h2 className="mb-2.5 text-sm font-bold text-slate-600">
@@ -1825,6 +1878,29 @@ export function AdminDashboard() {
                                   <QrCode className="h-4 w-4" />
                                   <span>รับโอน PromptPay แล้ว</span>
                                 </button>
+                                {(() => {
+                                  const cleanBPhone = normalizePhone(booking.customer_phone);
+                                  const matchPass = washPasses.find(
+                                    (p) =>
+                                      p.is_active &&
+                                      p.used_credits < p.total_credits &&
+                                      (!p.expires_at || p.expires_at >= today) &&
+                                      normalizePhone(p.customer_phone) === cleanBPhone,
+                                  );
+                                  if (!matchPass) return null;
+                                  const rem = matchPass.total_credits - matchPass.used_credits;
+                                  return (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => void handleRedeemWashPassForBooking(booking, matchPass)}
+                                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-1.5 text-sm font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                                    >
+                                      <Sparkles className="h-4 w-4 text-emerald-600" />
+                                      <span>ตัดแพ็กเกจเหมา 1 ครั้ง (เหลือ {rem})</span>
+                                    </button>
+                                  );
+                                })()}
                               </>
                             )}
                           </div>
@@ -2117,28 +2193,28 @@ export function AdminDashboard() {
       )}
 
       {/* TAB 2: ANALYTICS & CSV EXPORT */}
-      {activeTab === 'analytics' && (
+      {isOwner && activeTab === 'analytics' && (
         <div className="mt-5">
           <AnalyticsManager />
         </div>
       )}
 
       {/* TAB: PROMO CODES */}
-      {activeTab === 'promos' && (
+      {isOwner && activeTab === 'promos' && (
         <div className="mt-5">
           <PromoManager />
         </div>
       )}
 
       {/* TAB: STAFF & CUSTOMER REVIEWS */}
-      {activeTab === 'staff_reviews' && (
+      {isOwner && activeTab === 'staff_reviews' && (
         <div className="mt-5">
           <StaffReviewsManager />
         </div>
       )}
 
       {/* TAB 3: MEMBER EMAIL & PASSWORD RESET MANAGER */}
-      {activeTab === 'members' && (
+      {isOwner && activeTab === 'members' && (
         <div className="mt-5">
           <MembersManager />
         </div>
@@ -2152,39 +2228,39 @@ export function AdminDashboard() {
       )}
 
       {/* TAB 4: ANTI-FRAUD AUDIT LOGS */}
-      {activeTab === 'logs' && (
+      {isOwner && activeTab === 'logs' && (
         <div className="mt-5">
           <AuditLogManager />
         </div>
       )}
 
       {/* TAB 3: ANNOUNCEMENT BANNER MANAGER */}
-      {activeTab === 'announcement' && (
+      {isOwner && activeTab === 'announcement' && (
         <div className="mt-5">
-          <AnnouncementManager onUnauthorized={() => setAuthenticated(false)} />
+          <AnnouncementManager onUnauthorized={() => setAdminSession(null)} />
         </div>
       )}
 
       {/* TAB 4: SERVICE & PRICING MANAGER */}
-      {activeTab === 'services' && (
+      {isOwner && activeTab === 'services' && (
         <div className="mt-5">
-          <ServiceManager onUnauthorized={() => setAuthenticated(false)} />
+          <ServiceManager onUnauthorized={() => setAdminSession(null)} />
         </div>
       )}
 
       {/* TAB 5: SHOP GALLERY SHOWCASE */}
-      {activeTab === 'gallery' && (
+      {isOwner && activeTab === 'gallery' && (
         <div className="mt-5">
           <GalleryManager />
         </div>
       )}
 
       {/* TAB: SHOP & SLOT SETTINGS MANAGER */}
-      {activeTab === 'settings' && (
+      {isOwner && activeTab === 'settings' && (
         <div className="mt-4">
           <ShopSettingsManager
             initialSection={settingsSection}
-            onUnauthorized={() => setAuthenticated(false)}
+            onUnauthorized={() => setAdminSession(null)}
             onSettingsUpdated={(updated) => setShopLocal(updated)}
           />
         </div>

@@ -43,6 +43,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
       - name: Build static site
         env:
           NEXT_PUBLIC_BASE_PATH: ${{ steps.pages_base.outputs.base_path }}

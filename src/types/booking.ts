@@ -100,15 +100,27 @@ export interface ShopSettings {
   promptpay_enabled: boolean;
   promptpay_id: string;
   promptpay_name: string;
+  web_push_public_key?: string;
   telegram_enabled?: boolean;
   telegram_bot_token?: string;
   telegram_chat_id?: string;
+  vapid_public_key?: string;
+  vapid_private_key?: string;
+  vapid_subject?: string;
   slip_verify_enabled?: boolean;
   slip_verify_provider?: SlipVerifyProvider;
   slip_verify_endpoint?: string;
   slip_verify_api_key?: string;
   admin_pin?: string | null;
   updated_at?: string;
+}
+
+export type AdminRole = 'owner' | 'staff';
+
+export interface AdminSessionInfo {
+  role: AdminRole;
+  name: string;
+  email: string;
 }
 
 export type SlipVerifyProvider = 'local' | 'slipok' | 'easyslip' | 'custom';
@@ -118,6 +130,9 @@ export type PublicShopSettings = Omit<
   | 'admin_pin'
   | 'telegram_bot_token'
   | 'telegram_chat_id'
+  | 'vapid_public_key'
+  | 'vapid_private_key'
+  | 'vapid_subject'
   | 'slip_verify_api_key'
   | 'slip_verify_endpoint'
 >;
@@ -186,6 +201,8 @@ export interface ShopStaff {
   role: string;
   phone: string;
   commission_rate: number;
+  auth_email?: string;
+  can_login?: boolean;
   is_active: boolean;
   created_at?: string;
 }
@@ -229,6 +246,7 @@ export interface Booking {
   paid_at?: string | null;
   promo_code?: string;
   discount_amount?: number;
+  wash_pass_id?: string | null;
   assigned_staff?: string;
   extra_items?: BookingExtraItem[];
   inspection_photos?: InspectionPhoto[];

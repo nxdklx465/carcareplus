@@ -278,6 +278,7 @@ function normalizeBookingRow(row: Record<string, unknown>): Booking {
     paid_at: row.paid_at ? String(row.paid_at) : null,
     promo_code: String(row.promo_code ?? ''),
     discount_amount: Number(row.discount_amount ?? 0),
+    wash_pass_id: row.wash_pass_id ? String(row.wash_pass_id) : null,
     assigned_staff: String(row.assigned_staff ?? ''),
     extra_items: Array.isArray(row.extra_items)
       ? (row.extra_items as BookingExtraItem[])
@@ -349,9 +350,13 @@ function normalizeShopSettingsRow(row: Record<string, unknown> | null | undefine
       row.promptpay_enabled !== undefined ? Boolean(row.promptpay_enabled) : true,
     promptpay_id: String(row.promptpay_id ?? DEFAULT_SHOP_SETTINGS.promptpay_id),
     promptpay_name: String(row.promptpay_name ?? DEFAULT_SHOP_SETTINGS.promptpay_name),
+    web_push_public_key: String(row.web_push_public_key ?? row.vapid_public_key ?? ''),
     telegram_enabled: Boolean(row.telegram_enabled ?? false),
     telegram_bot_token: String(row.telegram_bot_token ?? ''),
     telegram_chat_id: String(row.telegram_chat_id ?? ''),
+    vapid_public_key: String(row.vapid_public_key ?? row.web_push_public_key ?? ''),
+    vapid_private_key: String(row.vapid_private_key ?? ''),
+    vapid_subject: String(row.vapid_subject ?? 'mailto:admin@carcare.local'),
     slip_verify_enabled: Boolean(row.slip_verify_enabled ?? false),
     slip_verify_provider:
       row.slip_verify_provider === 'slipok' ||
@@ -371,6 +376,9 @@ export function stripSecretSettings(settings: ShopSettings): PublicShopSettings 
     admin_pin: _pin,
     telegram_bot_token: _tok,
     telegram_chat_id: _chat,
+    vapid_public_key: _vpub,
+    vapid_private_key: _vpriv,
+    vapid_subject: _vsub,
     slip_verify_api_key: _skey,
     slip_verify_endpoint: _sep,
     ...publicFields
@@ -378,6 +386,9 @@ export function stripSecretSettings(settings: ShopSettings): PublicShopSettings 
   void _pin;
   void _tok;
   void _chat;
+  void _vpub;
+  void _vpriv;
+  void _vsub;
   void _skey;
   void _sep;
   return publicFields;
@@ -619,6 +630,9 @@ export async function deleteService(id: string): Promise<void> {
 // ============================================================================
 
 const PUBLIC_SHOP_COLUMNS =
+  'id, shop_name, shop_address, shop_phone, google_maps_url, business_hours_text, open_time, close_time, slot_start_time, slot_end_time, slot_interval_minutes, capacity_per_slot, closed_weekdays, loyalty_enabled, loyalty_target, promptpay_enabled, promptpay_id, promptpay_name, web_push_public_key, updated_at';
+
+const PUBLIC_SHOP_COLUMNS_LEGACY =
   'id, shop_name, shop_address, shop_phone, google_maps_url, business_hours_text, open_time, close_time, slot_start_time, slot_end_time, slot_interval_minutes, capacity_per_slot, closed_weekdays, loyalty_enabled, loyalty_target, promptpay_enabled, promptpay_id, promptpay_name, updated_at';
 
 export async function getShopSettings(): Promise<ShopSettings> {
@@ -634,6 +648,14 @@ export async function getShopSettings(): Promise<ShopSettings> {
       if (error) {
         if (isMissingTableError(error)) return { ...DEFAULT_SHOP_SETTINGS, admin_pin: null };
         if (isMissingColumnError(error)) {
+          const midFallback = await supabase
+            .from('shop_settings')
+            .select(PUBLIC_SHOP_COLUMNS_LEGACY)
+            .eq('id', 1)
+            .maybeSingle();
+          if (!midFallback.error) {
+            return normalizeShopSettingsRow(midFallback.data as Record<string, unknown> | null);
+          }
           const fallback = await supabase
             .from('shop_settings')
             .select('id, shop_name, shop_address, shop_phone, google_maps_url, business_hours_text, open_time, close_time, slot_start_time, slot_end_time, slot_interval_minutes, capacity_per_slot, closed_weekdays, updated_at')
@@ -861,6 +883,19 @@ export async function updateShopSettings(
   if (patch.telegram_chat_id !== undefined) {
     next.telegram_chat_id = patch.telegram_chat_id.trim();
   }
+  if (patch.web_push_public_key !== undefined) {
+    next.web_push_public_key = patch.web_push_public_key.trim();
+  }
+  if (patch.vapid_public_key !== undefined) {
+    next.vapid_public_key = patch.vapid_public_key.trim();
+    next.web_push_public_key = patch.vapid_public_key.trim();
+  }
+  if (patch.vapid_private_key !== undefined) {
+    next.vapid_private_key = patch.vapid_private_key.trim();
+  }
+  if (patch.vapid_subject !== undefined) {
+    next.vapid_subject = patch.vapid_subject.trim() || 'mailto:admin@carcare.local';
+  }
   if (patch.slip_verify_enabled !== undefined) {
     next.slip_verify_enabled = Boolean(patch.slip_verify_enabled);
   }
@@ -879,6 +914,9 @@ export async function updateShopSettings(
     const {
       admin_pin: _ignoredPin,
       updated_at: _ignoredTs,
+      vapid_public_key: _vpub,
+      vapid_private_key: _vpriv,
+      vapid_subject: _vsub,
       slip_verify_enabled: _sve,
       slip_verify_provider: _svp,
       slip_verify_endpoint: _svep,
@@ -887,6 +925,9 @@ export async function updateShopSettings(
     } = next;
     void _ignoredPin;
     void _ignoredTs;
+    void _vpub;
+    void _vpriv;
+    void _vsub;
     void _sve;
     void _svp;
     void _svep;
@@ -901,6 +942,9 @@ export async function updateShopSettings(
           telegram_enabled: Boolean(next.telegram_enabled),
           telegram_bot_token: next.telegram_bot_token ?? '',
           telegram_chat_id: next.telegram_chat_id ?? '',
+          vapid_public_key: next.vapid_public_key ?? next.web_push_public_key ?? '',
+          vapid_private_key: next.vapid_private_key ?? '',
+          vapid_subject: next.vapid_subject ?? 'mailto:admin@carcare.local',
           slip_verify_enabled: Boolean(next.slip_verify_enabled),
           slip_verify_provider: next.slip_verify_provider ?? 'local',
           slip_verify_endpoint: next.slip_verify_endpoint ?? '',
@@ -908,7 +952,28 @@ export async function updateShopSettings(
         },
         { onConflict: 'id' },
       )
-      .then(() => { }, () => { });
+      .then(
+        async (res) => {
+          if (res.error && isMissingColumnError(res.error)) {
+            await supabase
+              .from('shop_secrets')
+              .upsert(
+                {
+                  id: 1,
+                  telegram_enabled: Boolean(next.telegram_enabled),
+                  telegram_bot_token: next.telegram_bot_token ?? '',
+                  telegram_chat_id: next.telegram_chat_id ?? '',
+                  slip_verify_enabled: Boolean(next.slip_verify_enabled),
+                  slip_verify_provider: next.slip_verify_provider ?? 'local',
+                  slip_verify_endpoint: next.slip_verify_endpoint ?? '',
+                  slip_verify_api_key: next.slip_verify_api_key ?? '',
+                },
+                { onConflict: 'id' },
+              );
+          }
+        },
+        () => { },
+      );
 
     const { data, error } = await supabase
       .from('shop_settings')
@@ -919,6 +984,20 @@ export async function updateShopSettings(
     if (error) {
       if (isMissingColumnError(error)) {
         // Fallback for older Supabase schema before re-running database.sql
+        const {
+          web_push_public_key: _wppk,
+          ...withoutWebPush
+        } = upsertPayload;
+        void _wppk;
+        const retryMid = await supabase
+          .from('shop_settings')
+          .upsert({ ...withoutWebPush, id: 1 }, { onConflict: 'id' })
+          .select()
+          .single();
+        if (!retryMid.error && retryMid.data) {
+          invalidateCache('shop_settings');
+          return normalizeShopSettingsRow(retryMid.data as Record<string, unknown>);
+        }
         const {
           loyalty_enabled: _le,
           loyalty_target: _lt,
@@ -1384,6 +1463,7 @@ export interface CreateBookingInput {
   paymentMethod?: PaymentMethod;
   paymentSlipData?: string;
   promoCode?: string;
+  washPassId?: string;
   redeemFreeWash?: boolean;
   customPrice?: number;
   bypassLeadTime?: boolean;
@@ -1496,80 +1576,50 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
   const bookingCode = generateBookingCode(input.bookingDate);
 
   let createdBooking: Booking;
+  let usedAtomicRpc = false;
 
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
-    const fullRow = {
-      booking_code: bookingCode,
-      customer_name: cleanName,
-      customer_phone: cleanPhone,
-      license_plate: cleanPlate,
-      car_model: cleanCarModel,
-      car_type: input.carType,
-      service_id: selectedServices[0].id,
-      service_ids: requestedIds,
-      service_name: combinedServiceName,
-      total_price: totalPrice,
-      duration_minutes: totalDuration,
-      booking_date: input.bookingDate,
-      time_slot: input.timeSlot,
-      customer_note: cleanNote,
-      booking_source: bookingSource,
-      payment_method: paymentMethod,
-      payment_status: paymentStatus,
-      payment_slip_data: paymentSlipData,
-      promo_code: appliedPromoCode,
-      discount_amount: discountAmount,
-      assigned_staff: '',
-      status: 'pending',
-    };
 
-    const { error: insertErr } = await supabase
-      .from('bookings')
-      .insert(fullRow);
+    // 1) Try Atomic Server-Side RPC first (prevents race-condition double booking & locks price server-side)
+    const rpcRes = await supabase.rpc('create_booking_atomic', {
+      p_booking_code: bookingCode,
+      p_customer_name: cleanName,
+      p_customer_phone: cleanPhone,
+      p_license_plate: cleanPlate,
+      p_car_model: cleanCarModel,
+      p_car_type: input.carType,
+      p_service_ids: requestedIds,
+      p_booking_date: input.bookingDate,
+      p_time_slot: input.timeSlot,
+      p_customer_note: cleanNote,
+      p_booking_source: bookingSource,
+      p_payment_method: paymentMethod,
+      p_payment_slip_data: paymentSlipData,
+      p_promo_code: appliedPromoCode && appliedPromoCode !== 'LOYALTY-FREE' ? appliedPromoCode : '',
+      p_wash_pass_id: input.washPassId ?? null,
+      p_custom_price: input.customPrice !== undefined ? Math.round(input.customPrice) : null,
+      p_bypass_lead_time: Boolean(input.bypassLeadTime),
+    });
 
-    if (insertErr) {
-      if (isMissingColumnError(insertErr)) {
-        const {
-          car_model: _cm,
-          service_ids: _sids,
-          customer_note: _cn,
-          booking_source: _bs,
-          payment_method: _pm,
-          payment_status: _ps,
-          payment_slip_data: _psd,
-          promo_code: _pc,
-          discount_amount: _da,
-          assigned_staff: _as,
-          ...legacyRow
-        } = fullRow;
-        void _cm;
-        void _sids;
-        void _cn;
-        void _bs;
-        void _pm;
-        void _ps;
-        void _psd;
-        void _pc;
-        void _da;
-        void _as;
-        const retry = await supabase.from('bookings').insert(legacyRow);
-        if (retry.error) {
-          throw new Error(`ไม่สามารถบันทึกการจองได้: ${retry.error.message}`);
-        }
-      } else {
-        if (isMissingTableError(insertErr)) throw new Error(MISSING_SCHEMA_MESSAGE);
-        throw new Error(`ไม่สามารถบันทึกการจองได้: ${insertErr.message}`);
-      }
-    }
-
-    const fetched = await findBookingsByPhoneOrCode({ code: bookingCode }).catch(() => [] as Booking[]);
-    if (fetched.length > 0) {
-      createdBooking = fetched[0];
+    if (!rpcRes.error && rpcRes.data) {
+      usedAtomicRpc = true;
+      createdBooking = normalizeBookingRow(rpcRes.data as Record<string, unknown>);
     } else {
-      const nowIso = new Date().toISOString();
-      createdBooking = {
-        id: createUuid(),
+      const rpcErrCode = String((rpcRes.error as { code?: string } | null)?.code ?? '');
+      const rpcErrMsg = String(rpcRes.error?.message ?? '');
+      const isMissingRpc =
+        rpcErrCode === 'PGRST202' ||
+        rpcErrCode === '42883' ||
+        rpcErrMsg.toLowerCase().includes('create_booking_atomic');
+
+      // If the atomic RPC exists and rejected the booking (e.g. slot full / invalid promo / pass expired), surface that error!
+      if (rpcRes.error && !isMissingRpc) {
+        throw new Error(rpcErrMsg || 'ไม่สามารถบันทึกการจองได้');
+      }
+
+      // Fallback to direct insert if Section 18 SQL hasn't been applied yet
+      const fullRow = {
         booking_code: bookingCode,
         customer_name: cleanName,
         customer_phone: cleanPhone,
@@ -1579,29 +1629,102 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
         service_id: selectedServices[0].id,
         service_ids: requestedIds,
         service_name: combinedServiceName,
-        total_price: totalPrice,
+        total_price: input.washPassId ? 0 : totalPrice,
         duration_minutes: totalDuration,
         booking_date: input.bookingDate,
         time_slot: input.timeSlot,
-        bay_number: null,
         customer_note: cleanNote,
-        admin_note: '',
         booking_source: bookingSource,
-        payment_method: paymentMethod,
-        payment_status: paymentStatus,
+        payment_method: input.washPassId ? 'cash' : paymentMethod,
+        payment_status: input.washPassId ? 'paid' : paymentStatus,
         payment_slip_data: paymentSlipData,
-        paid_at: null,
-        promo_code: appliedPromoCode,
-        discount_amount: discountAmount,
+        promo_code: input.washPassId ? 'WASH-PASS' : appliedPromoCode,
+        discount_amount: input.washPassId ? totalPrice : discountAmount,
         assigned_staff: '',
         status: 'pending',
-        created_at: nowIso,
-        updated_at: nowIso,
       };
+
+      const { error: insertErr } = await supabase
+        .from('bookings')
+        .insert(fullRow);
+
+      if (insertErr) {
+        if (isMissingColumnError(insertErr)) {
+          const {
+            car_model: _cm,
+            service_ids: _sids,
+            customer_note: _cn,
+            booking_source: _bs,
+            payment_method: _pm,
+            payment_status: _ps,
+            payment_slip_data: _psd,
+            promo_code: _pc,
+            discount_amount: _da,
+            assigned_staff: _as,
+            ...legacyRow
+          } = fullRow;
+          void _cm;
+          void _sids;
+          void _cn;
+          void _bs;
+          void _pm;
+          void _ps;
+          void _psd;
+          void _pc;
+          void _da;
+          void _as;
+          const retry = await supabase.from('bookings').insert(legacyRow);
+          if (retry.error) {
+            throw new Error(`ไม่สามารถบันทึกการจองได้: ${retry.error.message}`);
+          }
+        } else {
+          if (isMissingTableError(insertErr)) throw new Error(MISSING_SCHEMA_MESSAGE);
+          throw new Error(`ไม่สามารถบันทึกการจองได้: ${insertErr.message}`);
+        }
+      }
+
+      const fetched = await findBookingsByPhoneOrCode({ code: bookingCode }).catch(() => [] as Booking[]);
+      if (fetched.length > 0) {
+        createdBooking = fetched[0];
+      } else {
+        const nowIso = new Date().toISOString();
+        createdBooking = {
+          id: createUuid(),
+          booking_code: bookingCode,
+          customer_name: cleanName,
+          customer_phone: cleanPhone,
+          license_plate: cleanPlate,
+          car_model: cleanCarModel,
+          car_type: input.carType,
+          service_id: selectedServices[0].id,
+          service_ids: requestedIds,
+          service_name: combinedServiceName,
+          total_price: input.washPassId ? 0 : totalPrice,
+          duration_minutes: totalDuration,
+          booking_date: input.bookingDate,
+          time_slot: input.timeSlot,
+          bay_number: null,
+          customer_note: cleanNote,
+          admin_note: '',
+          booking_source: bookingSource,
+          payment_method: input.washPassId ? 'cash' : paymentMethod,
+          payment_status: input.washPassId ? 'paid' : paymentStatus,
+          payment_slip_data: paymentSlipData,
+          paid_at: input.washPassId ? nowIso : null,
+          promo_code: input.washPassId ? 'WASH-PASS' : appliedPromoCode,
+          discount_amount: input.washPassId ? totalPrice : discountAmount,
+          wash_pass_id: input.washPassId ?? null,
+          assigned_staff: '',
+          status: 'pending',
+          created_at: nowIso,
+          updated_at: nowIso,
+        };
+      }
     }
   } else {
     const store = loadDemoStore();
     const nowIso = new Date().toISOString();
+    const usedPass = Boolean(input.washPassId);
     createdBooking = {
       id: createUuid(),
       booking_code: bookingCode,
@@ -1613,7 +1736,7 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       service_id: selectedServices[0].id,
       service_ids: requestedIds,
       service_name: combinedServiceName,
-      total_price: totalPrice,
+      total_price: usedPass ? 0 : totalPrice,
       duration_minutes: totalDuration,
       booking_date: input.bookingDate,
       time_slot: input.timeSlot,
@@ -1621,12 +1744,13 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       customer_note: cleanNote,
       admin_note: '',
       booking_source: bookingSource,
-      payment_method: paymentMethod,
-      payment_status: paymentStatus,
+      payment_method: usedPass ? 'cash' : paymentMethod,
+      payment_status: usedPass ? 'paid' : paymentStatus,
       payment_slip_data: paymentSlipData,
-      paid_at: null,
-      promo_code: appliedPromoCode,
-      discount_amount: discountAmount,
+      paid_at: usedPass ? nowIso : null,
+      promo_code: usedPass ? 'WASH-PASS' : appliedPromoCode,
+      discount_amount: usedPass ? totalPrice : discountAmount,
+      wash_pass_id: input.washPassId ?? null,
       assigned_staff: '',
       status: 'pending',
       created_at: nowIso,
@@ -1644,7 +1768,7 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       note: 'ใช้สิทธิ์ล้างรถฟรีตอนจองคิว',
       redeemedBy: cleanName || cleanPhone,
     }).catch(() => { });
-  } else if (appliedPromoCode) {
+  } else if (appliedPromoCode && !usedAtomicRpc && !input.washPassId) {
     void incrementPromoUsage(appliedPromoCode).catch(() => { });
   }
 
@@ -2834,6 +2958,8 @@ export async function listShopStaff(): Promise<ShopStaff[]> {
         role: String(r.role ?? 'ช่างล้างรถ'),
         phone: String(r.phone ?? ''),
         commission_rate: Number(r.commission_rate ?? 0),
+        auth_email: String(r.auth_email ?? ''),
+        can_login: Boolean(r.can_login ?? false),
         is_active: Boolean(r.is_active ?? true),
         created_at: r.created_at ? String(r.created_at) : undefined,
       }));
@@ -2851,6 +2977,8 @@ export async function upsertShopStaff(input: {
   role?: string;
   phone?: string;
   commission_rate?: number;
+  auth_email?: string;
+  can_login?: boolean;
   is_active?: boolean;
 }): Promise<ShopStaff> {
   const name = input.name.trim();
@@ -2858,6 +2986,8 @@ export async function upsertShopStaff(input: {
   const role = (input.role ?? 'ช่างล้างรถ').trim() || 'ช่างล้างรถ';
   const phone = normalizePhone(input.phone ?? '');
   const commission = Math.min(100, Math.max(0, Math.round(Number(input.commission_rate ?? 0))));
+  const authEmail = (input.auth_email ?? '').trim().toLowerCase();
+  const canLogin = Boolean(input.can_login && authEmail);
   const isActive = input.is_active ?? true;
 
   if (isSupabaseConfigured()) {
@@ -2867,12 +2997,28 @@ export async function upsertShopStaff(input: {
       role,
       phone,
       commission_rate: commission,
+      auth_email: authEmail,
+      can_login: canLogin,
       is_active: isActive,
     };
     const query = input.id
       ? sb.from('shop_staff').update(payload).eq('id', input.id).select().single()
       : sb.from('shop_staff').insert(payload).select().single();
-    const { data, error } = await query;
+    let { data, error } = await query;
+    if (error && isMissingColumnError(error)) {
+      const legacyPayload = {
+        name,
+        role,
+        phone,
+        commission_rate: commission,
+        is_active: isActive,
+      };
+      const retry = input.id
+        ? await sb.from('shop_staff').update(legacyPayload).eq('id', input.id).select().single()
+        : await sb.from('shop_staff').insert(legacyPayload).select().single();
+      data = retry.data;
+      error = retry.error;
+    }
     if (!error && data) {
       return {
         id: String(data.id),
@@ -2880,6 +3026,8 @@ export async function upsertShopStaff(input: {
         role: String(data.role ?? role),
         phone: String(data.phone ?? ''),
         commission_rate: Number(data.commission_rate ?? 0),
+        auth_email: String(data.auth_email ?? authEmail),
+        can_login: Boolean(data.can_login ?? canLogin),
         is_active: Boolean(data.is_active ?? true),
         created_at: data.created_at ? String(data.created_at) : undefined,
       };
@@ -2899,6 +3047,8 @@ export async function upsertShopStaff(input: {
     role,
     phone,
     commission_rate: commission,
+    auth_email: authEmail,
+    can_login: canLogin,
     is_active: isActive,
     created_at: idx >= 0 ? list[idx].created_at : new Date().toISOString(),
   };

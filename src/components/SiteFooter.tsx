@@ -1,6 +1,7 @@
 'use client';
 
-import { Clock, MapPin, Navigation, PhoneCall } from 'lucide-react';
+import { Clock, MapPin, Navigation, PhoneCall, ShieldCheck } from 'lucide-react';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { toTelHref } from '@/lib/shop-info';
 import { useShop } from './ShopProvider';
@@ -49,6 +50,17 @@ export function SiteFooter() {
               </a>
             )}
           </div>
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4 text-xs text-slate-400">
+          <span>© {new Date().getFullYear()} {shop.shop_name}</span>
+          <Link
+            href="/privacy"
+            className="inline-flex items-center gap-1 font-semibold text-slate-500 transition-colors hover:text-[#1D4ED8]"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>นโยบายความเป็นส่วนตัว (PDPA) & เงื่อนไขการจอง</span>
+          </Link>
         </div>
       </div>
     </footer>

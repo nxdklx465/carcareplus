@@ -163,13 +163,13 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-bold text-emerald-300">
                 Email Verification Required
               </span>
-              <h1 className="mt-1.5 text-2xl font-bold tracking-tight">เข้าสู่ระบบเจ้าของร้าน</h1>
+              <h1 className="mt-1.5 text-2xl font-bold tracking-tight">เข้าสู่ระบบหลังบ้านร้าน</h1>
               <p className="text-sm text-slate-300">{shopName}</p>
             </div>
           </div>
 
           <p className="mt-4 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm leading-relaxed text-slate-200">
-            ระบบล็อกสิทธิ์เฉพาะอีเมลเจ้าของร้านที่ได้รับอนุญาตเท่านั้น (เข้าสู่ระบบด้วยรหัสผ่าน หรือยืนยันผ่านกล่องจดหมาย)
+            รองรับทั้งอีเมลเจ้าของร้าน (สิทธิ์เต็ม) และอีเมลพนักงานที่ได้รับอนุญาต (โหมดจัดการคิวหน้าร้าน)
           </p>
         </div>
 
@@ -199,7 +199,7 @@ export function OwnerEmailLogin({ shopName, onSuccess }: OwnerEmailLoginProps) {
                 d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.61l3.99 3.11c.95-2.85 3.6-4.97 6.72-4.97z"
               />
             </svg>
-            <span>เข้าสู่ระบบเจ้าของร้านด้วย Google</span>
+            <span>เข้าสู่ระบบเจ้าของร้าน / พนักงาน ด้วย Google</span>
           </button>
 
           <div className="my-4 flex items-center gap-3 text-xs font-semibold text-slate-400">

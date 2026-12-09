@@ -1575,3 +1575,631 @@ DROP POLICY IF EXISTS "Allow owner manage inventory_items" ON public.inventory_i
 CREATE POLICY "Allow owner manage inventory_items"
   ON public.inventory_items FOR ALL TO authenticated
   USING (public.is_shop_owner()) WITH CHECK (public.is_shop_owner());
+
+
+-- ============================================================================
+-- 18) อัปเกรดระบบฟรี 100% (Non-Destructive / ไม่ลบข้อมูลเดิม)
+--     - Atomic Booking RPC กันจองซ้ำ (Race Condition) & ล็อกราคาฝั่ง Server
+--     - สิทธิ์พนักงานหน้าร้าน (Staff RBAC)
+--     - รีเซ็ตรหัสผ่านลูกค้าสมาชิกผ่าน Email OTP
+--     - Web Push Notification ฟรีไม่จำกัด (VAPID) + Telegram Webhook
+-- ============================================================================
+
+-- 18.1 เพิ่มคอลัมน์แบบ Additive (ไม่กระทบข้อมูลเดิม)
+ALTER TABLE public.bookings
+  ADD COLUMN IF NOT EXISTS wash_pass_id UUID REFERENCES public.wash_passes(id) ON DELETE SET NULL;
+
+ALTER TABLE public.shop_staff
+  ADD COLUMN IF NOT EXISTS auth_email TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS can_login BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE public.shop_settings
+  ADD COLUMN IF NOT EXISTS web_push_public_key TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE public.shop_secrets
+  ADD COLUMN IF NOT EXISTS vapid_public_key TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS vapid_private_key TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS vapid_subject TEXT NOT NULL DEFAULT 'mailto:admin@carcare.local';
+
+-- 18.2 ฟังก์ชันตรวจสิทธิ์พนักงานหน้าร้าน (RBAC: owner vs staff)
+CREATE OR REPLACE FUNCTION public.is_shop_staff()
+RETURNS BOOLEAN
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT (auth.jwt() ->> 'role') = 'authenticated'
+    AND EXISTS (
+      SELECT 1
+      FROM public.shop_staff s
+      WHERE s.is_active = true
+        AND s.can_login = true
+        AND lower(trim(s.auth_email)) <> ''
+        AND lower(trim(s.auth_email)) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_shop_operator()
+RETURNS BOOLEAN
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT public.is_shop_owner() OR public.is_shop_staff();
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_admin_access_role()
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_email TEXT := lower(coalesce(auth.jwt() ->> 'email', ''));
+  v_staff_name TEXT;
+BEGIN
+  IF public.is_shop_owner() THEN
+    RETURN jsonb_build_object('role', 'owner', 'name', 'เจ้าของร้าน', 'email', v_email);
+  END IF;
+
+  SELECT s.name INTO v_staff_name
+  FROM public.shop_staff s
+  WHERE s.is_active = true
+    AND s.can_login = true
+    AND lower(trim(s.auth_email)) = v_email
+  LIMIT 1;
+
+  IF v_staff_name IS NOT NULL THEN
+    RETURN jsonb_build_object('role', 'staff', 'name', v_staff_name, 'email', v_email);
+  END IF;
+
+  RETURN jsonb_build_object('role', 'none', 'name', '', 'email', v_email);
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_admin_access_role() TO anon, authenticated;
+
+-- เปิดสิทธิ์ให้พนักงาน (staff) จัดการคิวหน้าร้าน ตัดแพ็กเกจเหมา และตัดสต็อกน้ำยาได้
+-- แต่ตั้งค่าร้าน/ความลับร้าน/บริการ/ปิดยอด/ล็อกประวัติ ยังล็อกเฉพาะเจ้าของร้าน (is_shop_owner) เหมือนเดิม
+DROP POLICY IF EXISTS "Allow owner read bookings" ON public.bookings;
+CREATE POLICY "Allow owner read bookings"
+  ON public.bookings FOR SELECT TO authenticated USING (public.is_shop_operator());
+
+DROP POLICY IF EXISTS "Allow owner update bookings" ON public.bookings;
+CREATE POLICY "Allow owner update bookings"
+  ON public.bookings FOR UPDATE TO authenticated
+  USING (public.is_shop_operator()) WITH CHECK (public.is_shop_operator());
+
+DROP POLICY IF EXISTS "Allow staff read shop_staff" ON public.shop_staff;
+CREATE POLICY "Allow staff read shop_staff"
+  ON public.shop_staff FOR SELECT TO authenticated USING (public.is_shop_operator());
+
+DROP POLICY IF EXISTS "Allow staff manage wash_passes" ON public.wash_passes;
+CREATE POLICY "Allow staff manage wash_passes"
+  ON public.wash_passes FOR ALL TO authenticated
+  USING (public.is_shop_operator()) WITH CHECK (public.is_shop_operator());
+
+DROP POLICY IF EXISTS "Allow staff manage inventory_items" ON public.inventory_items;
+CREATE POLICY "Allow staff manage inventory_items"
+  ON public.inventory_items FOR ALL TO authenticated
+  USING (public.is_shop_operator()) WITH CHECK (public.is_shop_operator());
+
+-- อนุญาตพนักงานอัปโหลดรูปตรวจสภาพรถ (inspections) เข้า Storage ได้
+DROP POLICY IF EXISTS "Staff upload inspections to carcare-media" ON storage.objects;
+CREATE POLICY "Staff upload inspections to carcare-media"
+  ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'carcare-media'
+    AND (storage.foldername(name))[1] = 'inspections'
+    AND public.is_shop_operator()
+  );
+
+-- 18.3 ปรับ Trigger กันสแปมให้ยกเว้นพนักงานหน้าร้านที่รับคิว Walk-in ด้วย
+CREATE OR REPLACE FUNCTION public.enforce_booking_rate_limit()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_phone TEXT := regexp_replace(coalesce(NEW.customer_phone, ''), '[^0-9]', '', 'g');
+  v_active_same_day INTEGER := 0;
+  v_recent_24h INTEGER := 0;
+BEGIN
+  IF public.is_shop_operator() THEN
+    RETURN NEW;
+  END IF;
+
+  IF length(v_clean_phone) < 9 THEN
+    RAISE EXCEPTION 'กรุณากรอกเบอร์โทรศัพท์ที่ถูกต้องอย่างน้อย 9-10 หลัก';
+  END IF;
+
+  SELECT COUNT(*) INTO v_active_same_day
+  FROM public.bookings
+  WHERE regexp_replace(customer_phone, '[^0-9]', '', 'g') = v_clean_phone
+    AND booking_date = NEW.booking_date
+    AND status IN ('pending', 'washing');
+
+  IF v_active_same_day >= 3 THEN
+    RAISE EXCEPTION 'เบอร์โทรนี้มีคิวรอรับบริการในวันที่เลือกครบ 3 คิวแล้ว กรุณาติดต่อร้านหากต้องการจองเพิ่ม';
+  END IF;
+
+  SELECT COUNT(*) INTO v_recent_24h
+  FROM public.bookings
+  WHERE regexp_replace(customer_phone, '[^0-9]', '', 'g') = v_clean_phone
+    AND created_at >= NOW() - INTERVAL '24 hours'
+    AND status <> 'cancelled';
+
+  IF v_recent_24h >= 6 THEN
+    RAISE EXCEPTION 'มีการจองคิวจากเบอร์โทรนี้ถี่เกินไป กรุณารอสักครู่หรือโทรจองกับทางร้านโดยตรง';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+-- 18.4 Atomic Booking RPC: กันจองซ้ำ (Race Condition), คำนวณราคาฝั่ง DB, ตัดโค้ดส่วนลด/แพ็กเกจเหมาใน Transaction เดียว
+CREATE OR REPLACE FUNCTION public.create_booking_atomic(
+  p_booking_code TEXT,
+  p_customer_name TEXT,
+  p_customer_phone TEXT,
+  p_license_plate TEXT DEFAULT '',
+  p_car_model TEXT DEFAULT '',
+  p_car_type TEXT DEFAULT 'sedan',
+  p_service_ids TEXT[] DEFAULT ARRAY[]::TEXT[],
+  p_booking_date DATE DEFAULT CURRENT_DATE,
+  p_time_slot TEXT DEFAULT '08:30',
+  p_customer_note TEXT DEFAULT '',
+  p_booking_source TEXT DEFAULT 'online',
+  p_payment_method TEXT DEFAULT 'cash',
+  p_payment_slip_data TEXT DEFAULT '',
+  p_promo_code TEXT DEFAULT '',
+  p_wash_pass_id UUID DEFAULT NULL,
+  p_custom_price INTEGER DEFAULT NULL,
+  p_bypass_lead_time BOOLEAN DEFAULT false
+)
+RETURNS public.bookings
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_is_operator BOOLEAN := public.is_shop_operator();
+  v_bypass BOOLEAN := (v_is_operator AND coalesce(p_bypass_lead_time, false));
+  v_settings public.shop_settings;
+  v_clean_phone TEXT := regexp_replace(coalesce(p_customer_phone, ''), '[^0-9]', '', 'g');
+  v_clean_name TEXT := trim(coalesce(p_customer_name, ''));
+  v_total_price INTEGER := 0;
+  v_total_duration INTEGER := 0;
+  v_service_names TEXT := '';
+  v_first_service_id TEXT := NULL;
+  v_discount INTEGER := 0;
+  v_applied_promo TEXT := '';
+  v_promo public.promo_codes;
+  v_pass public.wash_passes;
+  v_used_pass_id UUID := NULL;
+  v_payment_method TEXT := CASE WHEN p_payment_method = 'promptpay' THEN 'promptpay' ELSE 'cash' END;
+  v_payment_status TEXT := 'unpaid';
+  v_paid_at TIMESTAMPTZ := NULL;
+  v_weekday INTEGER;
+  v_closed_reason TEXT;
+  v_slot_interval INTEGER := 60;
+  v_capacity INTEGER := 2;
+  v_slot_start_min INTEGER;
+  v_end_limit_min INTEGER;
+  v_slots_needed INTEGER;
+  v_check_min INTEGER;
+  v_check_slot TEXT;
+  v_occupied INTEGER;
+  v_booking public.bookings;
+  v_svc RECORD;
+  v_svc_price INTEGER;
+  v_bangkok_today DATE := (NOW() AT TIME ZONE 'Asia/Bangkok')::DATE;
+  v_bangkok_now_min INTEGER := EXTRACT(HOUR FROM (NOW() AT TIME ZONE 'Asia/Bangkok'))::INTEGER * 60
+                             + EXTRACT(MINUTE FROM (NOW() AT TIME ZONE 'Asia/Bangkok'))::INTEGER;
+BEGIN
+  -- 1) ล็อกตามวันที่จองป้องกัน 2 คนกดจองช่องสุดท้ายพร้อมกัน (Advisory Transaction Lock)
+  PERFORM pg_advisory_xact_lock(hashtext('lek_booking_date:' || p_booking_date::TEXT));
+
+  IF length(v_clean_name) < 1 THEN
+    RAISE EXCEPTION 'กรุณากรอกชื่อเล่นหรือชื่อสำหรับติดต่อ';
+  END IF;
+  IF length(v_clean_phone) < 9 THEN
+    RAISE EXCEPTION 'กรุณากรอกเบอร์โทรศัพท์ที่ถูกต้องอย่างน้อย 9-10 หลัก';
+  END IF;
+  IF p_car_type NOT IN ('eco', 'sedan', 'suv', 'pickup_van') THEN
+    RAISE EXCEPTION 'ประเภทรถไม่ถูกต้อง';
+  END IF;
+  IF array_length(p_service_ids, 1) IS NULL OR array_length(p_service_ids, 1) = 0 THEN
+    RAISE EXCEPTION 'กรุณาเลือกอย่างน้อย 1 บริการ';
+  END IF;
+
+  SELECT * INTO v_settings FROM public.shop_settings WHERE id = 1 LIMIT 1;
+  v_slot_interval := CASE WHEN coalesce(v_settings.slot_interval_minutes, 60) = 30 THEN 30 ELSE 60 END;
+  v_capacity := greatest(1, coalesce(v_settings.capacity_per_slot, 2));
+
+  -- 2) ตรวจวันหยุดร้านและเวลาจอง (ยกเว้นเจ้าของ/พนักงานกด Walk-in แบบ bypass)
+  IF NOT v_bypass THEN
+    IF p_booking_date < v_bangkok_today THEN
+      RAISE EXCEPTION 'ไม่สามารถจองคิวย้อนหลังได้ กรุณาเลือกวันอื่น';
+    END IF;
+
+    v_weekday := EXTRACT(DOW FROM p_booking_date)::INTEGER;
+    IF v_settings.closed_weekdays IS NOT NULL AND v_weekday = ANY(v_settings.closed_weekdays) THEN
+      RAISE EXCEPTION 'วันที่เลือกเป็นวันหยุดประจำสัปดาห์ของร้าน กรุณาเลือกวันอื่น';
+    END IF;
+
+    SELECT reason INTO v_closed_reason
+    FROM public.closed_dates
+    WHERE closed_date = p_booking_date
+    LIMIT 1;
+    IF FOUND THEN
+      RAISE EXCEPTION 'วันที่เลือกปิดให้บริการ (%) กรุณาเลือกวันอื่น', coalesce(nullif(v_closed_reason, ''), 'วันหยุดร้าน');
+    END IF;
+
+    v_slot_start_min := split_part(p_time_slot, ':', 1)::INTEGER * 60 + split_part(p_time_slot, ':', 2)::INTEGER;
+    IF p_booking_date = v_bangkok_today AND v_slot_start_min <= (v_bangkok_now_min + 10) THEN
+      RAISE EXCEPTION 'ช่วงเวลานี้เลยกำหนดเวลาจองแล้ว กรุณาเลือกเวลาถัดไป';
+    END IF;
+  END IF;
+
+  -- 3) คำนวณราคาและระยะเวลาจากตาราง public.services ฝั่ง Server จริง (ป้องกันแก้ราคาฝั่ง Browser)
+  FOR v_svc IN
+    SELECT s.*
+    FROM public.services s
+    WHERE s.id = ANY(p_service_ids)
+      AND (s.is_active = true OR v_is_operator)
+    ORDER BY s.sort_order ASC
+  LOOP
+    IF v_first_service_id IS NULL THEN
+      v_first_service_id := v_svc.id;
+    END IF;
+    v_svc_price := CASE p_car_type
+      WHEN 'eco' THEN v_svc.price_eco
+      WHEN 'sedan' THEN v_svc.price_sedan
+      WHEN 'suv' THEN v_svc.price_suv
+      ELSE v_svc.price_pickup_van
+    END;
+    v_total_price := v_total_price + greatest(0, coalesce(v_svc_price, 0));
+    v_total_duration := v_total_duration + greatest(15, coalesce(v_svc.duration_minutes, 60));
+    v_service_names := CASE WHEN v_service_names = '' THEN v_svc.name ELSE v_service_names || ' + ' || v_svc.name END;
+  END LOOP;
+
+  IF v_first_service_id IS NULL THEN
+    RAISE EXCEPTION 'ไม่พบแพ็กเกจบริการที่เลือก หรือบริการถูกปิดชั่วคราว';
+  END IF;
+
+  -- อนุญาต custom price เฉพาะเจ้าของ/พนักงาน
+  IF v_is_operator AND p_custom_price IS NOT NULL AND p_custom_price >= 0 THEN
+    v_total_price := p_custom_price;
+  END IF;
+
+  -- 4) ตรวจความจุของช่องจอดจริงในทุกช่วงเวลาที่บริการครอบคลุม (ป้องกันจองชนกัน)
+  IF NOT v_bypass THEN
+    v_slot_start_min := split_part(p_time_slot, ':', 1)::INTEGER * 60 + split_part(p_time_slot, ':', 2)::INTEGER;
+    v_end_limit_min := split_part(coalesce(v_settings.slot_end_time, '16:30'), ':', 1)::INTEGER * 60
+                     + split_part(coalesce(v_settings.slot_end_time, '16:30'), ':', 2)::INTEGER;
+    v_slots_needed := greatest(1, ceil(v_total_duration::NUMERIC / v_slot_interval)::INTEGER);
+
+    FOR i IN 0..(v_slots_needed - 1) LOOP
+      v_check_min := v_slot_start_min + (i * v_slot_interval);
+      IF v_check_min > v_end_limit_min THEN
+        RAISE EXCEPTION 'เวลาบริการต่อเนื่องเกินเวลาปิดรับคิว กรุณาเลือกรอบเวลาที่เร็วขึ้น';
+      END IF;
+      v_check_slot := lpad((v_check_min / 60)::TEXT, 2, '0') || ':' || lpad((v_check_min % 60)::TEXT, 2, '0');
+
+      SELECT COUNT(*) INTO v_occupied
+      FROM public.bookings b
+      WHERE b.booking_date = p_booking_date
+        AND b.status <> 'cancelled'
+        AND (
+          (split_part(b.time_slot, ':', 1)::INTEGER * 60 + split_part(b.time_slot, ':', 2)::INTEGER) <= v_check_min
+          AND (
+            split_part(b.time_slot, ':', 1)::INTEGER * 60 + split_part(b.time_slot, ':', 2)::INTEGER
+            + greatest(1, ceil(greatest(15, coalesce(b.duration_minutes, v_slot_interval))::NUMERIC / v_slot_interval)::INTEGER) * v_slot_interval
+          ) > v_check_min
+        );
+
+      IF v_occupied >= v_capacity THEN
+        RAISE EXCEPTION 'ช่วงเวลา % น. เต็มแล้ว กรุณาเลือกช่วงเวลาอื่น', v_check_slot;
+      END IF;
+    END LOOP;
+  END IF;
+
+  -- 5) ใช้สิทธิ์แพ็กเกจเหมาล้างรถ (Wash Pass) หรือ โค้ดส่วนลด (Promo Code) แบบ Atomic
+  IF p_wash_pass_id IS NOT NULL THEN
+    SELECT * INTO v_pass
+    FROM public.wash_passes
+    WHERE id = p_wash_pass_id
+      AND is_active = true
+      AND (v_is_operator OR regexp_replace(customer_phone, '[^0-9]', '', 'g') = v_clean_phone)
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'ไม่พบแพ็กเกจเหมาล้างรถที่ใช้งานได้สำหรับเบอร์โทรนี้';
+    END IF;
+    IF v_pass.expires_at IS NOT NULL AND v_pass.expires_at < v_bangkok_today THEN
+      RAISE EXCEPTION 'แพ็กเกจเหมาล้างรถนี้หมดอายุแล้ว';
+    END IF;
+    IF v_pass.used_credits >= v_pass.total_credits THEN
+      RAISE EXCEPTION 'สิทธิ์ในแพ็กเกจเหมาล้างรถนี้ใช้ครบแล้ว';
+    END IF;
+
+    UPDATE public.wash_passes
+    SET used_credits = used_credits + 1
+    WHERE id = v_pass.id;
+
+    v_used_pass_id := v_pass.id;
+    v_applied_promo := 'WASH-PASS';
+    v_discount := v_total_price;
+    v_total_price := 0;
+    v_payment_method := 'cash';
+    v_payment_status := 'paid';
+    v_paid_at := NOW();
+  ELSIF trim(coalesce(p_promo_code, '')) <> '' AND NOT (v_is_operator AND p_custom_price IS NOT NULL) THEN
+    SELECT * INTO v_promo
+    FROM public.promo_codes
+    WHERE upper(code) = upper(trim(p_promo_code))
+      AND is_active = true
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'ไม่พบโค้ดส่วนลดนี้หรือโค้ดถูกปิดใช้งานแล้ว';
+    END IF;
+    IF v_promo.expires_at IS NOT NULL AND v_promo.expires_at < v_bangkok_today THEN
+      RAISE EXCEPTION 'โค้ดส่วนลดนี้หมดอายุแล้ว';
+    END IF;
+    IF v_promo.max_uses IS NOT NULL AND v_promo.used_count >= v_promo.max_uses THEN
+      RAISE EXCEPTION 'โค้ดส่วนลดนี้ถูกใช้ครบจำนวนสิทธิ์แล้ว';
+    END IF;
+    IF v_total_price < coalesce(v_promo.min_spend, 0) THEN
+      RAISE EXCEPTION 'ยอดบริการขั้นต่ำสำหรับโค้ดนี้คือ ฿%', v_promo.min_spend;
+    END IF;
+
+    IF v_promo.discount_type = 'percent' THEN
+      v_discount := least(v_total_price, round(v_total_price * (v_promo.discount_value::NUMERIC / 100))::INTEGER);
+    ELSE
+      v_discount := least(v_total_price, v_promo.discount_value);
+    END IF;
+
+    v_applied_promo := v_promo.code;
+    v_total_price := greatest(0, v_total_price - v_discount);
+
+    UPDATE public.promo_codes
+    SET used_count = used_count + 1
+    WHERE id = v_promo.id;
+  END IF;
+
+  IF v_used_pass_id IS NULL THEN
+    IF v_payment_method = 'promptpay' AND trim(coalesce(p_payment_slip_data, '')) <> '' THEN
+      v_payment_status := 'slip_uploaded';
+    ELSE
+      v_payment_status := 'unpaid';
+    END IF;
+  END IF;
+
+  -- 6) บันทึกคิวลง public.bookings
+  INSERT INTO public.bookings (
+    booking_code,
+    customer_name,
+    customer_phone,
+    license_plate,
+    car_model,
+    car_type,
+    service_id,
+    service_ids,
+    service_name,
+    total_price,
+    duration_minutes,
+    booking_date,
+    time_slot,
+    customer_note,
+    booking_source,
+    payment_method,
+    payment_status,
+    payment_slip_data,
+    paid_at,
+    promo_code,
+    discount_amount,
+    wash_pass_id,
+    assigned_staff,
+    status
+  )
+  VALUES (
+    upper(trim(p_booking_code)),
+    v_clean_name,
+    v_clean_phone,
+    trim(coalesce(p_license_plate, '')),
+    trim(coalesce(p_car_model, '')),
+    p_car_type,
+    v_first_service_id,
+    to_jsonb(p_service_ids),
+    v_service_names,
+    v_total_price,
+    v_total_duration,
+    p_booking_date,
+    p_time_slot,
+    trim(coalesce(p_customer_note, '')),
+    CASE WHEN v_is_operator AND p_booking_source = 'walkin' THEN 'walkin' ELSE 'online' END,
+    v_payment_method,
+    v_payment_status,
+    trim(coalesce(p_payment_slip_data, '')),
+    v_paid_at,
+    v_applied_promo,
+    v_discount,
+    v_used_pass_id,
+    '',
+    'pending'
+  )
+  RETURNING * INTO v_booking;
+
+  RETURN v_booking;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.create_booking_atomic(
+  TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT[], DATE, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID, INTEGER, BOOLEAN
+) TO anon, authenticated;
+
+-- 18.5 รีเซ็ตรหัสผ่านลูกค้าสมาชิกผ่าน Email OTP ที่ยืนยันกับ Supabase Auth แล้ว (ฟรี 100%)
+CREATE OR REPLACE FUNCTION public.member_reset_password_by_email(
+  p_new_password TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_email TEXT := lower(coalesce(auth.jwt() ->> 'email', ''));
+  v_row public.member_accounts;
+  v_clean_phone TEXT;
+  v_new_hash TEXT;
+BEGIN
+  IF v_email = '' OR (auth.jwt() ->> 'role') <> 'authenticated' THEN
+    RAISE EXCEPTION 'กรุณายืนยันรหัส OTP ทางอีเมลก่อนตั้งรหัสผ่านใหม่';
+  END IF;
+
+  IF length(trim(coalesce(p_new_password, ''))) < 4 THEN
+    RAISE EXCEPTION 'รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร';
+  END IF;
+
+  SELECT * INTO v_row
+  FROM public.member_accounts
+  WHERE lower(email) = v_email
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ไม่พบบัญชีสมาชิกที่ใช้อีเมลนี้';
+  END IF;
+
+  v_clean_phone := regexp_replace(v_row.phone, '[^0-9]', '', 'g');
+  v_new_hash := encode(
+    digest('lekcarcare-v1:' || v_clean_phone || ':' || trim(p_new_password), 'sha256'),
+    'hex'
+  );
+
+  UPDATE public.member_accounts
+  SET password_hash = v_new_hash,
+      email_verified = true
+  WHERE id = v_row.id
+  RETURNING * INTO v_row;
+
+  RETURN jsonb_build_object(
+    'id', v_row.id,
+    'full_name', v_row.full_name,
+    'phone', v_row.phone,
+    'email', v_row.email,
+    'email_verified', v_row.email_verified,
+    'avatar_color', v_row.avatar_color,
+    'created_at', v_row.created_at
+  );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.member_reset_password_by_email(TEXT) TO authenticated;
+
+-- 18.6 ตารางเก็บ Web Push Subscriptions (ฟรีไม่จำกัดข้อความผ่าน PWA + VAPID)
+CREATE TABLE IF NOT EXISTS public.push_subscriptions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'owner', 'staff')),
+  customer_phone TEXT NOT NULL DEFAULT '',
+  booking_code TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_push_subs_phone ON public.push_subscriptions (customer_phone);
+CREATE INDEX IF NOT EXISTS idx_push_subs_role ON public.push_subscriptions (role) WHERE is_active = true;
+
+DROP TRIGGER IF EXISTS trg_push_subscriptions_updated_at ON public.push_subscriptions;
+CREATE TRIGGER trg_push_subscriptions_updated_at
+  BEFORE UPDATE ON public.push_subscriptions
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+ALTER TABLE public.push_subscriptions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow owner read push_subscriptions" ON public.push_subscriptions;
+CREATE POLICY "Allow owner read push_subscriptions"
+  ON public.push_subscriptions FOR SELECT TO authenticated
+  USING (public.is_shop_owner());
+
+CREATE OR REPLACE FUNCTION public.register_push_subscription(
+  p_endpoint TEXT,
+  p_p256dh TEXT,
+  p_auth TEXT,
+  p_role TEXT DEFAULT 'customer',
+  p_customer_phone TEXT DEFAULT '',
+  p_booking_code TEXT DEFAULT '',
+  p_user_agent TEXT DEFAULT ''
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_role TEXT := 'customer';
+  v_clean_phone TEXT := regexp_replace(coalesce(p_customer_phone, ''), '[^0-9]', '', 'g');
+BEGIN
+  IF trim(coalesce(p_endpoint, '')) = '' OR trim(coalesce(p_p256dh, '')) = '' OR trim(coalesce(p_auth, '')) = '' THEN
+    RETURN false;
+  END IF;
+
+  IF p_role IN ('owner', 'staff') AND public.is_shop_operator() THEN
+    v_role := CASE WHEN public.is_shop_owner() THEN 'owner' ELSE 'staff' END;
+  ELSE
+    v_role := 'customer';
+  END IF;
+
+  INSERT INTO public.push_subscriptions (
+    endpoint, p256dh, auth, role, customer_phone, booking_code, user_agent, is_active
+  )
+  VALUES (
+    trim(p_endpoint),
+    trim(p_p256dh),
+    trim(p_auth),
+    v_role,
+    v_clean_phone,
+    upper(trim(coalesce(p_booking_code, ''))),
+    left(trim(coalesce(p_user_agent, '')), 240),
+    true
+  )
+  ON CONFLICT (endpoint) DO UPDATE SET
+    p256dh = EXCLUDED.p256dh,
+    auth = EXCLUDED.auth,
+    role = EXCLUDED.role,
+    customer_phone = CASE WHEN EXCLUDED.customer_phone <> '' THEN EXCLUDED.customer_phone ELSE public.push_subscriptions.customer_phone END,
+    booking_code = CASE WHEN EXCLUDED.booking_code <> '' THEN EXCLUDED.booking_code ELSE public.push_subscriptions.booking_code END,
+    user_agent = EXCLUDED.user_agent,
+    is_active = true,
+    updated_at = NOW();
+
+  RETURN true;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.unregister_push_subscription(p_endpoint TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  UPDATE public.push_subscriptions
+  SET is_active = false, updated_at = NOW()
+  WHERE endpoint = trim(coalesce(p_endpoint, ''));
+  RETURN true;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.register_push_subscription(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.unregister_push_subscription(TEXT) TO anon, authenticated;
