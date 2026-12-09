@@ -155,7 +155,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">ติดตั้งแอป {shop.shop_name}</p>
                 <p className="text-xs text-slate-300">
-                  เปิดจองคิว เช็กสถานะสด และสะสมแต้มไวเหมือนแอปแท้
+                  เปิดจองคิว เช็กสถานะรถสด และรับแจ้งเตือนฟรีไวเหมือนแอปแท้
                 </p>
               </div>
               <button

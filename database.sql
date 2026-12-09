@@ -1845,7 +1845,13 @@ BEGIN
     END IF;
 
     v_weekday := EXTRACT(DOW FROM p_booking_date)::INTEGER;
-    IF v_settings.closed_weekdays IS NOT NULL AND v_weekday = ANY(v_settings.closed_weekdays) THEN
+    IF v_settings.closed_weekdays IS NOT NULL
+      AND jsonb_typeof(v_settings.closed_weekdays) = 'array'
+      AND EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements_text(v_settings.closed_weekdays) AS wd(val)
+        WHERE wd.val ~ '^[0-9]+$' AND wd.val::INTEGER = v_weekday
+      ) THEN
       RAISE EXCEPTION 'วันที่เลือกเป็นวันหยุดประจำสัปดาห์ของร้าน กรุณาเลือกวันอื่น';
     END IF;
 
