@@ -48,6 +48,7 @@ import {
 import {
   checkAndNotifyUpcomingBookings,
   getWebNotificationPermission,
+  isIosSafariNotStandalone,
   isWebNotificationEnabled,
   requestWebNotificationPermission,
   sendWebNotification,
@@ -159,6 +160,12 @@ export function StatusChecker() {
   }, []);
 
   const handleToggleBrowserNotif = async () => {
+    if (isIosSafariNotStandalone()) {
+      setErrorMsg(
+        'บน iPhone: กรุณากดปุ่ม แชร์ (Share ⬆️) → "เพิ่มไปยังหน้าจอโฮม" แล้วเปิดจากไอคอนแอปก่อนกดเปิดแจ้งเตือน เพื่อให้เด้งเตือนตอนปิดหน้าเว็บได้ครับ',
+      );
+      return;
+    }
     const perm = getWebNotificationPermission();
     if (perm === 'unsupported') {
       setErrorMsg('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนผ่านเว็บ');

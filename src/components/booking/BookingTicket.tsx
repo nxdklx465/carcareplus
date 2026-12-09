@@ -4,14 +4,17 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import Link from 'next/link';
 import {
+  BellRing,
   Calendar,
   CalendarPlus,
   CarFront,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
   Download,
   Home,
+  Loader2,
   MapPin,
   MessageCircle,
   MessageSquareText,
@@ -24,6 +27,15 @@ import {
 } from 'lucide-react';
 import { buildGoogleCalendarUrl, downloadBookingIcsFile } from '@/lib/calendar-export';
 import { formatCurrency, formatPhoneDisplay, formatThaiDate } from '@/lib/date-utils';
+import {
+  getWebNotificationPermission,
+  isIosSafariNotStandalone,
+  isWebNotificationEnabled,
+  requestWebNotificationPermission,
+  sendWebNotification,
+  setWebNotificationEnabled,
+  subscribeWebPush,
+} from '@/lib/notifications';
 import { getReceiptTimeRow, getReceiptVehicleDisplay } from '@/lib/receipt-image';
 import { SHOP_INFO, toTelHref } from '@/lib/shop-info';
 import { downloadBookingTicketPng } from '@/lib/ticket-image';
@@ -52,11 +64,79 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [pushState, setPushState] = useState<'idle' | 'loading' | 'enabled' | 'ios_tip' | 'error'>('idle');
+  const [pushMsg, setPushMsg] = useState<string | null>(null);
   const [timeLabel] = getReceiptTimeRow(booking);
 
   useEffect(() => {
     triggerHaptic('success');
-  }, []);
+    if (isIosSafariNotStandalone()) {
+      setPushState('ios_tip');
+      return;
+    }
+    // If customer already allowed notifications before, silently link this new booking to Web Push!
+    if (isWebNotificationEnabled()) {
+      setPushState('enabled');
+      void subscribeWebPush({
+        publicKey: shopSettings.web_push_public_key,
+        role: 'customer',
+        customerPhone: booking.customer_phone,
+        bookingCode: booking.booking_code,
+      });
+    }
+  }, [booking.booking_code, booking.customer_phone, shopSettings.web_push_public_key]);
+
+  const handleEnablePushAlert = async () => {
+    triggerHaptic('medium');
+    setPushMsg(null);
+    if (isIosSafariNotStandalone()) {
+      setPushState('ios_tip');
+      return;
+    }
+    const perm = getWebNotificationPermission();
+    if (perm === 'unsupported') {
+      setPushState('error');
+      setPushMsg('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนอัตโนมัติ คุณสามารถเช็กสถานะสดผ่านลิงก์ด้านล่างแทนได้ครับ');
+      return;
+    }
+    if (perm === 'denied') {
+      setPushState('error');
+      setPushMsg('เบราว์เซอร์ปิดสิทธิ์แจ้งเตือนไว้ กรุณาเปิดอนุญาตการแจ้งเตือนในตั้งค่าเบราว์เซอร์ก่อนครับ');
+      return;
+    }
+
+    setPushState('loading');
+    try {
+      const result = perm === 'granted' ? 'granted' : await requestWebNotificationPermission();
+      if (result !== 'granted') {
+        setPushState('error');
+        setPushMsg('ยังไม่ได้รับอนุญาตให้แจ้งเตือน กดลองอีกครั้งได้ตลอดครับ');
+        return;
+      }
+      setWebNotificationEnabled(true);
+      const subRes = await subscribeWebPush({
+        publicKey: shopSettings.web_push_public_key,
+        role: 'customer',
+        customerPhone: booking.customer_phone,
+        bookingCode: booking.booking_code,
+      });
+      setPushState('enabled');
+      setPushMsg(
+        subRes.subscribed
+          ? 'ระบบจะเด้งแจ้งเตือนฟรีทันทีเมื่อรถกำลังล้างหรือล้างเสร็จ แม้คุณปิดหน้าเว็บไปแล้วครับ'
+          : 'เปิดแจ้งเตือนเรียบร้อยแล้วครับ',
+      );
+      void sendWebNotification({
+        title: `🔔 เปิดแจ้งเตือนคิว ${booking.booking_code} สำเร็จ`,
+        body: `เมื่อรถของคุณล้างเสร็จพร้อมรับรถ ${shopSettings.shop_name} จะเด้งแจ้งเตือนทันทีครับ`,
+        tag: `ticket-push-${booking.booking_code}`,
+        url: `/status/?code=${encodeURIComponent(booking.booking_code)}`,
+      });
+    } catch {
+      setPushState('error');
+      setPushMsg('เปิดแจ้งเตือนไม่สำเร็จ กรุณาลองใหม่อีกครั้งครับ');
+    }
+  };
 
   const statusMeta = BOOKING_STATUS_META[booking.status];
   const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? '').replace(/\/+$/, '');
@@ -223,6 +303,82 @@ export function BookingTicket({ booking, shopSettings, onBookAnother }: BookingT
           </div>
         </div>
         </TiltShineCard>
+      </motion.div>
+
+      {/* 1-Tap Free Background Web Push Card (works even when page is closed!) */}
+      <motion.div
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ ...SILK_SPRING, delay: 0.22 }}
+        className={`mt-4 rounded-2xl border p-4 sm:p-5 ${
+          pushState === 'enabled'
+            ? 'border-emerald-200 bg-emerald-50/90'
+            : 'border-blue-200 bg-gradient-to-br from-[#EFF6FF] to-white'
+        }`}
+      >
+        {pushState === 'enabled' ? (
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
+              <CheckCircle2 className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-emerald-900">
+                เปิดแจ้งเตือนคิว {booking.booking_code} แล้ว (ฟรี)
+              </p>
+              <p className="mt-0.5 text-xs leading-relaxed text-emerald-800">
+                {pushMsg ?? 'ระบบจะเด้งแจ้งเตือนอัตโนมัติเมื่อรถเข้าล้างและล้างเสร็จพร้อมรับรถ แม้คุณจะปิดหน้าเว็บนี้ไปแล้วครับ'}
+              </p>
+            </div>
+          </div>
+        ) : pushState === 'ios_tip' ? (
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1D4ED8] text-white">
+              <BellRing className="h-5 w-5" />
+            </span>
+            <div className="min-w-0 text-xs leading-relaxed text-slate-700">
+              <p className="text-sm font-bold text-[#0F172A]">
+                อยากให้เด้งเตือนตอนรถเสร็จบน iPhone (ฟรี)
+              </p>
+              <p className="mt-1">
+                กดปุ่ม <strong className="text-[#1D4ED8]">แชร์ (Share ⬆️)</strong> ด้านล่าง Safari → เลือก{' '}
+                <strong className="text-[#0F172A]">เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)</strong>{' '}
+                แล้วเปิดจากไอคอนแอปเพื่อกดรับแจ้งเตือนแม้ปิดหน้าเว็บครับ
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1D4ED8] text-white shadow-xs">
+                <BellRing className="h-5 w-5" />
+              </span>
+              <div>
+                <p className="text-sm font-bold text-[#0F172A]">
+                  ให้เด้งเตือนตอนรถล้างเสร็จไหม? (ฟรี)
+                </p>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  กดปุ่มเดียวรับแจ้งเตือนอัตโนมัติ แม้คุณจะปิดหน้าเว็บหรือพับหน้าจอไปแล้ว
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={pushState === 'loading'}
+              onClick={() => void handleEnablePushAlert()}
+              className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-[#1E40AF] disabled:opacity-60"
+            >
+              {pushState === 'loading' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <BellRing className="h-4 w-4" />
+              )}
+              <span>เปิดแจ้งเตือนรถเสร็จ</span>
+            </button>
+          </div>
+        )}
+        {pushState === 'error' && pushMsg && (
+          <p className="mt-2 text-xs font-semibold text-rose-600">{pushMsg}</p>
+        )}
       </motion.div>
 
       {/* Location & Directions Card */}
