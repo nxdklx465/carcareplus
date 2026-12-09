@@ -1298,6 +1298,10 @@ export async function completeGoogleMemberRegistration(input: {
 
   const sb = getSupabaseClient();
   if (sb && isSupabaseConfigured()) {
+    const { data: sessData } = await sb.auth.getSession();
+    if (!sessData.session) {
+      await sb.auth.refreshSession().catch(() => {});
+    }
     const randomPass = hashMemberPassword(cleanPhone, `google-${Date.now()}-${Math.random()}`);
     const avatarColor = AVATAR_COLORS[cleanPhone.charCodeAt(cleanPhone.length - 1) % AVATAR_COLORS.length];
 

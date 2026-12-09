@@ -2,9 +2,10 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { getVerifiedOwnerUser, subscribeOwnerAuth } from '@/lib/admin-auth';
+import { getAdminSessionInfo, subscribeAdminAuth } from '@/lib/admin-auth';
 import { getPublicShopSettings } from '@/lib/client-store';
 import { DEFAULT_SHOP_SETTINGS } from '@/lib/shop-info';
+import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
 import type { PublicShopSettings } from '@/types/booking';
 
 interface ShopContextValue {
@@ -37,27 +38,60 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     void refreshShop();
   }, [refreshShop]);
 
-  // If Supabase Auth redirects back to root '/' with #access_token or ?code, route owner to /admin
+  // If Supabase Auth redirects back to root '/' with #access_token or ?code,
+  // route shop operators to /admin and Google customers to /login (never interrupt /login or /account!)
   useEffect(() => {
-    if (typeof window === 'undefined' || pathname.startsWith('/admin')) return;
+    if (
+      typeof window === 'undefined' ||
+      pathname.startsWith('/admin') ||
+      pathname.startsWith('/login') ||
+      pathname.startsWith('/account')
+    ) {
+      return;
+    }
     const hasAuthCallback =
       window.location.hash.includes('access_token=') ||
       window.location.search.includes('code=') ||
       window.location.search.includes('error_description=');
     if (!hasAuthCallback) return;
 
-    const redirectIfOwner = async () => {
-      const owner = await getVerifiedOwnerUser();
-      if (owner) {
+    let routed = false;
+    const handleRootAuthCallback = async () => {
+      if (routed) return;
+      const adminInfo = await getAdminSessionInfo();
+      if (adminInfo) {
+        routed = true;
         router.replace('/admin');
-      } else if (window.location.search.includes('error_description=')) {
-        router.replace(`/admin${window.location.search}`);
+        return;
+      }
+
+      if (isSupabaseConfigured()) {
+        const sb = getSupabaseClient();
+        const { data } = await sb.auth.getSession();
+        const user = data.session?.user;
+        const provider = String(user?.app_metadata?.provider ?? '');
+        const providers = Array.isArray(user?.app_metadata?.providers)
+          ? (user.app_metadata.providers as string[])
+          : [];
+        if (user && (provider === 'google' || providers.includes('google'))) {
+          routed = true;
+          router.replace('/login');
+          return;
+        }
+      }
+
+      if (window.location.search.includes('error_description=')) {
+        routed = true;
+        router.replace(`/login${window.location.search}`);
       }
     };
 
-    void redirectIfOwner();
-    const unsub = subscribeOwnerAuth((user) => {
-      if (user) router.replace('/admin');
+    void handleRootAuthCallback();
+    const unsub = subscribeAdminAuth((info) => {
+      if (!routed && info) {
+        routed = true;
+        router.replace('/admin');
+      }
     });
     return () => unsub();
   }, [pathname, router]);

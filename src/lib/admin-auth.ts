@@ -136,12 +136,8 @@ export async function getAdminSessionInfo(): Promise<AdminSessionInfo | null> {
   const { data, error } = await sb.auth.getSession();
   if (error || !data.session?.user) return null;
 
-  const info = await resolveAdminSessionFromUser(data.session.user);
-  if (!info) {
-    await sb.auth.signOut().catch(() => {});
-    return null;
-  }
-  return info;
+  // Never passively signOut() here — regular customers share Supabase Auth for Google Login!
+  return resolveAdminSessionFromUser(data.session.user);
 }
 
 export function subscribeAdminAuth(
@@ -158,12 +154,7 @@ export function subscribeAdminAuth(
       return;
     }
     void resolveAdminSessionFromUser(user).then((info) => {
-      if (info) {
-        onSessionChange(info);
-      } else {
-        void sb.auth.signOut().catch(() => {});
-        onSessionChange(null);
-      }
+      onSessionChange(info);
     });
   });
   return () => subscription.unsubscribe();
@@ -179,7 +170,6 @@ export async function getVerifiedOwnerUser(): Promise<User | null> {
   if (!isVerifiedOwnerUser(user)) {
     const info = await resolveAdminSessionFromUser(user);
     if (info) return user;
-    await sb.auth.signOut().catch(() => {});
     return null;
   }
   return user;
@@ -195,9 +185,6 @@ export function subscribeOwnerAuth(onUserChange: (user: User | null) => void): (
     if (user && isVerifiedOwnerUser(user)) {
       onUserChange(user);
     } else {
-      if (user && !isAllowedOwnerEmail(user.email ?? '')) {
-        void sb.auth.signOut();
-      }
       onUserChange(null);
     }
   });
