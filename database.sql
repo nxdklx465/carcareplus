@@ -1854,6 +1854,13 @@ BEGIN
       AND (s.is_active = true OR v_is_operator)
     ORDER BY s.sort_order ASC
   LOOP
+    IF NOT v_bypass
+      AND v_svc.allowed_car_types IS NOT NULL
+      AND jsonb_typeof(v_svc.allowed_car_types) = 'array'
+      AND jsonb_array_length(v_svc.allowed_car_types) > 0
+      AND NOT (v_svc.allowed_car_types ? p_car_type) THEN
+      RAISE EXCEPTION 'บริการ "%" ไม่เปิดให้บริการสำหรับประเภทรถที่เลือก', v_svc.name;
+    END IF;
     IF v_first_service_id IS NULL THEN
       v_first_service_id := v_svc.id;
     END IF;
@@ -2249,3 +2256,11 @@ BEGIN
   END IF;
 END;
 $$;
+
+
+-- ============================================================================
+-- 20) เปิด/ปิดบริการแยกตามประเภทรถ (allowed_car_types) — Non-Destructive ไม่ลบข้อมูลเก่า
+-- ============================================================================
+ALTER TABLE public.services
+  ADD COLUMN IF NOT EXISTS allowed_car_types JSONB NOT NULL
+  DEFAULT '["motorcycle","eco","sedan","suv","pickup_van"]'::jsonb;

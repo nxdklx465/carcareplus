@@ -30,7 +30,13 @@ import type {
   TimeSlotAvailability,
   TodayLiveSnapshot,
 } from '@/types/booking';
-import { getServicePrice, isValidAnnouncementTheme } from '@/types/booking';
+import {
+  ALL_CAR_TYPES,
+  getServicePrice,
+  isServiceAvailableForCarType,
+  isValidAnnouncementTheme,
+  isValidCarType,
+} from '@/types/booking';
 import {
   THAI_MONTHS_SHORT,
   THAI_WEEKDAYS_FULL,
@@ -238,6 +244,9 @@ function normalizeServiceRow(row: Record<string, unknown>): ServicePackage {
       row.price_motorcycle !== undefined && row.price_motorcycle !== null
         ? Number(row.price_motorcycle)
         : 80,
+    allowed_car_types: Array.isArray(row.allowed_car_types)
+      ? row.allowed_car_types.map((t) => String(t)).filter(isValidCarType)
+      : [...ALL_CAR_TYPES],
     is_active: Boolean(row.is_active ?? true),
     sort_order: Number(row.sort_order ?? 0),
   };
@@ -440,6 +449,7 @@ export interface ServiceMutationInput {
   price_suv: number;
   price_pickup_van: number;
   price_motorcycle?: number;
+  allowed_car_types?: CarType[];
   is_active?: boolean;
 }
 
@@ -471,6 +481,12 @@ function validateServiceInput(input: Partial<ServiceMutationInput>, requireAll: 
       }
     }
   }
+  if (input.allowed_car_types !== undefined) {
+    const valid = input.allowed_car_types.filter(isValidCarType);
+    if (valid.length === 0) {
+      throw new Error('กรุณาเลือกประเภทรถที่เปิดให้บริการอย่างน้อย 1 ประเภท');
+    }
+  }
 }
 
 export async function createService(input: ServiceMutationInput): Promise<ServicePackage> {
@@ -493,6 +509,10 @@ export async function createService(input: ServiceMutationInput): Promise<Servic
     price_suv: Math.round(input.price_suv),
     price_pickup_van: Math.round(input.price_pickup_van),
     price_motorcycle: Math.round(input.price_motorcycle ?? 80),
+    allowed_car_types:
+      input.allowed_car_types && input.allowed_car_types.length > 0
+        ? Array.from(new Set(input.allowed_car_types.filter(isValidCarType)))
+        : [...ALL_CAR_TYPES],
     is_active: input.is_active ?? true,
     sort_order: maxOrder + 1,
   };
@@ -506,11 +526,18 @@ export async function createService(input: ServiceMutationInput): Promise<Servic
       .single();
 
     if (error && isMissingColumnError(error)) {
-      const { price_motorcycle: _pm, ...legacyPayload } = cleanPayload;
-      void _pm;
-      const retry = await supabase.from('services').insert(legacyPayload).select().single();
-      data = retry.data;
-      error = retry.error;
+      const { allowed_car_types: _act, ...withoutAllowed } = cleanPayload;
+      void _act;
+      const retry1 = await supabase.from('services').insert(withoutAllowed).select().single();
+      data = retry1.data;
+      error = retry1.error;
+      if (error && isMissingColumnError(error)) {
+        const { price_motorcycle: _pm, ...legacyPayload } = withoutAllowed;
+        void _pm;
+        const retry2 = await supabase.from('services').insert(legacyPayload).select().single();
+        data = retry2.data;
+        error = retry2.error;
+      }
     }
 
     if (error) {
@@ -572,6 +599,11 @@ export async function updateService(
   if (patch.price_motorcycle !== undefined) {
     updates.price_motorcycle = Math.round(patch.price_motorcycle);
   }
+  if (patch.allowed_car_types !== undefined) {
+    updates.allowed_car_types = Array.from(
+      new Set(patch.allowed_car_types.filter(isValidCarType)),
+    );
+  }
   if (patch.is_active !== undefined) updates.is_active = Boolean(patch.is_active);
 
   if (isSupabaseConfigured()) {
@@ -584,16 +616,28 @@ export async function updateService(
       .maybeSingle();
 
     if (error && isMissingColumnError(error)) {
-      const { price_motorcycle: _pm, ...legacyUpdates } = updates;
-      void _pm;
-      const retry = await supabase
+      const { allowed_car_types: _act, ...withoutAllowed } = updates;
+      void _act;
+      const retry1 = await supabase
         .from('services')
-        .update(legacyUpdates)
+        .update(withoutAllowed)
         .eq('id', id)
         .select()
         .maybeSingle();
-      data = retry.data;
-      error = retry.error;
+      data = retry1.data;
+      error = retry1.error;
+      if (error && isMissingColumnError(error)) {
+        const { price_motorcycle: _pm, ...legacyUpdates } = withoutAllowed;
+        void _pm;
+        const retry2 = await supabase
+          .from('services')
+          .update(legacyUpdates)
+          .eq('id', id)
+          .select()
+          .maybeSingle();
+        data = retry2.data;
+        error = retry2.error;
+      }
     }
 
     if (error) {
@@ -1551,6 +1595,9 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       allServices.find((s) => s.id === id) ?? INITIAL_SERVICES.find((s) => s.id === id);
     if (!found) {
       throw new Error('ไม่พบแพ็กเกจบริการที่เลือก หรือบริการถูกปิดชั่วคราว');
+    }
+    if (!input.bypassLeadTime && !isServiceAvailableForCarType(found, input.carType)) {
+      throw new Error(`บริการ "${found.name}" ไม่เปิดให้บริการสำหรับประเภทรถที่เลือก`);
     }
     selectedServices.push(found);
   }

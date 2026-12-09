@@ -18,6 +18,7 @@ import { formatCurrency, getTodayBangkok, isValidThaiPhone } from '@/lib/date-ut
 import {
   CAR_TYPES,
   getServicePrice,
+  isServiceAvailableForCarType,
   type Booking,
   type CarType,
   type DailyAvailability,
@@ -176,7 +177,15 @@ export function WalkInBookingModal({
                   <button
                     key={ct.id}
                     type="button"
-                    onClick={() => setCarType(ct.id)}
+                    onClick={() => {
+                      setCarType(ct.id);
+                      setSelectedIds((prev) =>
+                        prev.filter((id) => {
+                          const s = services.find((svc) => svc.id === id);
+                          return !s || isServiceAvailableForCarType(s, ct.id);
+                        }),
+                      );
+                    }}
                     className={`min-h-[48px] rounded-xl border px-3 py-2 text-sm font-bold transition-colors ${
                       carType === ct.id
                         ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
@@ -195,7 +204,9 @@ export function WalkInBookingModal({
                 เลือกบริการ (กดเลือกได้หลายรายการ)
               </label>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {services.map((svc) => {
+                {services
+                  .filter((svc) => isServiceAvailableForCarType(svc, carType))
+                  .map((svc) => {
                   const selected = selectedIds.includes(svc.id);
                   return (
                     <button

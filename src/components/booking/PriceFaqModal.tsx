@@ -14,7 +14,12 @@ import {
 } from 'lucide-react';
 import { formatCurrency } from '@/lib/date-utils';
 import { SHOP_INFO } from '@/lib/shop-info';
-import type { PublicShopSettings, ServicePackage } from '@/types/booking';
+import {
+  isServiceAvailableForCarType,
+  type CarType,
+  type PublicShopSettings,
+  type ServicePackage,
+} from '@/types/booking';
 import { SILK_SPRING, SNAPPY_SPRING, triggerHaptic } from '../MotionPrimitives';
 
 interface PriceFaqModalProps {
@@ -160,23 +165,36 @@ export function PriceFaqModal({ open, onClose, services, shop }: PriceFaqModalPr
                         </div>
 
                         <div className="mt-3 grid grid-cols-3 gap-1.5 text-center sm:grid-cols-5">
-                          {[
-                            { label: 'มอเตอร์ไซค์', price: svc.price_motorcycle ?? 80 },
-                            { label: 'เก๋งเล็ก', price: svc.price_eco },
-                            { label: 'เก๋งกลาง', price: svc.price_sedan },
-                            { label: 'SUV', price: svc.price_suv },
-                            { label: 'กระบะ/ตู้', price: svc.price_pickup_van },
-                          ].map((col) => (
-                            <div
-                              key={col.label}
-                              className="rounded-xl border border-slate-200/80 bg-white px-1.5 py-2"
-                            >
-                              <p className="text-[10px] font-semibold text-slate-500">{col.label}</p>
-                              <p className="mt-0.5 text-sm font-extrabold text-[#1D4ED8] tabular-nums">
-                                ฿{formatCurrency(col.price)}
-                              </p>
-                            </div>
-                          ))}
+                          {(
+                            [
+                              { type: 'motorcycle', label: 'มอเตอร์ไซค์', price: svc.price_motorcycle ?? 80 },
+                              { type: 'eco', label: 'เก๋งเล็ก', price: svc.price_eco },
+                              { type: 'sedan', label: 'เก๋งกลาง', price: svc.price_sedan },
+                              { type: 'suv', label: 'SUV', price: svc.price_suv },
+                              { type: 'pickup_van', label: 'กระบะ/ตู้', price: svc.price_pickup_van },
+                            ] as Array<{ type: CarType; label: string; price: number }>
+                          ).map((col) => {
+                            const enabled = isServiceAvailableForCarType(svc, col.type);
+                            return (
+                              <div
+                                key={col.label}
+                                className={`rounded-xl border px-1.5 py-2 ${
+                                  enabled
+                                    ? 'border-slate-200/80 bg-white'
+                                    : 'border-dashed border-slate-200 bg-slate-100/70 opacity-60'
+                                }`}
+                              >
+                                <p className="text-[10px] font-semibold text-slate-500">{col.label}</p>
+                                {enabled ? (
+                                  <p className="mt-0.5 text-sm font-extrabold text-[#1D4ED8] tabular-nums">
+                                    ฿{formatCurrency(col.price)}
+                                  </p>
+                                ) : (
+                                  <p className="mt-0.5 text-xs font-bold text-slate-400">—</p>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     ))

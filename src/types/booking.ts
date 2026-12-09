@@ -73,6 +73,9 @@ export const CAR_TYPE_LABELS: Record<CarType, string> = {
   motorcycle: 'รถมอเตอร์ไซค์ / บิ๊กไบค์',
 };
 
+export const ALL_CAR_TYPES: CarType[] = ['motorcycle', 'eco', 'sedan', 'suv', 'pickup_van'];
+export const FOUR_WHEEL_CAR_TYPES: CarType[] = ['eco', 'sedan', 'suv', 'pickup_van'];
+
 export interface ServicePackage {
   id: string;
   category: ServiceCategory;
@@ -85,6 +88,7 @@ export interface ServicePackage {
   price_suv: number;
   price_pickup_van: number;
   price_motorcycle: number;
+  allowed_car_types?: CarType[];
   is_active: boolean;
   sort_order: number;
 }
@@ -558,6 +562,15 @@ export function isValidCarType(value: string): value is CarType {
     value === 'pickup_van' ||
     value === 'motorcycle'
   );
+}
+
+export function isServiceAvailableForCarType(
+  service: Pick<ServicePackage, 'allowed_car_types'>,
+  carType: CarType,
+): boolean {
+  const allowed = service.allowed_car_types;
+  if (!Array.isArray(allowed) || allowed.length === 0) return true;
+  return allowed.includes(carType);
 }
 
 export function isValidBookingStatus(value: string): value is BookingStatus {

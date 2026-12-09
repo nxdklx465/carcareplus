@@ -63,6 +63,7 @@ import {
   CAR_TYPE_LABELS,
   SERVICE_CATEGORY_LABELS,
   getServicePrice,
+  isServiceAvailableForCarType,
   type Booking,
   type CarType,
   type ClosedDate,
@@ -491,9 +492,24 @@ export function BookingFlow() {
   );
 
   const visibleServices = useMemo(() => {
-    if (serviceCategoryFilter === 'all') return services;
-    return services.filter((s) => s.category === serviceCategoryFilter);
-  }, [services, serviceCategoryFilter]);
+    return services.filter((s) => {
+      if (carType && !isServiceAvailableForCarType(s, carType)) return false;
+      if (serviceCategoryFilter !== 'all' && s.category !== serviceCategoryFilter) return false;
+      return true;
+    });
+  }, [services, carType, serviceCategoryFilter]);
+
+  // Automatically clear any selected service that doesn't apply to a newly chosen vehicle type
+  useEffect(() => {
+    if (!carType) return;
+    const validIds = new Set(
+      services.filter((s) => isServiceAvailableForCarType(s, carType)).map((s) => s.id),
+    );
+    setSelectedServiceIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [carType, services]);
 
   const todayStr = getTodayBangkok();
   const quickDates = useMemo(
@@ -906,7 +922,11 @@ export function BookingFlow() {
                   animate="show"
                   className="space-y-2.5"
                 >
-                  {visibleServices.map((svc) => {
+                  {visibleServices.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-slate-200 bg-[#F8FAFC] p-6 text-center text-sm text-slate-500">
+                      ยังไม่มีบริการที่เปิดรับสำหรับ {CAR_TYPE_LABELS[carType]} ในหมวดหมู่นี้
+                    </div>
+                  ) : visibleServices.map((svc) => {
                     const checked = selectedServiceIds.includes(svc.id);
                     const price = getServicePrice(svc, carType);
                     return (

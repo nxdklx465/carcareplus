@@ -24,10 +24,26 @@ import {
 } from '@/lib/client-store';
 import { formatCurrency } from '@/lib/date-utils';
 import {
+  ALL_CAR_TYPES,
+  FOUR_WHEEL_CAR_TYPES,
   SERVICE_CATEGORY_LABELS,
+  isServiceAvailableForCarType,
+  type CarType,
   type ServiceCategory,
   type ServicePackage,
 } from '@/types/booking';
+
+const VEHICLE_PRICE_FIELDS: Array<{
+  type: CarType;
+  label: string;
+  priceKey: 'price_motorcycle' | 'price_eco' | 'price_sedan' | 'price_suv' | 'price_pickup_van';
+}> = [
+  { type: 'motorcycle', label: 'มอเตอร์ไซค์', priceKey: 'price_motorcycle' },
+  { type: 'eco', label: 'เก๋งเล็ก / Eco', priceKey: 'price_eco' },
+  { type: 'sedan', label: 'เก๋งใหญ่ / Sedan', priceKey: 'price_sedan' },
+  { type: 'suv', label: 'SUV / PPV', priceKey: 'price_suv' },
+  { type: 'pickup_van', label: 'กระบะ / รถตู้', priceKey: 'price_pickup_van' },
+];
 
 interface ServiceManagerProps {
   onUnauthorized: () => void;
@@ -44,6 +60,7 @@ interface ServiceFormState {
   price_suv: number;
   price_pickup_van: number;
   price_motorcycle: number;
+  allowed_car_types: CarType[];
   is_active: boolean;
 }
 
@@ -58,6 +75,7 @@ const EMPTY_FORM: ServiceFormState = {
   price_suv: 300,
   price_pickup_van: 350,
   price_motorcycle: 80,
+  allowed_car_types: [...ALL_CAR_TYPES],
   is_active: true,
 };
 
@@ -115,6 +133,10 @@ export function ServiceManager({ onUnauthorized: _onUnauthorized }: ServiceManag
       price_suv: svc.price_suv,
       price_pickup_van: svc.price_pickup_van,
       price_motorcycle: svc.price_motorcycle ?? 80,
+      allowed_car_types:
+        svc.allowed_car_types && svc.allowed_car_types.length > 0
+          ? [...svc.allowed_car_types]
+          : [...ALL_CAR_TYPES],
       is_active: svc.is_active,
     });
     setShowForm(true);
@@ -142,6 +164,7 @@ export function ServiceManager({ onUnauthorized: _onUnauthorized }: ServiceManag
       price_suv: Number(form.price_suv),
       price_pickup_van: Number(form.price_pickup_van),
       price_motorcycle: Number(form.price_motorcycle),
+      allowed_car_types: form.allowed_car_types,
       is_active: form.is_active,
     };
 
@@ -357,83 +380,95 @@ export function ServiceManager({ onUnauthorized: _onUnauthorized }: ServiceManag
               />
             </div>
 
-            {/* 5 Vehicle Size Prices */}
-            <div>
-              <p className="mb-2 text-base font-bold text-[#0F172A]">
-                ราคาตามประเภทรถทั้ง 5 ประเภท (บาท)
-              </p>
+            {/* Per-Vehicle Availability & 5 Vehicle Size Prices */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-base font-bold text-[#0F172A]">
+                    เปิดรับประเภทรถใดบ้าง & ราคาแยกแต่ละประเภท (บาท)
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    ติ๊กเลือกเฉพาะประเภทรถที่บริการนี้รองรับ (รถที่ไม่ได้ติ๊กจะไม่เห็นบริการนี้ในหน้าจอง)
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, allowed_car_types: [...ALL_CAR_TYPES] }))}
+                    className="rounded-lg border border-blue-200 bg-[#EFF6FF] px-2.5 py-1 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
+                  >
+                    ทุกประเภทรถ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm((f) => ({ ...f, allowed_car_types: [...FOUR_WHEEL_CAR_TYPES] }))
+                    }
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  >
+                    เฉพาะรถยนต์ 4 ล้อ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, allowed_car_types: ['motorcycle'] }))}
+                    className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100"
+                  >
+                    เฉพาะมอเตอร์ไซค์
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                <div>
-                  <label className="mb-1 block text-sm font-semibold text-slate-600">
-                    มอเตอร์ไซค์
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    value={form.price_motorcycle}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, price_motorcycle: Number(e.target.value) }))
-                    }
-                    className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-lg font-bold tabular-nums text-[#1D4ED8] outline-none focus:border-[#1D4ED8] focus:bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-sm font-semibold text-slate-600">
-                    เก๋งเล็ก / Eco
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    value={form.price_eco}
-                    onChange={(e) => setForm((f) => ({ ...f, price_eco: Number(e.target.value) }))}
-                    className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-lg font-bold tabular-nums text-[#1D4ED8] outline-none focus:border-[#1D4ED8] focus:bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-sm font-semibold text-slate-600">
-                    เก๋งใหญ่ / Sedan
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    value={form.price_sedan}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, price_sedan: Number(e.target.value) }))
-                    }
-                    className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-lg font-bold tabular-nums text-[#1D4ED8] outline-none focus:border-[#1D4ED8] focus:bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-sm font-semibold text-slate-600">
-                    รถ SUV / PPV
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    value={form.price_suv}
-                    onChange={(e) => setForm((f) => ({ ...f, price_suv: Number(e.target.value) }))}
-                    className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-lg font-bold tabular-nums text-[#1D4ED8] outline-none focus:border-[#1D4ED8] focus:bg-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-sm font-semibold text-slate-600">
-                    กระบะ / รถตู้
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    value={form.price_pickup_van}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, price_pickup_van: Number(e.target.value) }))
-                    }
-                    className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-lg font-bold tabular-nums text-[#1D4ED8] outline-none focus:border-[#1D4ED8] focus:bg-white"
-                  />
-                </div>
+                {VEHICLE_PRICE_FIELDS.map((vf) => {
+                  const enabled = form.allowed_car_types.includes(vf.type);
+                  return (
+                    <div
+                      key={vf.type}
+                      className={`rounded-2xl border p-3 transition ${
+                        enabled
+                          ? 'border-blue-200 bg-[#EFF6FF]/40'
+                          : 'border-slate-200 bg-slate-100/80 opacity-65'
+                      }`}
+                    >
+                      <label className="mb-2 flex cursor-pointer items-center justify-between gap-1.5">
+                        <span className="text-xs font-bold text-[#0F172A]">{vf.label}</span>
+                        <input
+                          type="checkbox"
+                          checked={enabled}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setForm((f) => {
+                              const next = checked
+                                ? Array.from(new Set([...f.allowed_car_types, vf.type]))
+                                : f.allowed_car_types.filter((t) => t !== vf.type);
+                              return {
+                                ...f,
+                                allowed_car_types: next.length > 0 ? next : f.allowed_car_types,
+                              };
+                            });
+                          }}
+                          className="h-4 w-4 accent-[#1D4ED8]"
+                        />
+                      </label>
+                      {enabled ? (
+                        <input
+                          type="number"
+                          required
+                          min={0}
+                          value={form[vf.priceKey]}
+                          onChange={(e) =>
+                            setForm((f) => ({ ...f, [vf.priceKey]: Number(e.target.value) }))
+                          }
+                          className="min-h-[46px] w-full rounded-xl border border-slate-200 bg-white px-3 text-lg font-bold tabular-nums text-[#1D4ED8] outline-none focus:border-[#1D4ED8]"
+                        />
+                      ) : (
+                        <div className="flex min-h-[46px] items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white/60 text-xs font-bold text-slate-400">
+                          ไม่เปิดรับ
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -512,38 +547,34 @@ export function ServiceManager({ onUnauthorized: _onUnauthorized }: ServiceManag
                 </div>
               </div>
 
-              {/* 5 Price Badges */}
+              {/* 5 Price Badges (dimmed if disabled for a specific vehicle type) */}
               <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-                <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3">
-                  <p className="text-xs font-semibold text-slate-500">มอเตอร์ไซค์</p>
-                  <p className="mt-0.5 text-lg font-bold text-[#1D4ED8] tabular-nums">
-                    ฿{formatCurrency(svc.price_motorcycle ?? 80)}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3">
-                  <p className="text-xs font-semibold text-slate-500">เก๋งเล็ก / Eco</p>
-                  <p className="mt-0.5 text-lg font-bold text-[#1D4ED8] tabular-nums">
-                    ฿{formatCurrency(svc.price_eco)}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3">
-                  <p className="text-xs font-semibold text-slate-500">เก๋งใหญ่ / Sedan</p>
-                  <p className="mt-0.5 text-lg font-bold text-[#1D4ED8] tabular-nums">
-                    ฿{formatCurrency(svc.price_sedan)}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3">
-                  <p className="text-xs font-semibold text-slate-500">SUV / PPV</p>
-                  <p className="mt-0.5 text-lg font-bold text-[#1D4ED8] tabular-nums">
-                    ฿{formatCurrency(svc.price_suv)}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3">
-                  <p className="text-xs font-semibold text-slate-500">กระบะ / รถตู้</p>
-                  <p className="mt-0.5 text-lg font-bold text-[#1D4ED8] tabular-nums">
-                    ฿{formatCurrency(svc.price_pickup_van)}
-                  </p>
-                </div>
+                {VEHICLE_PRICE_FIELDS.map((vf) => {
+                  const enabled = isServiceAvailableForCarType(svc, vf.type);
+                  const priceVal =
+                    vf.priceKey === 'price_motorcycle'
+                      ? (svc.price_motorcycle ?? 80)
+                      : svc[vf.priceKey];
+                  return (
+                    <div
+                      key={vf.type}
+                      className={`rounded-2xl border p-3 ${
+                        enabled
+                          ? 'border-slate-100 bg-[#F8FAFC]'
+                          : 'border-dashed border-slate-200 bg-slate-50/60 opacity-60'
+                      }`}
+                    >
+                      <p className="text-xs font-semibold text-slate-500">{vf.label}</p>
+                      {enabled ? (
+                        <p className="mt-0.5 text-lg font-bold text-[#1D4ED8] tabular-nums">
+                          ฿{formatCurrency(priceVal)}
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-xs font-bold text-slate-400">ไม่เปิดรับ</p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Action Buttons */}
