@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
-  BarChart3,
   Clock,
   Download,
   Loader2,
@@ -31,6 +30,7 @@ import {
   type ShopExpense,
   type ShopStaff,
 } from '@/types/booking';
+import { AnalyticsCharts } from './AnalyticsCharts';
 import { DailyClosingPanel } from './DailyClosingPanel';
 
 type PresetPeriod = 'today' | '7d' | 'month' | 'all';
@@ -120,11 +120,6 @@ export function AnalyticsManager() {
 
   const totalExpenses = expenses.reduce((sum, e) => sum + Number(e.amount ?? 0), 0);
   const netProfit = (report?.totalRevenue ?? 0) - totalExpenses;
-
-  const maxDailyRev = Math.max(
-    1,
-    ...(report?.dailySeries.map((d) => d.revenue) ?? [1]),
-  );
 
   return (
     <div className="space-y-5">
@@ -240,41 +235,8 @@ export function AnalyticsManager() {
             </div>
           </div>
 
-          {/* Daily Revenue Bar Chart */}
-          <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6">
-            <h3 className="flex items-center gap-2 text-lg font-bold text-[#0F172A]">
-              <BarChart3 className="h-5 w-5 text-[#1D4ED8]" />
-              ยอดรายรับรายวัน
-            </h3>
-
-            {report.dailySeries.length === 0 ? (
-              <p className="mt-4 text-sm text-slate-500">ยังไม่มีข้อมูลการจองในช่วงเวลานี้</p>
-            ) : (
-              <div className="mt-5 space-y-3">
-                {report.dailySeries.map((day) => {
-                  const pct = Math.max(4, Math.round((day.revenue / maxDailyRev) * 100));
-                  return (
-                    <div key={day.date} className="flex items-center gap-3">
-                      <span className="w-16 shrink-0 text-sm font-semibold text-slate-600 tabular-nums">
-                        {day.label}
-                      </span>
-                      <div className="h-8 flex-1 overflow-hidden rounded-xl bg-slate-100">
-                        <div
-                          className="flex h-full items-center rounded-xl bg-[#1D4ED8] px-2.5 text-xs font-bold text-white tabular-nums"
-                          style={{ width: `${pct}%` }}
-                        >
-                          {day.count} คัน
-                        </div>
-                      </div>
-                      <span className="w-24 shrink-0 text-right text-sm font-bold text-[#0F172A] tabular-nums">
-                        ฿{formatCurrency(day.revenue)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+          {/* Visual Interactive Charts Suite */}
+          <AnalyticsCharts report={report} bookings={bookings} expenses={expenses} />
 
           {/* Top Services & Peak Hours */}
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
