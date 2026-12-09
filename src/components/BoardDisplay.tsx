@@ -21,9 +21,9 @@ import QRCode from 'qrcode';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { subscribeBookingsRealtime } from '@/lib/client-store';
 import { formatThaiDate, getTodayBangkok } from '@/lib/date-utils';
-import { playNotificationChime } from '@/lib/notifications';
 import { getPublicQueueBoard } from '@/lib/ops-store';
 import { getPublicBookingUrl } from '@/lib/qr-poster';
+import { announceCarReadyThai, announceVoiceTest } from '@/lib/voice-announcer';
 import { CAR_TYPE_LABELS, type QueueBoardItem } from '@/types/booking';
 import { LiveRadarDot } from './MotionPrimitives';
 import { useShop } from './ShopProvider';
@@ -37,6 +37,7 @@ export function BoardDisplay() {
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [voiceUnlocked, setVoiceUnlocked] = useState(false);
   const [announcedCar, setAnnouncedCar] = useState<QueueBoardItem | null>(null);
   const [recentCompletedIds, setRecentCompletedIds] = useState<Set<string>>(new Set());
 
@@ -58,10 +59,12 @@ export function BoardDisplay() {
     });
 
     if (soundEnabledRef.current) {
-      playNotificationChime('alert');
-      setTimeout(() => {
-        if (soundEnabledRef.current) playNotificationChime('alert');
-      }, 450);
+      announceCarReadyThai({
+        licensePlate: car.license_plate,
+        bookingCode: car.booking_code,
+        carModel: car.car_model,
+        bayNumber: car.bay_number,
+      });
     }
 
     if (announceTimerRef.current) clearTimeout(announceTimerRef.current);
@@ -155,12 +158,30 @@ export function BoardDisplay() {
     }
   };
 
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      // Preload available Thai neural voices
+      window.speechSynthesis.getVoices();
+      const onVoices = () => window.speechSynthesis.getVoices();
+      window.speechSynthesis.addEventListener?.('voiceschanged', onVoices);
+      return () => window.speechSynthesis.removeEventListener?.('voiceschanged', onVoices);
+    }
+    return undefined;
+  }, []);
+
   const handleToggleSound = () => {
+    if (!voiceUnlocked) {
+      setVoiceUnlocked(true);
+      setSoundEnabled(true);
+      announceVoiceTest(shop.shop_name);
+      return;
+    }
     const next = !soundEnabled;
     setSoundEnabled(next);
     if (next) {
-      // Unlocks browser AudioContext on click & confirms chime works
-      playNotificationChime('alert');
+      announceVoiceTest(shop.shop_name);
+    } else if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
     }
   };
 
@@ -206,14 +227,25 @@ export function BoardDisplay() {
             <button
               type="button"
               onClick={handleToggleSound}
-              title={soundEnabled ? 'ปิดเสียงเรียกคิว' : 'เปิดเสียงติ๊งต่องเรียกคิว'}
-              className={`flex h-12 w-12 items-center justify-center rounded-2xl border transition sm:h-13 sm:w-13 ${
-                soundEnabled
-                  ? 'border-emerald-400/30 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-                  : 'border-white/10 bg-white/5 text-slate-400 hover:bg-white/15'
+              title={
+                !voiceUnlocked
+                  ? 'แตะ 1 ครั้งเพื่อปลดล็อกเสียงพูดเรียกคิวภาษาไทย'
+                  : soundEnabled
+                    ? 'เสียงพูดประกาศเปิดอยู่ (คลิกเพื่อปิด)'
+                    : 'เสียงพูดประกาศปิดอยู่ (คลิกเพื่อเปิด)'
+              }
+              className={`inline-flex h-12 items-center gap-2 rounded-2xl border px-3.5 text-xs font-bold transition sm:h-13 sm:text-sm ${
+                !voiceUnlocked
+                  ? 'animate-pulse border-amber-400/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                  : soundEnabled
+                    ? 'border-emerald-400/30 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                    : 'border-white/10 bg-white/5 text-slate-400 hover:bg-white/15'
               }`}
             >
-              {soundEnabled ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
+              {soundEnabled ? <Volume2 className="h-5 w-5 shrink-0" /> : <VolumeX className="h-5 w-5 shrink-0" />}
+              <span className="hidden sm:inline">
+                {!voiceUnlocked ? 'เปิดเสียงพูด' : soundEnabled ? 'เสียงประกาศเปิด' : 'ปิดเสียง'}
+              </span>
             </button>
 
             <button
@@ -388,9 +420,24 @@ export function BoardDisplay() {
                       <span className="rounded-xl bg-white px-4 py-1.5 text-2xl font-black text-[#0F172A] shadow-sm xl:text-3xl">
                         {car.license_plate?.trim() || car.booking_code}
                       </span>
-                      <span className="rounded-full bg-emerald-500 px-3 py-1 text-xs font-extrabold text-white xl:text-sm">
-                        รับรถได้เลย!
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVoiceUnlocked(true);
+                            setSoundEnabled(true);
+                            triggerPickupCallout(car);
+                          }}
+                          title="ประกาศเสียงเรียกคิวนี้ซ้ำ"
+                          className="inline-flex items-center gap-1 rounded-full border border-emerald-300/40 bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-emerald-100 transition hover:bg-emerald-500/40"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" />
+                          <span>เรียกซ้ำ</span>
+                        </button>
+                        <span className="rounded-full bg-emerald-500 px-3 py-1 text-xs font-extrabold text-white xl:text-sm">
+                          รับรถได้เลย!
+                        </span>
+                      </div>
                     </div>
                     <p className="mt-3 truncate text-base font-bold text-emerald-50 xl:text-lg">
                       {car.service_name}
