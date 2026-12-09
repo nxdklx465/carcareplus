@@ -1113,10 +1113,25 @@ export function BookingFlow() {
 
               {/* Available Time Slots */}
               <div>
-                <p className="mb-2.5 flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
-                  <Clock className="h-4 w-4 text-[#1D4ED8]" />
-                  <span>รอบเวลาวันที่ {formatThaiDate(selectedDate, 'long')}</span>
-                </p>
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
+                    <Clock className="h-4 w-4 text-[#1D4ED8]" />
+                    <span>รอบเวลาวันที่ {formatThaiDate(selectedDate, 'long')}</span>
+                  </p>
+                  {availability &&
+                    !availability.isClosed &&
+                    (availability.maxBookingsPerDay ?? 0) > 0 && (
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 tabular-nums">
+                        เหลือโควตาวันนี้{' '}
+                        {Math.max(
+                          0,
+                          (availability.maxBookingsPerDay ?? 0) -
+                            (availability.dailyBookedCount ?? 0),
+                        )}
+                        /{availability.maxBookingsPerDay} คัน
+                      </span>
+                    )}
+                </div>
 
                 {loadingSlots ? (
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
@@ -1126,7 +1141,12 @@ export function BookingFlow() {
                   </div>
                 ) : availability?.isClosed ? (
                   <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-center">
-                    <p className="text-base font-bold text-rose-800">วันนี้ร้านปิดให้บริการครับ</p>
+                    <p className="text-base font-bold text-rose-800">
+                      {(availability.maxBookingsPerDay ?? 0) > 0 &&
+                      (availability.dailyBookedCount ?? 0) >= (availability.maxBookingsPerDay ?? 0)
+                        ? 'คิววันนี้เต็มครบโควตาแล้วครับ'
+                        : 'วันนี้ร้านปิดให้บริการครับ'}
+                    </p>
                     <p className="mt-1 text-xs text-rose-700">
                       {availability.closedReason || 'วันหยุดร้าน'} — กดเลือก “พรุ่งนี้” หรือวันอื่นด้านบนได้เลย
                     </p>

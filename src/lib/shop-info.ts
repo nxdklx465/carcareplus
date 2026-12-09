@@ -29,6 +29,7 @@ export const DEFAULT_SHOP_SETTINGS: PublicShopSettings = {
   slot_end_time: '16:30',
   slot_interval_minutes: 60,
   capacity_per_slot: 2,
+  max_bookings_per_day: 0,
   closed_weekdays: [1], // ปิดทุกวันจันทร์
   loyalty_enabled: false,
   loyalty_target: 10,

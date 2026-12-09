@@ -93,6 +93,10 @@ export interface ServicePackage {
   sort_order: number;
 }
 
+export type SlotIntervalMinutes = 30 | 45 | 60 | 90 | 120;
+
+export const ALLOWED_SLOT_INTERVALS: SlotIntervalMinutes[] = [30, 45, 60, 90, 120];
+
 export interface ShopSettings {
   id: number;
   shop_name: string;
@@ -104,8 +108,9 @@ export interface ShopSettings {
   close_time: string;
   slot_start_time: string;
   slot_end_time: string;
-  slot_interval_minutes: 30 | 60;
+  slot_interval_minutes: SlotIntervalMinutes;
   capacity_per_slot: number;
+  max_bookings_per_day?: number;
   closed_weekdays: number[];
   loyalty_enabled: boolean;
   loyalty_target: number;
@@ -359,6 +364,8 @@ export interface DailyAvailability {
   isClosed: boolean;
   closedReason: string | null;
   capacityPerSlot: number;
+  maxBookingsPerDay?: number;
+  dailyBookedCount?: number;
   slotIntervalMinutes: number;
   closedWeekdays: number[];
   slots: TimeSlotAvailability[];

@@ -67,7 +67,8 @@ export function generateTimeSlots(
   if (!isValidTimeString(startTime) || !isValidTimeString(endTime)) {
     return [...TIME_SLOTS];
   }
-  const step = intervalMinutes === 30 ? 30 : 60;
+  const allowedSteps = [30, 45, 60, 90, 120];
+  const step = allowedSteps.includes(intervalMinutes) ? intervalMinutes : 60;
   const startMin = slotToMinutes(startTime);
   const endMin = slotToMinutes(endTime);
   if (startMin > endMin) {

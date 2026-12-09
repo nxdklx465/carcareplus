@@ -42,7 +42,13 @@ import {
 } from '@/lib/date-utils';
 import { downloadShopQrPosterPng, getPublicBookingUrl } from '@/lib/qr-poster';
 import { testTelegramConnection } from '@/lib/telegram';
-import type { ClosedDate, PublicShopSettings, SlipVerifyProvider } from '@/types/booking';
+import {
+  ALLOWED_SLOT_INTERVALS,
+  type ClosedDate,
+  type PublicShopSettings,
+  type SlipVerifyProvider,
+  type SlotIntervalMinutes,
+} from '@/types/booking';
 import { ThaiCalendar } from '../booking/ThaiCalendar';
 
 export type SettingsSectionId = 'shop' | 'schedule' | 'payment' | 'advanced';
@@ -92,8 +98,9 @@ export function ShopSettingsManager({
 
   const [slotStartTime, setSlotStartTime] = useState('07:30');
   const [slotEndTime, setSlotEndTime] = useState('16:30');
-  const [slotInterval, setSlotInterval] = useState<30 | 60>(60);
+  const [slotInterval, setSlotInterval] = useState<SlotIntervalMinutes>(60);
   const [capacity, setCapacity] = useState(2);
+  const [maxBookingsPerDay, setMaxBookingsPerDay] = useState(0);
   const [closedWeekdays, setClosedWeekdays] = useState<number[]>([1]);
 
   const [loyaltyEnabled, setLoyaltyEnabled] = useState(true);
@@ -153,6 +160,7 @@ export function ShopSettingsManager({
       setSlotEndTime(s.slot_end_time);
       setSlotInterval(s.slot_interval_minutes);
       setCapacity(s.capacity_per_slot);
+      setMaxBookingsPerDay(Number(s.max_bookings_per_day ?? 0));
       setClosedWeekdays(s.closed_weekdays ?? [1]);
       setLoyaltyEnabled(Boolean(s.loyalty_enabled));
       setLoyaltyTarget(Number(s.loyalty_target ?? 10));
@@ -218,10 +226,11 @@ export function ShopSettingsManager({
         slot_end_time: slotEndTime,
         slot_interval_minutes: slotInterval,
         capacity_per_slot: capacity,
+        max_bookings_per_day: maxBookingsPerDay,
         closed_weekdays: closedWeekdays,
       });
       onSettingsUpdated(updated);
-      setNotice('บันทึกเวลาเปิดรับคิว ช่องจอด และวันหยุดประจำสัปดาห์เรียบร้อยแล้ว');
+      setNotice('บันทึกเวลาเปิดรับคิว ช่องจอด โควตาต่อวัน และวันหยุดประจำสัปดาห์เรียบร้อยแล้ว');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
     } finally {
@@ -651,7 +660,7 @@ export function ShopSettingsManager({
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="mt-4 grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-600">รอบแรก</label>
                 <input
@@ -670,50 +679,128 @@ export function ShopSettingsManager({
                   className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-base font-bold tabular-nums text-[#0F172A]"
                 />
               </div>
-              <div className="col-span-2 sm:col-span-1">
-                <label className="mb-1 block text-xs font-bold text-slate-600">ห่างกันรอบละ</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {[30, 60].map((min) => (
+            </div>
+
+            <div className="mt-4">
+              <label className="mb-1.5 block text-xs font-bold text-slate-600">
+                ห่างกันรอบละ (เลือกได้ 30–120 นาที)
+              </label>
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                {ALLOWED_SLOT_INTERVALS.map((min) => (
+                  <button
+                    key={min}
+                    type="button"
+                    onClick={() => setSlotInterval(min)}
+                    className={`min-h-[46px] rounded-xl border text-sm font-bold transition ${
+                      slotInterval === min
+                        ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] shadow-2xs'
+                        : 'border-slate-200 bg-[#F8FAFC] text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {min} นาที
+                  </button>
+                ))}
+              </div>
+
+              {/* Live preview of exact slots customers will see */}
+              {previewSlots.length > 0 && (
+                <div className="mt-3 rounded-2xl border border-blue-100 bg-[#EFF6FF]/60 p-3">
+                  <p className="text-xs font-bold text-[#1D4ED8]">
+                    รอบเวลาที่ลูกค้าจะเห็น ({previewSlots.length} รอบ/วัน):
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {previewSlots.map((slot) => (
+                      <span
+                        key={slot}
+                        className="rounded-lg border border-blue-200/80 bg-white px-2.5 py-1 text-xs font-bold tabular-nums text-[#0F172A]"
+                      >
+                        {slot} น.
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-4">
+                <div>
+                  <p className="text-sm font-bold text-[#0F172A]">รับรถได้พร้อมกันกี่คัน / รอบ?</p>
+                  <p className="text-xs text-slate-500">จำนวนช่องล้างที่ทำพร้อมกันได้</p>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setCapacity((v) => Math.max(1, v - 1))}
+                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white"
+                  >
+                    <Minus className="h-4 w-4" />
+                  </button>
+                  <span className="min-w-[54px] text-center text-xl font-bold text-[#1D4ED8] tabular-nums">
+                    {capacity} คัน
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCapacity((v) => Math.min(20, v + 1))}
+                    className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-bold text-[#0F172A]">จำกัดคิวสูงสุดต่อวัน</p>
+                    <p className="text-xs text-slate-500">
+                      {maxBookingsPerDay > 0
+                        ? `ครบ ${maxBookingsPerDay} คันแล้วปิดรับคิววันนั้นอัตโนมัติ`
+                        : 'ไม่จำกัด (รับตามจำนวนรอบเวลาที่มี)'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
                     <button
-                      key={min}
                       type="button"
-                      onClick={() => setSlotInterval(min as 30 | 60)}
-                      className={`min-h-[48px] rounded-xl border text-sm font-bold ${
-                        slotInterval === min
+                      onClick={() => setMaxBookingsPerDay((v) => Math.max(0, v - 1))}
+                      className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white"
+                    >
+                      <Minus className="h-4 w-4" />
+                    </button>
+                    <span className="min-w-[72px] text-center text-lg font-bold text-[#1D4ED8] tabular-nums">
+                      {maxBookingsPerDay > 0 ? `${maxBookingsPerDay} คัน` : 'ไม่จำกัด'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMaxBookingsPerDay((v) => Math.min(100, v + 1))}
+                      className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { val: 0, label: 'ไม่จำกัด' },
+                    { val: 5, label: '5 คัน/วัน' },
+                    { val: 6, label: '6 คัน/วัน' },
+                    { val: 8, label: '8 คัน/วัน' },
+                    { val: 10, label: '10 คัน/วัน' },
+                  ].map((preset) => (
+                    <button
+                      key={preset.val}
+                      type="button"
+                      onClick={() => setMaxBookingsPerDay(preset.val)}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                        maxBookingsPerDay === preset.val
                           ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
-                          : 'border-slate-200 bg-[#F8FAFC] text-slate-700'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
                       }`}
                     >
-                      {min} นาที
+                      {preset.label}
                     </button>
                   ))}
                 </div>
-              </div>
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-4">
-              <div>
-                <p className="text-sm font-bold text-[#0F172A]">รับรถได้พร้อมกันกี่คัน / รอบ?</p>
-                <p className="text-xs text-slate-500">มี {previewSlots.length} รอบเวลาต่อวัน</p>
-              </div>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setCapacity((v) => Math.max(1, v - 1))}
-                  className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white"
-                >
-                  <Minus className="h-5 w-5" />
-                </button>
-                <span className="min-w-[60px] text-center text-2xl font-bold text-[#1D4ED8] tabular-nums">
-                  {capacity} คัน
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setCapacity((v) => Math.min(20, v + 1))}
-                  className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white"
-                >
-                  <Plus className="h-5 w-5" />
-                </button>
               </div>
             </div>
 

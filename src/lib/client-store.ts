@@ -32,10 +32,12 @@ import type {
 } from '@/types/booking';
 import {
   ALL_CAR_TYPES,
+  ALLOWED_SLOT_INTERVALS,
   getServicePrice,
   isServiceAvailableForCarType,
   isValidAnnouncementTheme,
   isValidCarType,
+  type SlotIntervalMinutes,
 } from '@/types/booking';
 import {
   THAI_MONTHS_SHORT,
@@ -335,7 +337,11 @@ function normalizeShopSettingsRow(row: Record<string, unknown> | null | undefine
   }
 
   const intervalRaw = Number(row.slot_interval_minutes ?? DEFAULT_SHOP_SETTINGS.slot_interval_minutes);
-  const slotInterval: 30 | 60 = intervalRaw === 30 ? 30 : 60;
+  const slotInterval: SlotIntervalMinutes = ALLOWED_SLOT_INTERVALS.includes(
+    intervalRaw as SlotIntervalMinutes,
+  )
+    ? (intervalRaw as SlotIntervalMinutes)
+    : 60;
 
   return {
     id: 1,
@@ -352,6 +358,7 @@ function normalizeShopSettingsRow(row: Record<string, unknown> | null | undefine
     slot_end_time: String(row.slot_end_time ?? DEFAULT_SHOP_SETTINGS.slot_end_time),
     slot_interval_minutes: slotInterval,
     capacity_per_slot: Number(row.capacity_per_slot ?? DEFAULT_SHOP_SETTINGS.capacity_per_slot),
+    max_bookings_per_day: Math.max(0, Math.round(Number(row.max_bookings_per_day ?? 0))),
     closed_weekdays:
       row.closed_weekdays !== undefined
         ? normalizeClosedWeekdays(row.closed_weekdays)
@@ -710,10 +717,10 @@ export async function deleteService(id: string): Promise<void> {
 // ============================================================================
 
 const PUBLIC_SHOP_COLUMNS =
-  'id, shop_name, shop_address, shop_phone, google_maps_url, business_hours_text, open_time, close_time, slot_start_time, slot_end_time, slot_interval_minutes, capacity_per_slot, closed_weekdays, loyalty_enabled, loyalty_target, promptpay_enabled, promptpay_id, promptpay_name, web_push_public_key, updated_at';
+  'id, shop_name, shop_address, shop_phone, google_maps_url, business_hours_text, open_time, close_time, slot_start_time, slot_end_time, slot_interval_minutes, capacity_per_slot, max_bookings_per_day, closed_weekdays, loyalty_enabled, loyalty_target, promptpay_enabled, promptpay_id, promptpay_name, web_push_public_key, updated_at';
 
 const PUBLIC_SHOP_COLUMNS_LEGACY =
-  'id, shop_name, shop_address, shop_phone, google_maps_url, business_hours_text, open_time, close_time, slot_start_time, slot_end_time, slot_interval_minutes, capacity_per_slot, closed_weekdays, loyalty_enabled, loyalty_target, promptpay_enabled, promptpay_id, promptpay_name, updated_at';
+  'id, shop_name, shop_address, shop_phone, google_maps_url, business_hours_text, open_time, close_time, slot_start_time, slot_end_time, slot_interval_minutes, capacity_per_slot, closed_weekdays, loyalty_enabled, loyalty_target, promptpay_enabled, promptpay_id, promptpay_name, web_push_public_key, updated_at';
 
 export async function getShopSettings(): Promise<ShopSettings> {
   return cachedFetch('shop_settings', async () => {
@@ -920,10 +927,10 @@ export async function updateShopSettings(
   }
   if (patch.slot_interval_minutes !== undefined) {
     const interval = Number(patch.slot_interval_minutes);
-    if (interval !== 30 && interval !== 60) {
-      throw new Error('ระยะห่างต่อรอบต้องเป็น 30 หรือ 60 นาที');
+    if (!ALLOWED_SLOT_INTERVALS.includes(interval as SlotIntervalMinutes)) {
+      throw new Error('ระยะห่างต่อรอบต้องเป็น 30, 45, 60, 90 หรือ 120 นาที');
     }
-    next.slot_interval_minutes = interval;
+    next.slot_interval_minutes = interval as SlotIntervalMinutes;
   }
   if (patch.capacity_per_slot !== undefined) {
     const capacity = Math.round(Number(patch.capacity_per_slot));
@@ -931,6 +938,13 @@ export async function updateShopSettings(
       throw new Error('จำนวนช่องจอดต่อรอบต้องอยู่ระหว่าง 1 ถึง 20 คัน');
     }
     next.capacity_per_slot = capacity;
+  }
+  if (patch.max_bookings_per_day !== undefined) {
+    const maxDaily = Math.round(Number(patch.max_bookings_per_day));
+    if (!Number.isFinite(maxDaily) || maxDaily < 0 || maxDaily > 100) {
+      throw new Error('จำนวนคิวสูงสุดต่อวันต้องอยู่ระหว่าง 0 (ไม่จำกัด) ถึง 100 คัน');
+    }
+    next.max_bookings_per_day = maxDaily;
   }
   if (patch.closed_weekdays !== undefined) {
     next.closed_weekdays = normalizeClosedWeekdays(patch.closed_weekdays);
@@ -1066,12 +1080,14 @@ export async function updateShopSettings(
         // Fallback for older Supabase schema before re-running database.sql
         const {
           web_push_public_key: _wppk,
-          ...withoutWebPush
+          max_bookings_per_day: _mbpd,
+          ...withoutNewCols
         } = upsertPayload;
         void _wppk;
+        void _mbpd;
         const retryMid = await supabase
           .from('shop_settings')
-          .upsert({ ...withoutWebPush, id: 1 }, { onConflict: 'id' })
+          .upsert({ ...withoutNewCols, id: 1 }, { onConflict: 'id' })
           .select()
           .single();
         if (!retryMid.error && retryMid.data) {
@@ -1466,16 +1482,23 @@ export async function getDailyAvailability(
   );
   const slotInterval = settings.slot_interval_minutes;
   const capacity = settings.capacity_per_slot;
+  const maxBookingsPerDay = Math.max(0, Number(settings.max_bookings_per_day ?? 0));
+  const dailyBookedCount = bookedRows.length;
+  const isDailyCapReached = maxBookingsPerDay > 0 && dailyBookedCount >= maxBookingsPerDay;
 
-  // Multi-slot occupancy: long services occupy multiple consecutive time slots
+  // Multi-slot occupancy using exact minute overlap (works cleanly even after interval changes)
   const countBySlotIndex = new Array<number>(slotList.length).fill(0);
   for (const row of bookedRows) {
-    const startIdx = slotList.indexOf(row.time_slot);
-    if (startIdx < 0) continue;
-    const duration = Number(row.duration_minutes ?? slotInterval);
-    const span = Math.max(1, Math.ceil(duration / slotInterval));
-    for (let offset = 0; offset < span && startIdx + offset < slotList.length; offset += 1) {
-      countBySlotIndex[startIdx + offset] += 1;
+    if (!isValidTimeString(row.time_slot)) continue;
+    const bStart = slotToMinutes(row.time_slot);
+    const duration = Math.max(15, Number(row.duration_minutes ?? slotInterval));
+    const bSpanMin = Math.max(1, Math.ceil(duration / slotInterval)) * slotInterval;
+    const bEnd = bStart + bSpanMin;
+    for (let idx = 0; idx < slotList.length; idx += 1) {
+      const sMin = slotToMinutes(slotList[idx]);
+      if (sMin >= bStart && sMin < bEnd) {
+        countBySlotIndex[idx] += 1;
+      }
     }
   }
 
@@ -1484,12 +1507,19 @@ export async function getDailyAvailability(
       ? Math.max(1, Math.ceil(requestedDurationMinutes / slotInterval))
       : 1;
 
+  const effectiveIsClosed = isClosed || isDailyCapReached;
+  const effectiveClosedReason = isClosed
+    ? closedReason
+    : isDailyCapReached
+      ? `คิววันนี้เต็มครบโควตาแล้ว (รับครบ ${maxBookingsPerDay}/${maxBookingsPerDay} คัน)`
+      : null;
+
   const slots: TimeSlotAvailability[] = slotList.map((time, idx) => {
     const bookedCount = countBySlotIndex[idx] ?? 0;
     const directRemaining = Math.max(0, capacity - bookedCount);
 
     let minSpanRemaining = directRemaining;
-    let hasEnoughConsecutiveSlots = idx + neededSpan <= slotList.length;
+    const hasEnoughConsecutiveSlots = idx + neededSpan <= slotList.length;
     if (hasEnoughConsecutiveSlots && neededSpan > 1) {
       for (let offset = 1; offset < neededSpan; offset += 1) {
         const nextRemaining = Math.max(0, capacity - (countBySlotIndex[idx + offset] ?? 0));
@@ -1504,7 +1534,7 @@ export async function getDailyAvailability(
       status = 'closed';
     } else if (isPastSlotBangkok(date, time)) {
       status = 'past';
-    } else if (!hasEnoughConsecutiveSlots || minSpanRemaining <= 0) {
+    } else if (isDailyCapReached || !hasEnoughConsecutiveSlots || minSpanRemaining <= 0) {
       status = 'full';
     }
 
@@ -1512,16 +1542,18 @@ export async function getDailyAvailability(
       time,
       bookedCount,
       capacity,
-      remaining: status === 'closed' ? 0 : minSpanRemaining,
+      remaining: status === 'closed' || isDailyCapReached ? 0 : minSpanRemaining,
       status,
     };
   });
 
   return {
     date,
-    isClosed,
-    closedReason,
+    isClosed: effectiveIsClosed,
+    closedReason: effectiveClosedReason,
     capacityPerSlot: capacity,
+    maxBookingsPerDay,
+    dailyBookedCount,
     slotIntervalMinutes: slotInterval,
     closedWeekdays: settings.closed_weekdays,
     slots,

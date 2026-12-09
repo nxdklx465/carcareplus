@@ -1788,6 +1788,8 @@ DECLARE
   v_closed_reason TEXT;
   v_slot_interval INTEGER := 60;
   v_capacity INTEGER := 2;
+  v_max_daily INTEGER := 0;
+  v_daily_count INTEGER := 0;
   v_slot_start_min INTEGER;
   v_end_limit_min INTEGER;
   v_slots_needed INTEGER;
@@ -1818,13 +1820,28 @@ BEGIN
   END IF;
 
   SELECT * INTO v_settings FROM public.shop_settings WHERE id = 1 LIMIT 1;
-  v_slot_interval := CASE WHEN coalesce(v_settings.slot_interval_minutes, 60) = 30 THEN 30 ELSE 60 END;
+  v_slot_interval := CASE
+    WHEN coalesce(v_settings.slot_interval_minutes, 60) IN (30, 45, 60, 90, 120)
+      THEN v_settings.slot_interval_minutes
+    ELSE 60
+  END;
   v_capacity := greatest(1, coalesce(v_settings.capacity_per_slot, 2));
+  v_max_daily := greatest(0, coalesce(v_settings.max_bookings_per_day, 0));
 
-  -- 2) ตรวจวันหยุดร้านและเวลาจอง (ยกเว้นเจ้าของ/พนักงานกด Walk-in แบบ bypass)
+  -- 2) ตรวจวันหยุดร้าน โควตาสูงสุดต่อวัน และเวลาจอง (ยกเว้นเจ้าของ/พนักงานกด Walk-in แบบ bypass)
   IF NOT v_bypass THEN
     IF p_booking_date < v_bangkok_today THEN
       RAISE EXCEPTION 'ไม่สามารถจองคิวย้อนหลังได้ กรุณาเลือกวันอื่น';
+    END IF;
+
+    IF v_max_daily > 0 THEN
+      SELECT COUNT(*) INTO v_daily_count
+      FROM public.bookings b
+      WHERE b.booking_date = p_booking_date
+        AND b.status <> 'cancelled';
+      IF v_daily_count >= v_max_daily THEN
+        RAISE EXCEPTION 'คิววันที่เลือกเต็มครบโควตาแล้ว (รับสูงสุด % คัน/วัน) กรุณาเลือกวันอื่น', v_max_daily;
+      END IF;
     END IF;
 
     v_weekday := EXTRACT(DOW FROM p_booking_date)::INTEGER;
@@ -2264,3 +2281,32 @@ $$;
 ALTER TABLE public.services
   ADD COLUMN IF NOT EXISTS allowed_car_types JSONB NOT NULL
   DEFAULT '["motorcycle","eco","sedan","suv","pickup_van"]'::jsonb;
+
+
+-- ============================================================================
+-- 21) รองรับรอบเวลา 30/45/60/90/120 นาที + จำกัดคิวสูงสุดต่อวัน (max_bookings_per_day)
+--     Non-Destructive ไม่ลบข้อมูลเก่า
+-- ============================================================================
+ALTER TABLE public.shop_settings
+  ADD COLUMN IF NOT EXISTS max_bookings_per_day INTEGER NOT NULL DEFAULT 0
+  CHECK (max_bookings_per_day >= 0 AND max_bookings_per_day <= 100);
+
+DO $$
+DECLARE
+  r RECORD;
+BEGIN
+  FOR r IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.shop_settings'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%slot_interval_minutes%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.shop_settings DROP CONSTRAINT IF EXISTS %I', r.conname);
+  END LOOP;
+
+  ALTER TABLE public.shop_settings
+    ADD CONSTRAINT shop_settings_slot_interval_check
+    CHECK (slot_interval_minutes IN (30, 45, 60, 90, 120));
+END;
+$$;
