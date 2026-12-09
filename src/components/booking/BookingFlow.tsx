@@ -9,6 +9,7 @@ import {
   ArrowRight,
   Award,
   Banknote,
+  Bike,
   Calendar,
   Camera,
   Car,
@@ -97,6 +98,7 @@ import { PromptPayPanel } from './PromptPayPanel';
 import { ThaiCalendar } from './ThaiCalendar';
 
 function CarIcon({ type, className = 'h-6 w-6' }: { type: CarType; className?: string }) {
+  if (type === 'motorcycle') return <Bike className={className} />;
   if (type === 'pickup_van') return <Truck className={className} />;
   if (type === 'suv') return <Car className={className} />;
   return <CarFront className={className} />;
@@ -791,6 +793,8 @@ export function BookingFlow() {
                         goToStep(2);
                       }}
                       className={`contain-card group flex min-h-[104px] items-center gap-4 rounded-2xl border p-4 text-left transition-colors ${
+                        item.id === 'motorcycle' ? 'sm:col-span-2' : ''
+                      } ${
                         selected
                           ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-2 ring-[#1D4ED8]/20'
                           : 'border-slate-200 bg-[#F8FAFC] hover:border-[#1D4ED8] hover:bg-white hover:shadow-sm'

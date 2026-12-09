@@ -43,6 +43,7 @@ const CAR_TYPE_TH: Record<string, string> = {
   sedan: 'รถเก๋งใหญ่ / Sedan',
   suv: 'รถ SUV / PPV',
   pickup_van: 'รถกระบะ / รถตู้',
+  motorcycle: 'รถมอเตอร์ไซค์ / บิ๊กไบค์',
 };
 
 const CORS_HEADERS = {

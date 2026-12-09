@@ -1810,7 +1810,7 @@ BEGIN
   IF length(v_clean_phone) < 9 THEN
     RAISE EXCEPTION 'กรุณากรอกเบอร์โทรศัพท์ที่ถูกต้องอย่างน้อย 9-10 หลัก';
   END IF;
-  IF p_car_type NOT IN ('eco', 'sedan', 'suv', 'pickup_van') THEN
+  IF p_car_type NOT IN ('eco', 'sedan', 'suv', 'pickup_van', 'motorcycle') THEN
     RAISE EXCEPTION 'ประเภทรถไม่ถูกต้อง';
   END IF;
   IF array_length(p_service_ids, 1) IS NULL OR array_length(p_service_ids, 1) = 0 THEN
@@ -1861,6 +1861,7 @@ BEGIN
       WHEN 'eco' THEN v_svc.price_eco
       WHEN 'sedan' THEN v_svc.price_sedan
       WHEN 'suv' THEN v_svc.price_suv
+      WHEN 'motorcycle' THEN coalesce(v_svc.price_motorcycle, 80)
       ELSE v_svc.price_pickup_van
     END;
     v_total_price := v_total_price + greatest(0, coalesce(v_svc_price, 0));
@@ -2203,3 +2204,48 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.register_push_subscription(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.unregister_push_subscription(TEXT) TO anon, authenticated;
+
+
+-- ============================================================================
+-- 19) รองรับ "รถมอเตอร์ไซค์ / บิ๊กไบค์" (motorcycle) — Non-Destructive ไม่ลบข้อมูลเก่า
+-- ============================================================================
+ALTER TABLE public.services
+  ADD COLUMN IF NOT EXISTS price_motorcycle INTEGER NOT NULL DEFAULT 80 CHECK (price_motorcycle >= 0);
+
+DO $$
+DECLARE
+  r RECORD;
+BEGIN
+  -- อัปเดต CHECK constraint ของ public.bookings.car_type ให้รองรับ 'motorcycle'
+  FOR r IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'public.bookings'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%car_type%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.bookings DROP CONSTRAINT IF EXISTS %I', r.conname);
+  END LOOP;
+
+  ALTER TABLE public.bookings
+    ADD CONSTRAINT bookings_car_type_check
+    CHECK (car_type IN ('eco', 'sedan', 'suv', 'pickup_van', 'motorcycle'));
+
+  -- อัปเดต CHECK constraint ของ public.member_vehicles.car_type ให้รองรับ 'motorcycle'
+  IF to_regclass('public.member_vehicles') IS NOT NULL THEN
+    FOR r IN
+      SELECT conname
+      FROM pg_constraint
+      WHERE conrelid = 'public.member_vehicles'::regclass
+        AND contype = 'c'
+        AND pg_get_constraintdef(oid) ILIKE '%car_type%'
+    LOOP
+      EXECUTE format('ALTER TABLE public.member_vehicles DROP CONSTRAINT IF EXISTS %I', r.conname);
+    END LOOP;
+
+    ALTER TABLE public.member_vehicles
+      ADD CONSTRAINT member_vehicles_car_type_check
+      CHECK (car_type IN ('eco', 'sedan', 'suv', 'pickup_van', 'motorcycle'));
+  END IF;
+END;
+$$;

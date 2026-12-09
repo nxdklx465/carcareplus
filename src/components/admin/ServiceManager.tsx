@@ -43,6 +43,7 @@ interface ServiceFormState {
   price_sedan: number;
   price_suv: number;
   price_pickup_van: number;
+  price_motorcycle: number;
   is_active: boolean;
 }
 
@@ -56,6 +57,7 @@ const EMPTY_FORM: ServiceFormState = {
   price_sedan: 250,
   price_suv: 300,
   price_pickup_van: 350,
+  price_motorcycle: 80,
   is_active: true,
 };
 
@@ -112,6 +114,7 @@ export function ServiceManager({ onUnauthorized: _onUnauthorized }: ServiceManag
       price_sedan: svc.price_sedan,
       price_suv: svc.price_suv,
       price_pickup_van: svc.price_pickup_van,
+      price_motorcycle: svc.price_motorcycle ?? 80,
       is_active: svc.is_active,
     });
     setShowForm(true);
@@ -138,6 +141,7 @@ export function ServiceManager({ onUnauthorized: _onUnauthorized }: ServiceManag
       price_sedan: Number(form.price_sedan),
       price_suv: Number(form.price_suv),
       price_pickup_van: Number(form.price_pickup_van),
+      price_motorcycle: Number(form.price_motorcycle),
       is_active: form.is_active,
     };
 
@@ -353,12 +357,27 @@ export function ServiceManager({ onUnauthorized: _onUnauthorized }: ServiceManag
               />
             </div>
 
-            {/* 4 Car Size Prices */}
+            {/* 5 Vehicle Size Prices */}
             <div>
               <p className="mb-2 text-base font-bold text-[#0F172A]">
-                ราคาตามขนาดรถทั้ง 4 ประเภท (บาท)
+                ราคาตามประเภทรถทั้ง 5 ประเภท (บาท)
               </p>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                <div>
+                  <label className="mb-1 block text-sm font-semibold text-slate-600">
+                    มอเตอร์ไซค์
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={form.price_motorcycle}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, price_motorcycle: Number(e.target.value) }))
+                    }
+                    className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-lg font-bold tabular-nums text-[#1D4ED8] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                  />
+                </div>
                 <div>
                   <label className="mb-1 block text-sm font-semibold text-slate-600">
                     เก๋งเล็ก / Eco
@@ -493,8 +512,14 @@ export function ServiceManager({ onUnauthorized: _onUnauthorized }: ServiceManag
                 </div>
               </div>
 
-              {/* 4 Price Badges */}
-              <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {/* 5 Price Badges */}
+              <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3">
+                  <p className="text-xs font-semibold text-slate-500">มอเตอร์ไซค์</p>
+                  <p className="mt-0.5 text-lg font-bold text-[#1D4ED8] tabular-nums">
+                    ฿{formatCurrency(svc.price_motorcycle ?? 80)}
+                  </p>
+                </div>
                 <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-3">
                   <p className="text-xs font-semibold text-slate-500">เก๋งเล็ก / Eco</p>
                   <p className="mt-0.5 text-lg font-bold text-[#1D4ED8] tabular-nums">

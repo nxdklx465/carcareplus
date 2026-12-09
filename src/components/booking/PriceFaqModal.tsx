@@ -159,8 +159,9 @@ export function PriceFaqModal({ open, onClose, services, shop }: PriceFaqModalPr
                           </span>
                         </div>
 
-                        <div className="mt-3 grid grid-cols-4 gap-1.5 text-center">
+                        <div className="mt-3 grid grid-cols-3 gap-1.5 text-center sm:grid-cols-5">
                           {[
+                            { label: 'มอเตอร์ไซค์', price: svc.price_motorcycle ?? 80 },
                             { label: 'เก๋งเล็ก', price: svc.price_eco },
                             { label: 'เก๋งกลาง', price: svc.price_sedan },
                             { label: 'SUV', price: svc.price_suv },

@@ -234,6 +234,10 @@ function normalizeServiceRow(row: Record<string, unknown>): ServicePackage {
     price_sedan: Number(row.price_sedan ?? 0),
     price_suv: Number(row.price_suv ?? 0),
     price_pickup_van: Number(row.price_pickup_van ?? 0),
+    price_motorcycle:
+      row.price_motorcycle !== undefined && row.price_motorcycle !== null
+        ? Number(row.price_motorcycle)
+        : 80,
     is_active: Boolean(row.is_active ?? true),
     sort_order: Number(row.sort_order ?? 0),
   };
@@ -435,6 +439,7 @@ export interface ServiceMutationInput {
   price_sedan: number;
   price_suv: number;
   price_pickup_van: number;
+  price_motorcycle?: number;
   is_active?: boolean;
 }
 
@@ -451,9 +456,15 @@ function validateServiceInput(input: Partial<ServiceMutationInput>, requireAll: 
       throw new Error('ระยะเวลาบริการต้องอยู่ระหว่าง 5 ถึง 600 นาที');
     }
   }
-  const priceFields = ['price_eco', 'price_sedan', 'price_suv', 'price_pickup_van'] as const;
+  const priceFields = [
+    'price_eco',
+    'price_sedan',
+    'price_suv',
+    'price_pickup_van',
+    'price_motorcycle',
+  ] as const;
   for (const field of priceFields) {
-    if (requireAll || input[field] !== undefined) {
+    if ((requireAll && field !== 'price_motorcycle') || input[field] !== undefined) {
       const val = Number(input[field]);
       if (!Number.isFinite(val) || val < 0 || val > 100000) {
         throw new Error('ราคาบริการต้องเป็นตัวเลขตั้งแต่ 0 บาทขึ้นไป');
@@ -481,17 +492,26 @@ export async function createService(input: ServiceMutationInput): Promise<Servic
     price_sedan: Math.round(input.price_sedan),
     price_suv: Math.round(input.price_suv),
     price_pickup_van: Math.round(input.price_pickup_van),
+    price_motorcycle: Math.round(input.price_motorcycle ?? 80),
     is_active: input.is_active ?? true,
     sort_order: maxOrder + 1,
   };
 
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('services')
       .insert(cleanPayload)
       .select()
       .single();
+
+    if (error && isMissingColumnError(error)) {
+      const { price_motorcycle: _pm, ...legacyPayload } = cleanPayload;
+      void _pm;
+      const retry = await supabase.from('services').insert(legacyPayload).select().single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);
@@ -549,16 +569,32 @@ export async function updateService(
   if (patch.price_pickup_van !== undefined) {
     updates.price_pickup_van = Math.round(patch.price_pickup_van);
   }
+  if (patch.price_motorcycle !== undefined) {
+    updates.price_motorcycle = Math.round(patch.price_motorcycle);
+  }
   if (patch.is_active !== undefined) updates.is_active = Boolean(patch.is_active);
 
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('services')
       .update(updates)
       .eq('id', id)
       .select()
       .maybeSingle();
+
+    if (error && isMissingColumnError(error)) {
+      const { price_motorcycle: _pm, ...legacyUpdates } = updates;
+      void _pm;
+      const retry = await supabase
+        .from('services')
+        .update(legacyUpdates)
+        .eq('id', id)
+        .select()
+        .maybeSingle();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       if (isMissingTableError(error)) throw new Error(MISSING_SCHEMA_MESSAGE);

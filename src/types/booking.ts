@@ -1,4 +1,4 @@
-export type CarType = 'eco' | 'sedan' | 'suv' | 'pickup_van';
+export type CarType = 'eco' | 'sedan' | 'suv' | 'pickup_van' | 'motorcycle';
 
 export type BookingStatus = 'pending' | 'washing' | 'completed' | 'cancelled';
 
@@ -57,6 +57,12 @@ export const CAR_TYPES: CarTypeOption[] = [
     subtitle: 'กระบะ 4 ประตู แค็บ และรถตู้ MPV',
     examples: 'Revo, D-Max, Ranger, Alphard, Commuter',
   },
+  {
+    id: 'motorcycle',
+    label: 'รถมอเตอร์ไซค์ / บิ๊กไบค์',
+    subtitle: 'มอเตอร์ไซค์ทั่วไป สกู๊ตเตอร์ และบิ๊กไบค์',
+    examples: 'Wave, Click, PCX, Forza, Vespa, BigBike',
+  },
 ];
 
 export const CAR_TYPE_LABELS: Record<CarType, string> = {
@@ -64,6 +70,7 @@ export const CAR_TYPE_LABELS: Record<CarType, string> = {
   sedan: 'รถเก๋งใหญ่ / Sedan',
   suv: 'รถ SUV / PPV',
   pickup_van: 'รถกระบะ / รถตู้',
+  motorcycle: 'รถมอเตอร์ไซค์ / บิ๊กไบค์',
 };
 
 export interface ServicePackage {
@@ -77,6 +84,7 @@ export interface ServicePackage {
   price_sedan: number;
   price_suv: number;
   price_pickup_van: number;
+  price_motorcycle: number;
   is_active: boolean;
   sort_order: number;
 }
@@ -537,11 +545,19 @@ export function getServicePrice(service: ServicePackage, carType: CarType): numb
       return service.price_suv;
     case 'pickup_van':
       return service.price_pickup_van;
+    case 'motorcycle':
+      return service.price_motorcycle ?? Math.max(60, Math.round(service.price_eco * 0.5));
   }
 }
 
 export function isValidCarType(value: string): value is CarType {
-  return value === 'eco' || value === 'sedan' || value === 'suv' || value === 'pickup_van';
+  return (
+    value === 'eco' ||
+    value === 'sedan' ||
+    value === 'suv' ||
+    value === 'pickup_van' ||
+    value === 'motorcycle'
+  );
 }
 
 export function isValidBookingStatus(value: string): value is BookingStatus {
