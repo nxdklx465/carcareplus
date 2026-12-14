@@ -23,14 +23,12 @@ import {
   Loader2,
   MapPin,
   MessageSquareText,
-  Navigation,
   Phone,
-  PhoneCall,
   QrCode,
   RefreshCw,
   Search,
-  Sparkles,
   Star,
+  Ticket,
   Wrench,
   XCircle,
 } from 'lucide-react';
@@ -85,8 +83,6 @@ import {
   AnimatedCounter,
   LiveRadarDot,
   SILK_SPRING,
-  SpecularSheen,
-  TiltShineCard,
 } from '../MotionPrimitives';
 import { ReceiptPreviewModal } from '../ReceiptPreviewModal';
 import { useShop } from '../ShopProvider';
@@ -498,27 +494,27 @@ export function StatusChecker() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-8 sm:py-10">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+    <div className="mx-auto max-w-2xl px-4 py-7 sm:py-9">
+      <div className="mb-5">
+        <h1 className="text-2xl font-bold tracking-tight text-[#111111] sm:text-3xl">
           เช็กสถานะคิวล้างรถ
         </h1>
-        <p className="mt-1.5 text-base text-slate-600">
-          กรอกเบอร์โทรศัพท์ที่ใช้จอง (หรือรหัสคิว เช่น CC-8824) เพื่อดูสถานะรถและประวัติบริการแบบ Real-time
+        <p className="mt-1 text-sm text-neutral-600 sm:text-base">
+          กรอกเบอร์โทรที่ใช้จอง หรือรหัสคิว (เช่น CC-8824) เพื่อดูสถานะรถและประวัติการล้าง
         </p>
       </div>
 
       {/* Search Box */}
       <form
         onSubmit={handleSubmit}
-        className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
+        className="rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5"
       >
-        <label htmlFor="statusQuery" className="mb-2 block text-sm font-semibold text-[#0F172A]">
+        <label htmlFor="statusQuery" className="mb-2 block text-sm font-bold text-[#111111]">
           เบอร์โทรศัพท์ หรือ รหัสคิว
         </label>
-        <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="flex flex-col gap-2.5 sm:flex-row">
           <div className="relative flex-1">
-            <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+            <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400" />
             <input
               id="statusQuery"
               type="text"
@@ -526,27 +522,27 @@ export function StatusChecker() {
               value={queryInput}
               onChange={(e) => setQueryInput(e.target.value)}
               placeholder="เช่น 0812345678"
-              className="min-h-[52px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base tabular-nums text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8] focus:bg-white"
+              className="min-h-[50px] w-full rounded-xl border border-neutral-300 bg-[#FAFAF9] pl-11 pr-4 text-base tabular-nums text-[#111111] outline-none transition-colors focus:border-[#111111] focus:bg-white"
             />
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-6 py-3 text-base font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-60"
+            className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-6 py-3 text-base font-bold text-white transition-colors hover:bg-[#C2410C] disabled:opacity-60"
           >
             {loading ? (
               <Loader2 className="h-5 w-5 animate-spin" />
             ) : (
               <Search className="h-5 w-5" />
             )}
-            <span>ตรวจสอบสถานะ</span>
+            <span>เช็กคิว</span>
           </button>
         </div>
 
         {savedVehicles.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-            <span className="font-semibold text-slate-500">รถของคุณในเครื่องนี้:</span>
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-neutral-600">
+            <span className="font-semibold text-neutral-500">รถที่เคยจอง:</span>
             {savedVehicles.map((v) => (
               <button
                 key={v.id}
@@ -555,11 +551,11 @@ export function StatusChecker() {
                   setQueryInput(v.phone);
                   void runSearch(v.phone);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-[#EFF6FF] px-2.5 py-1 font-semibold text-[#1D4ED8] hover:bg-blue-100 tabular-nums"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-[#FAFAF9] px-2.5 py-1 font-semibold text-[#111111] hover:border-[#111111] hover:bg-neutral-100 tabular-nums"
               >
-                <CarFront className="h-3.5 w-3.5" />
+                <CarFront className="h-3.5 w-3.5 text-[#EA580C]" />
                 <span>{v.license_plate || v.car_model || v.nickname}</span>
-                <span className="text-blue-600/80">({formatPhoneDisplay(v.phone)})</span>
+                <span className="text-neutral-500">({formatPhoneDisplay(v.phone)})</span>
               </button>
             ))}
           </div>
@@ -640,41 +636,40 @@ export function StatusChecker() {
             const remaining = Math.max(0, pass.total_credits - pass.used_credits);
             const ratio = Math.min(1, Math.max(0, remaining / Math.max(1, pass.total_credits)));
             return (
-              <TiltShineCard
+              <div
                 key={pass.id}
-                className="overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F172A] via-[#172554] to-[#1D4ED8] p-5 text-white shadow-md"
+                className="overflow-hidden rounded-2xl bg-[#111111] p-5 text-white shadow-sm"
               >
-                <SpecularSheen />
-                <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
-                      <Sparkles className="h-3 w-3" /> บัตรแพ็กเกจเหมาของคุณ
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#F97316]/20 px-2.5 py-0.5 text-[11px] font-bold text-[#F97316]">
+                      <Ticket className="h-3 w-3" /> บัตรแพ็กเกจเหมาของคุณ
                     </span>
                     <h3 className="mt-1.5 text-base font-bold">{pass.package_name}</h3>
                     {pass.license_plate && (
-                      <p className="mt-0.5 text-xs text-blue-200">ทะเบียน: {pass.license_plate}</p>
+                      <p className="mt-0.5 text-xs text-neutral-400">ทะเบียน: {pass.license_plate}</p>
                     )}
                   </div>
-                  <div className="rounded-2xl bg-white/10 px-4 py-2 text-right backdrop-blur-xs">
-                    <p className="text-[11px] text-blue-200">คงเหลือ</p>
+                  <div className="rounded-xl bg-white/10 px-4 py-2 text-right">
+                    <p className="text-[11px] text-neutral-400">คงเหลือ</p>
                     <p className="text-2xl font-extrabold tabular-nums">
                       <AnimatedCounter value={remaining} />{' '}
-                      <span className="text-sm font-semibold text-blue-200">
+                      <span className="text-sm font-semibold text-neutral-300">
                         / {pass.total_credits} ครั้ง
                       </span>
                     </p>
                   </div>
                 </div>
-                <div className="relative z-10 mt-3 h-2 overflow-hidden rounded-full bg-white/15">
+                <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/15">
                   <motion.div
                     initial={{ scaleX: 0 }}
                     animate={{ scaleX: ratio }}
                     transition={SILK_SPRING}
                     style={{ transformOrigin: 'left center' }}
-                    className="h-full w-full rounded-full bg-gradient-to-r from-amber-300 to-emerald-400"
+                    className="h-full w-full rounded-full bg-[#F97316]"
                   />
                 </div>
-              </TiltShineCard>
+              </div>
             );
           })}
         </section>
@@ -682,14 +677,14 @@ export function StatusChecker() {
 
       {/* Results */}
       {searched && !loading && bookings.length === 0 && (
-        <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-8 text-center">
-          <p className="text-base font-bold text-[#0F172A]">ไม่พบรายการจองคิว</p>
-          <p className="mt-1 text-sm text-slate-500">
+        <div className="mt-6 rounded-2xl border border-neutral-200 bg-white p-8 text-center">
+          <p className="text-base font-bold text-[#111111]">ไม่พบรายการจองคิว</p>
+          <p className="mt-1 text-sm text-neutral-500">
             กรุณาตรวจสอบเบอร์โทรศัพท์หรือรหัสคิวอีกครั้ง หรือจองคิวใหม่ได้เลย
           </p>
           <Link
             href="/"
-            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#1D4ED8] px-5 py-2 text-sm font-semibold text-white hover:bg-[#1E40AF]"
+            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#EA580C] px-5 py-2 text-sm font-bold text-white hover:bg-[#C2410C]"
           >
             จองคิวล้างรถ
           </Link>
@@ -700,12 +695,12 @@ export function StatusChecker() {
         <div className="mt-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm font-semibold text-slate-600">
+              <p className="text-sm font-bold text-neutral-700">
                 พบรายการจอง {bookings.length} รายการ
               </p>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 tabular-nums">
                 <LiveRadarDot colorClass="bg-emerald-500" />
-                <span>อัปเดตสด (Real-time){liveUpdatedAt ? ` • ${liveUpdatedAt}` : ''}</span>
+                <span>อัปเดตสด{liveUpdatedAt ? ` • ${liveUpdatedAt}` : ''}</span>
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -714,19 +709,19 @@ export function StatusChecker() {
                 onClick={() => void handleToggleBrowserNotif()}
                 className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-bold transition-colors ${notifEnabled
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border-blue-200 bg-blue-50 text-[#1D4ED8] hover:bg-blue-100'
+                  : 'border-orange-200 bg-[#FFF7ED] text-[#C2410C] hover:bg-orange-100'
                   }`}
               >
                 <Bell className="h-3.5 w-3.5" />
-                <span>{notifEnabled ? 'แจ้งเตือนเมื่อรถเสร็จ: เปิดอยู่' : 'เปิดแจ้งเตือนเมื่อรถเสร็จ'}</span>
+                <span>{notifEnabled ? 'แจ้งเตือนรถเสร็จ: เปิดอยู่' : 'เปิดแจ้งเตือนรถเสร็จ'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => void runSearch(activeQuery || queryInput)}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3 py-1 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                รีเฟรชสถานะ
+                รีเฟรช
               </button>
             </div>
           </div>
@@ -743,30 +738,30 @@ export function StatusChecker() {
             return (
               <motion.article
                 key={booking.id}
-                initial={{ opacity: 0, y: 14, scale: 0.985 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
                 transition={SILK_SPRING}
-                className="contain-card rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
+                className="contain-card rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs sm:p-6"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                    <span className="text-xs font-semibold text-neutral-500 tabular-nums">
                       รหัสคิว: {booking.booking_code}
                     </span>
-                    <h2 className="mt-0.5 text-lg font-bold text-[#0F172A]">
+                    <h2 className="mt-0.5 text-lg font-bold text-[#111111]">
                       {booking.service_name}
                     </h2>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
                     {booking.bay_number && booking.status !== 'cancelled' && (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-[#0F172A] px-3 py-1.5 text-xs font-bold text-white tabular-nums">
-                        <Wrench className="h-3.5 w-3.5 text-blue-300" />
-                        <span>ช่องบริการที่ {booking.bay_number}</span>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] px-3 py-1 text-xs font-bold text-white tabular-nums">
+                        <Wrench className="h-3.5 w-3.5 text-[#F97316]" />
+                        <span>ช่องที่ {booking.bay_number}</span>
                       </span>
                     )}
                     <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold ${meta.badgeClass}`}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold sm:text-sm ${meta.badgeClass}`}
                     >
                       <span className={`h-2 w-2 rounded-full ${meta.dotClass}`} />
                       {meta.label}
@@ -780,22 +775,19 @@ export function StatusChecker() {
                     <span>{meta.description}</span>
                   </div>
                 ) : (
-                  <div className="mt-5 rounded-2xl border border-slate-100 bg-[#F8FAFC] p-4">
+                  <div className="mt-5 rounded-2xl border border-neutral-200/80 bg-[#FAFAF9] p-4">
                     <div className="relative grid grid-cols-3 gap-2">
-                      {/* Animated Progress Track (pure GPU scaleX + flowing water shimmer while washing) */}
-                      <div className="pointer-events-none absolute left-[16%] right-[16%] top-5 h-1.5 overflow-hidden rounded-full bg-slate-200">
+                      <div className="pointer-events-none absolute left-[16%] right-[16%] top-5 h-1.5 overflow-hidden rounded-full bg-neutral-200">
                         <motion.div
                           initial={{ scaleX: 0 }}
                           animate={{
                             scaleX: currentStep <= 0 ? 0 : currentStep === 1 ? 0.5 : 1,
                           }}
-                          transition={{ type: 'spring', stiffness: 300, damping: 28, mass: 0.7 }}
+                          transition={{ duration: 0.35, ease: 'easeOut' }}
                           style={{ transformOrigin: 'left center' }}
                           className={`h-full w-full rounded-full ${currentStep === 2
                             ? 'bg-emerald-600'
-                            : currentStep === 1
-                              ? 'animate-water-flow bg-gradient-to-r from-[#1D4ED8] via-[#60A5FA] to-[#1D4ED8]'
-                              : 'bg-[#1D4ED8]'
+                            : 'bg-[#EA580C]'
                             }`}
                         />
                       </div>
@@ -806,22 +798,20 @@ export function StatusChecker() {
                         const isActive = idx === currentStep;
                         return (
                           <div key={st.key} className="relative z-10 flex flex-col items-center text-center">
-                            <motion.div
-                              animate={isActive ? { scale: [1, 1.06, 1] } : { scale: 1 }}
-                              transition={
-                                isActive ? { duration: 2, repeat: Infinity, ease: 'easeInOut' } : {}
-                              }
+                            <div
                               className={`flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${isActive
-                                ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white shadow-sm ring-4 ring-blue-100'
+                                ? currentStep === 2
+                                  ? 'border-emerald-600 bg-emerald-600 text-white ring-4 ring-emerald-100'
+                                  : 'border-[#EA580C] bg-[#EA580C] text-white ring-4 ring-orange-100'
                                 : reached
-                                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                                  : 'border-slate-200 bg-white text-slate-400'
+                                  ? 'border-[#111111] bg-[#111111] text-white'
+                                  : 'border-neutral-200 bg-white text-neutral-400'
                                 }`}
                             >
                               <Icon className="h-5 w-5" />
-                            </motion.div>
+                            </div>
                             <span
-                              className={`mt-2 text-xs font-semibold sm:text-sm ${reached ? 'text-[#0F172A]' : 'text-slate-400'
+                              className={`mt-2 text-xs font-semibold sm:text-sm ${reached ? 'text-[#111111]' : 'text-neutral-400'
                                 }`}
                             >
                               {st.label}
@@ -830,33 +820,33 @@ export function StatusChecker() {
                         );
                       })}
                     </div>
-                    <p className="mt-3 border-t border-slate-200/70 pt-3 text-center text-xs font-medium text-slate-600">
+                    <p className="mt-3 border-t border-neutral-200/70 pt-3 text-center text-xs font-medium text-neutral-600">
                       {meta.description}
                     </p>
                   </div>
                 )}
 
                 <dl className="mt-4 grid grid-cols-1 gap-2.5 text-sm sm:grid-cols-2">
-                  <div className="flex items-center gap-2 text-slate-600">
-                    <Calendar className="h-4 w-4 text-slate-400" />
+                  <div className="flex items-center gap-2 text-neutral-600">
+                    <Calendar className="h-4 w-4 text-neutral-400" />
                     <span>{formatThaiDate(booking.booking_date, 'short')}</span>
                   </div>
-                  <div className="flex items-center gap-2 text-slate-600 tabular-nums">
-                    <Clock className="h-4 w-4 text-slate-400" />
+                  <div className="flex items-center gap-2 text-neutral-600 tabular-nums">
+                    <Clock className="h-4 w-4 text-neutral-400" />
                     <span>
                       เวลา {booking.time_slot} น. (~{booking.duration_minutes} นาที)
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 text-slate-600">
-                    <CarFront className="h-4 w-4 text-slate-400" />
+                  <div className="flex items-center gap-2 text-neutral-600">
+                    <CarFront className="h-4 w-4 text-neutral-400" />
                     <span>
                       {CAR_TYPE_LABELS[booking.car_type]}
                       {booking.car_model ? ` • ${booking.car_model}` : ''}
                       {booking.license_plate ? ` • ${booking.license_plate}` : ''}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 font-semibold text-[#1D4ED8] tabular-nums">
-                    <Sparkles className="h-4 w-4" />
+                  <div className="flex items-center gap-2 font-bold text-[#EA580C] tabular-nums">
+                    <Banknote className="h-4 w-4" />
                     <span>
                       {booking.customer_name} ({formatPhoneDisplay(booking.customer_phone)}) • ฿
                       {formatCurrency(booking.total_price)}
@@ -868,37 +858,37 @@ export function StatusChecker() {
                 </dl>
 
                 {booking.assigned_staff?.trim() && (
-                  <p className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700">
-                    <Wrench className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                  <p className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-700">
+                    <Wrench className="h-3.5 w-3.5 text-[#EA580C]" />
                     <span>ช่างผู้ดูแล: {booking.assigned_staff}</span>
                   </p>
                 )}
 
                 {booking.admin_note?.trim() && (
-                  <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-blue-200 bg-[#EFF6FF] px-3.5 py-3 text-sm text-[#0F172A]">
-                    <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                  <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-orange-200 bg-[#FFF7ED] px-3.5 py-3 text-sm text-[#111111]">
+                    <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-[#EA580C]" />
                     <div>
-                      <p className="text-xs font-bold text-[#1D4ED8]">ข้อความแจ้งจากทางร้าน</p>
-                      <p className="mt-0.5 font-medium text-[#0F172A]">{booking.admin_note}</p>
+                      <p className="text-xs font-bold text-[#C2410C]">ข้อความแจ้งจากทางร้าน</p>
+                      <p className="mt-0.5 font-medium text-[#111111]">{booking.admin_note}</p>
                     </div>
                   </div>
                 )}
 
                 {booking.customer_note?.trim() && (
-                  <p className="mt-3 flex items-start gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                    <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <p className="mt-3 flex items-start gap-2 rounded-xl bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
+                    <MessageSquareText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-neutral-400" />
                     <span>หมายเหตุจากคุณ: {booking.customer_note}</span>
                   </p>
                 )}
 
                 {/* Payment Status & Online PromptPay Slip Drawer */}
                 {booking.status !== 'cancelled' && (
-                  <div className="mt-4 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5">
+                  <div className="mt-4 rounded-2xl border border-neutral-200 bg-[#FAFAF9] p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1 font-bold text-[#0F172A]">
+                        <span className="inline-flex items-center gap-1 font-bold text-[#111111]">
                           {booking.payment_method === 'promptpay' ? (
-                            <QrCode className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                            <QrCode className="h-3.5 w-3.5 text-[#EA580C]" />
                           ) : (
                             <Banknote className="h-3.5 w-3.5 text-emerald-600" />
                           )}
@@ -920,9 +910,9 @@ export function StatusChecker() {
                             onClick={() =>
                               setPayOpenId((prev) => (prev === booking.id ? null : booking.id))
                             }
-                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1E40AF]"
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#111111] px-3 py-1.5 text-xs font-bold text-white hover:bg-neutral-800"
                           >
-                            <QrCode className="h-3.5 w-3.5" />
+                            <QrCode className="h-3.5 w-3.5 text-[#F97316]" />
                             <span>
                               {payOpenId === booking.id
                                 ? 'ซ่อน QR'
@@ -968,19 +958,19 @@ export function StatusChecker() {
                 )}
 
                 {(canCancel || booking.payment_status === 'paid' || booking.status === 'completed') && (
-                  <div className="mt-4 space-y-3 border-t border-slate-100 pt-3">
+                  <div className="mt-4 space-y-3 border-t border-neutral-100 pt-3">
                     <div className="flex flex-wrap items-center gap-2">
                       {booking.status !== 'cancelled' && (
                         <button
                           type="button"
                           onClick={() => setReceiptBooking(booking)}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-blue-200 bg-[#EFF6FF] px-3.5 py-1.5 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3.5 py-1.5 text-xs font-bold text-[#111111] hover:bg-neutral-50"
                         >
-                          <Download className="h-3.5 w-3.5" />
+                          <Download className="h-3.5 w-3.5 text-[#EA580C]" />
                           <span>
                             {booking.payment_status === 'paid'
-                              ? 'ดู / บันทึกรูปภาพใบเสร็จ'
-                              : 'ดูใบยืนยันการจอง / ใบรับรถ'}
+                              ? 'ดู / บันทึกรูปใบเสร็จ'
+                              : 'ดูใบรับรถ / บัตรคิว'}
                           </span>
                         </button>
                       )}
@@ -989,9 +979,9 @@ export function StatusChecker() {
                         <button
                           type="button"
                           onClick={() => handleOpenReschedule(booking)}
-                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-[#0F172A] hover:bg-slate-50"
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3.5 py-1.5 text-xs font-bold text-[#111111] hover:bg-neutral-50"
                         >
-                          <CalendarClock className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                          <CalendarClock className="h-3.5 w-3.5 text-[#EA580C]" />
                           <span>{rescheduleId === booking.id ? 'ปิดหน้าต่างเลื่อนคิว' : 'เลื่อนวัน / เวลา'}</span>
                         </button>
                       )}
@@ -1003,7 +993,7 @@ export function StatusChecker() {
                           className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
                         >
                           <Ban className="h-3.5 w-3.5" />
-                          <span>ยกเลิกคิวนี้ (ล่วงหน้า 2 ชม.)</span>
+                          <span>ยกเลิกคิว</span>
                         </button>
                       )}
                     </div>
@@ -1024,7 +1014,7 @@ export function StatusChecker() {
                         <button
                           type="button"
                           onClick={() => setConfirmCancelId(null)}
-                          className="min-h-[38px] rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600"
+                          className="min-h-[38px] rounded-xl border border-neutral-200 px-3 py-1.5 text-xs font-semibold text-neutral-600"
                         >
                           ไม่ยกเลิก
                         </button>
@@ -1032,11 +1022,11 @@ export function StatusChecker() {
                     )}
 
                     {rescheduleId === booking.id && (
-                      <div className="rounded-2xl border border-blue-200 bg-[#EFF6FF]/60 p-4 space-y-3">
-                        <p className="text-sm font-bold text-[#0F172A]">เลือกวันและเวลาใหม่</p>
+                      <div className="space-y-3 rounded-2xl border border-neutral-200 bg-[#FAFAF9] p-4">
+                        <p className="text-sm font-bold text-[#111111]">เลือกวันและเวลาใหม่</p>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           <div>
-                            <label className="mb-1 block text-xs font-semibold text-slate-600">วันที่ใหม่</label>
+                            <label className="mb-1 block text-xs font-semibold text-neutral-600">วันที่ใหม่</label>
                             <input
                               type="date"
                               min={getTodayBangkok()}
@@ -1047,14 +1037,14 @@ export function StatusChecker() {
                                 setRescheduleSlot('');
                                 void loadRescheduleAvailability(nextDate, booking.duration_minutes);
                               }}
-                              className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-[#0F172A] outline-none focus:border-[#1D4ED8]"
+                              className="min-h-[44px] w-full rounded-xl border border-neutral-300 bg-white px-3 text-sm font-semibold text-[#111111] outline-none focus:border-[#111111]"
                             />
                           </div>
                           <div>
-                            <label className="mb-1 block text-xs font-semibold text-slate-600">รอบเวลาที่ว่าง</label>
+                            <label className="mb-1 block text-xs font-semibold text-neutral-600">รอบเวลาที่ว่าง</label>
                             {loadingRescheduleSlots ? (
-                              <div className="flex min-h-[44px] items-center gap-2 text-xs text-slate-500">
-                                <Loader2 className="h-4 w-4 animate-spin text-[#1D4ED8]" />
+                              <div className="flex min-h-[44px] items-center gap-2 text-xs text-neutral-500">
+                                <Loader2 className="h-4 w-4 animate-spin text-[#EA580C]" />
                                 กำลังโหลดรอบว่าง...
                               </div>
                             ) : rescheduleAvail?.isClosed ? (
@@ -1065,7 +1055,7 @@ export function StatusChecker() {
                               <select
                                 value={rescheduleSlot}
                                 onChange={(e) => setRescheduleSlot(e.target.value)}
-                                className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-[#0F172A] outline-none focus:border-[#1D4ED8]"
+                                className="min-h-[44px] w-full rounded-xl border border-neutral-300 bg-white px-3 text-sm font-semibold text-[#111111] outline-none focus:border-[#111111]"
                               >
                                 <option value="">-- เลือกรอบเวลา --</option>
                                 {(rescheduleAvail?.slots ?? [])
@@ -1083,7 +1073,7 @@ export function StatusChecker() {
                           type="button"
                           disabled={savingReschedule || !rescheduleSlot}
                           onClick={() => void handleConfirmReschedule(booking)}
-                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] px-4 text-sm font-bold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-4 text-sm font-bold text-white hover:bg-[#C2410C] disabled:opacity-50"
                         >
                           {savingReschedule ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
                           <span>ยืนยันเลื่อนคิว</span>
@@ -1095,15 +1085,15 @@ export function StatusChecker() {
 
                 {/* On-site Extra Items breakdown */}
                 {booking.extra_items && booking.extra_items.length > 0 && (
-                  <div className="mt-4 rounded-2xl border border-blue-200/80 bg-[#EFF6FF]/60 p-3.5">
-                    <p className="text-xs font-bold text-[#0F172A]">
+                  <div className="mt-4 rounded-2xl border border-orange-200 bg-[#FFF7ED] p-3.5">
+                    <p className="text-xs font-bold text-[#111111]">
                       รายการเสริม / อะไหล่เพิ่มเติมหน้างาน
                     </p>
                     <div className="mt-2 space-y-1">
                       {booking.extra_items.map((ex) => (
                         <div key={ex.id} className="flex items-center justify-between text-xs">
-                          <span className="text-slate-700">+ {ex.name}</span>
-                          <span className="font-bold text-[#1D4ED8] tabular-nums">
+                          <span className="text-neutral-700">+ {ex.name}</span>
+                          <span className="font-bold text-[#EA580C] tabular-nums">
                             ฿{formatCurrency(ex.price)}
                           </span>
                         </div>
@@ -1112,14 +1102,14 @@ export function StatusChecker() {
                   </div>
                 )}
 
-                {/* Vehicle Inspection Photos (Before / After + Interactive 120fps Swipe Slider!) */}
+                {/* Vehicle Inspection Photos */}
                 {booking.inspection_photos && booking.inspection_photos.length > 0 && (() => {
                   const firstBefore = booking.inspection_photos.find((p) => p.stage === 'before');
                   const firstAfter = booking.inspection_photos.find((p) => p.stage === 'after');
                   return (
-                    <div className="mt-4 space-y-3 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5">
-                      <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F172A]">
-                        <Camera className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                    <div className="mt-4 space-y-3 rounded-2xl border border-neutral-200 bg-[#FAFAF9] p-3.5">
+                      <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#111111]">
+                        <Camera className="h-3.5 w-3.5 text-[#EA580C]" />
                         รูปตรวจสภาพรถ ก่อน-หลังรับบริการ ({booking.inspection_photos.length})
                       </p>
 
@@ -1139,7 +1129,7 @@ export function StatusChecker() {
                             href={photo.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white"
+                            className="group relative overflow-hidden rounded-xl border border-neutral-200 bg-white"
                           >
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
@@ -1148,13 +1138,13 @@ export function StatusChecker() {
                               className="h-28 w-full object-cover transition group-hover:scale-105"
                             />
                             <span
-                              className={`absolute left-1.5 top-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-white ${photo.stage === 'before' ? 'bg-amber-600' : 'bg-emerald-600'
+                              className={`absolute left-1.5 top-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-white ${photo.stage === 'before' ? 'bg-[#111111]' : 'bg-emerald-600'
                                 }`}
                             >
                               {photo.stage === 'before' ? 'ก่อนล้าง' : 'หลังล้าง'}
                             </span>
                             {photo.note && (
-                              <p className="truncate px-2 py-1 text-[11px] text-slate-600">
+                              <p className="truncate px-2 py-1 text-[11px] text-neutral-600">
                                 {photo.note}
                               </p>
                             )}
@@ -1167,13 +1157,9 @@ export function StatusChecker() {
 
                 {/* Customer Review Form for Completed Bookings */}
                 {booking.status === 'completed' && (
-                  <div className="mt-4 overflow-hidden rounded-2xl border border-amber-200/90 bg-gradient-to-br from-amber-50/80 via-white to-orange-50/50 p-4 shadow-xs">
+                  <div className="mt-4 overflow-hidden rounded-2xl border border-orange-200 bg-[#FFF7ED]/70 p-4">
                     {reviewedCodes.has(booking.booking_code) ? (
-                      <motion.div
-                        initial={{ scale: 0.95, opacity: 0 }}
-                        animate={{ scale: 1, opacity: 1 }}
-                        className="space-y-2.5"
-                      >
+                      <div className="space-y-2.5">
                         <div className="flex items-center gap-2.5 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800">
                           <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
                           <span>ขอบคุณสำหรับรีวิวและคะแนนครับ! ความเห็นของคุณขึ้นแสดงหน้าแรกเรียบร้อยแล้ว</span>
@@ -1183,21 +1169,20 @@ export function StatusChecker() {
                             href={shop.google_maps_url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 text-xs font-bold text-[#1D4ED8] shadow-2xs hover:bg-blue-50"
+                            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-neutral-300 bg-white px-4 text-xs font-bold text-[#111111] hover:bg-neutral-50"
                           >
-                            <MapPin className="h-4 w-4 text-rose-500" />
-                            <span>ช่วยกดให้ 5 ดาวร้านบน Google Maps ด้วยนะครับ ⭐</span>
+                            <MapPin className="h-4 w-4 text-[#EA580C]" />
+                            <span>ช่วยกดให้ 5 ดาวร้านบน Google Maps ด้วยนะครับ</span>
                           </a>
                         )}
-                      </motion.div>
+                      </div>
                     ) : (
                       <div className="space-y-3">
                         <div className="flex flex-col items-center text-center">
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                            <Sparkles className="h-3 w-3" />
+                          <span className="inline-flex items-center gap-1 rounded-full bg-orange-100 px-2.5 py-0.5 text-[11px] font-bold text-[#C2410C]">
                             รีวิวบริการครั้งนี้
                           </span>
-                          <p className="mt-1.5 text-base font-bold text-[#0F172A]">
+                          <p className="mt-1.5 text-base font-bold text-[#111111]">
                             รถสะอาดถูกใจแค่ไหนครับ?
                           </p>
 
@@ -1205,37 +1190,35 @@ export function StatusChecker() {
                             {[1, 2, 3, 4, 5].map((star) => {
                               const current = reviewRatingDrafts[booking.booking_code] ?? 5;
                               return (
-                                <motion.button
+                                <button
                                   key={star}
                                   type="button"
-                                  whileHover={{ scale: 1.18 }}
-                                  whileTap={{ scale: 0.88 }}
                                   onClick={() =>
                                     setReviewRatingDrafts((prev) => ({
                                       ...prev,
                                       [booking.booking_code]: star,
                                     }))
                                   }
-                                  className="p-1"
+                                  className="p-1 transition-transform active:scale-90"
                                   aria-label={`ให้ ${star} ดาว`}
                                 >
                                   <Star
                                     className={`h-8 w-8 transition-colors ${
                                       star <= current
-                                        ? 'fill-amber-400 text-amber-400 drop-shadow-[0_2px_6px_rgba(251,191,36,0.5)]'
-                                        : 'text-slate-300'
+                                        ? 'fill-[#EA580C] text-[#EA580C]'
+                                        : 'text-neutral-300'
                                     }`}
                                   />
-                                </motion.button>
+                                </button>
                               );
                             })}
                           </div>
 
-                          <p className="mt-1 text-xs font-bold text-amber-700">
+                          <p className="mt-1 text-xs font-bold text-[#C2410C]">
                             {(() => {
                               const r = reviewRatingDrafts[booking.booking_code] ?? 5;
-                              if (r === 5) return 'ประทับใจมาก! ยอดเยี่ยมเลย ✨';
-                              if (r === 4) return 'ดีมากครับ สะอาดเรียบร้อย 👍';
+                              if (r === 5) return 'ประทับใจมาก ยอดเยี่ยมเลย';
+                              if (r === 4) return 'ดีมากครับ สะอาดเรียบร้อย';
                               if (r === 3) return 'ดีครับ พอใจกับบริการ';
                               if (r === 2) return 'พอใช้ มีจุดให้ปรับปรุง';
                               return 'ควรปรับปรุงเพิ่มเติม';
@@ -1243,7 +1226,7 @@ export function StatusChecker() {
                           </p>
                         </div>
 
-                        {/* 1-Tap Quick Praise Chips */}
+                        {/* Quick Praise Chips */}
                         <div className="flex flex-wrap justify-center gap-1.5">
                           {[
                             'ล้างสะอาดมาก',
@@ -1270,8 +1253,8 @@ export function StatusChecker() {
                                 }
                                 className={`rounded-full border px-3 py-1 text-[11px] font-bold transition ${
                                   active
-                                    ? 'border-amber-400 bg-amber-100 text-amber-900'
-                                    : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50'
+                                    ? 'border-[#EA580C] bg-[#EA580C] text-white'
+                                    : 'border-neutral-200 bg-white text-neutral-700 hover:border-[#111111]'
                                 }`}
                               >
                                 + {tag}
@@ -1290,19 +1273,19 @@ export function StatusChecker() {
                                 [booking.booking_code]: e.target.value,
                               }))
                             }
-                            placeholder="เขียนความประทับใจเพิ่มเติม (หรือแตะปุ่มด้านบนได้เลย)"
-                            className="min-h-[44px] flex-1 rounded-xl border border-amber-200 bg-white px-3.5 text-sm text-[#0F172A] focus:border-[#1D4ED8] focus:outline-none"
+                            placeholder="เขียนความประทับใจเพิ่มเติม (หรือแตะปุ่มด้านบน)"
+                            className="min-h-[44px] flex-1 rounded-xl border border-neutral-300 bg-white px-3.5 text-sm text-[#111111] focus:border-[#111111] focus:outline-none"
                           />
                           <button
                             type="button"
                             disabled={submittingReviewCode === booking.booking_code}
                             onClick={() => void handleSubmitReview(booking)}
-                            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F172A] to-[#1D4ED8] px-5 text-sm font-bold text-white shadow-xs hover:opacity-95 disabled:opacity-50"
+                            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#111111] px-5 text-sm font-bold text-white hover:bg-neutral-800 disabled:opacity-50"
                           >
                             {submittingReviewCode === booking.booking_code ? (
                               <Loader2 className="h-4 w-4 animate-spin" />
                             ) : (
-                              <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                              <Star className="h-4 w-4 fill-[#F97316] text-[#F97316]" />
                             )}
                             <span>ส่งรีวิว</span>
                           </button>

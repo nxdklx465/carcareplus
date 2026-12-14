@@ -131,7 +131,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 5,
   viewportFit: 'cover',
-  themeColor: '#0F172A',
+  themeColor: '#111111',
 };
 
 export default function RootLayout({
@@ -154,7 +154,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(LOCAL_BUSINESS_JSON_LD) }}
         />
       </head>
-      <body className="flex min-h-screen flex-col bg-[#F8FAFC] font-sans text-[#0F172A] antialiased">
+      <body className="flex min-h-screen flex-col bg-[#F5F5F4] font-sans text-[#111111] antialiased">
         <AppMotionProvider>
           <ShopProvider>
             <AuthProvider>

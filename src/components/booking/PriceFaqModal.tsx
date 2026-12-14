@@ -5,9 +5,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Banknote,
   Clock,
+  Droplets,
   HelpCircle,
   MessageCircle,
-  Sparkles,
   Tag,
   Wrench,
   X,
@@ -64,7 +64,7 @@ export function PriceFaqModal({ open, onClose, services, shop }: PriceFaqModalPr
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
         >
           <motion.div
             initial={{ y: 36, opacity: 0, scale: 0.98 }}
@@ -75,23 +75,23 @@ export function PriceFaqModal({ open, onClose, services, shop }: PriceFaqModalPr
             className="flex max-h-[86vh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
           >
             {/* Header */}
-            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+            <div className="flex items-center justify-between gap-3 border-b border-neutral-200 px-5 py-4">
               <div>
-                <h2 className="text-lg font-bold text-[#0F172A]">ตารางราคา & คำถามที่พบบ่อย</h2>
-                <p className="text-xs text-slate-500">{shop.shop_name}</p>
+                <h2 className="text-lg font-bold text-[#111111]">ตารางราคา & คำถามที่พบบ่อย</h2>
+                <p className="text-xs text-neutral-500">{shop.shop_name}</p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="ปิดหน้าต่าง"
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50"
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-neutral-200 text-neutral-500 hover:bg-neutral-50"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             {/* Sub-tabs */}
-            <div className="grid grid-cols-2 gap-2 border-b border-slate-100 bg-[#F8FAFC] px-5 py-2.5">
+            <div className="grid grid-cols-2 gap-2 border-b border-neutral-200 bg-[#F5F5F4] px-5 py-2.5">
               {(
                 [
                   { id: 'prices', label: 'ตารางราคาบริการ', icon: Tag },
@@ -109,14 +109,14 @@ export function PriceFaqModal({ open, onClose, services, shop }: PriceFaqModalPr
                       setTab(item.id);
                     }}
                     className={`relative flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
-                      active ? 'text-white' : 'text-slate-600 hover:text-[#0F172A]'
+                      active ? 'text-white' : 'text-neutral-600 hover:text-[#111111]'
                     }`}
                   >
                     {active && (
                       <motion.span
                         layoutId="price-faq-tab-pill"
                         transition={SNAPPY_SPRING}
-                        className="absolute inset-0 rounded-xl bg-[#1D4ED8]"
+                        className="absolute inset-0 rounded-xl bg-[#111111]"
                       />
                     )}
                     <Icon className="relative z-10 h-3.5 w-3.5" />
@@ -131,35 +131,35 @@ export function PriceFaqModal({ open, onClose, services, shop }: PriceFaqModalPr
               {tab === 'prices' ? (
                 <div className="space-y-3">
                   {services.length === 0 ? (
-                    <p className="py-8 text-center text-sm text-slate-500">
+                    <p className="py-8 text-center text-sm text-neutral-500">
                       กำลังโหลดรายการบริการ...
                     </p>
                   ) : (
                     services.map((svc) => (
                       <div
                         key={svc.id}
-                        className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5"
+                        className="rounded-2xl border border-neutral-200 bg-[#FAFAF9] p-3.5"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <h3 className="text-sm font-bold text-[#0F172A]">{svc.name}</h3>
+                              <h3 className="text-sm font-bold text-[#111111]">{svc.name}</h3>
                               {svc.category === 'accessories' ? (
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-[#1D4ED8]">
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-neutral-200 px-2 py-0.5 text-[10px] font-bold text-[#111111]">
                                   <Wrench className="h-2.5 w-2.5" /> ประดับยนต์
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                                  <Sparkles className="h-2.5 w-2.5" /> คาร์แคร์
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FFF7ED] px-2 py-0.5 text-[10px] font-bold text-[#C2410C]">
+                                  <Droplets className="h-2.5 w-2.5" /> ล้างรถ
                                 </span>
                               )}
                             </div>
                             {svc.description && (
-                              <p className="mt-0.5 text-xs text-slate-500">{svc.description}</p>
+                              <p className="mt-0.5 text-xs text-neutral-500">{svc.description}</p>
                             )}
                           </div>
-                          <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 tabular-nums">
-                            <Clock className="h-3 w-3 text-[#1D4ED8]" />
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-neutral-200 bg-white px-2 py-1 text-[11px] font-semibold text-neutral-600 tabular-nums">
+                            <Clock className="h-3 w-3 text-[#EA580C]" />
                             ~{svc.duration_minutes} นาที
                           </span>
                         </div>
@@ -180,17 +180,17 @@ export function PriceFaqModal({ open, onClose, services, shop }: PriceFaqModalPr
                                 key={col.label}
                                 className={`rounded-xl border px-1.5 py-2 ${
                                   enabled
-                                    ? 'border-slate-200/80 bg-white'
-                                    : 'border-dashed border-slate-200 bg-slate-100/70 opacity-60'
+                                    ? 'border-neutral-200 bg-white'
+                                    : 'border-dashed border-neutral-200 bg-neutral-100/70 opacity-60'
                                 }`}
                               >
-                                <p className="text-[10px] font-semibold text-slate-500">{col.label}</p>
+                                <p className="text-[10px] font-semibold text-neutral-500">{col.label}</p>
                                 {enabled ? (
-                                  <p className="mt-0.5 text-sm font-extrabold text-[#1D4ED8] tabular-nums">
+                                  <p className="mt-0.5 text-sm font-extrabold text-[#111111] tabular-nums">
                                     ฿{formatCurrency(col.price)}
                                   </p>
                                 ) : (
-                                  <p className="mt-0.5 text-xs font-bold text-slate-400">—</p>
+                                  <p className="mt-0.5 text-xs font-bold text-neutral-400">—</p>
                                 )}
                               </div>
                             );
@@ -210,10 +210,10 @@ export function PriceFaqModal({ open, onClose, services, shop }: PriceFaqModalPr
                   {FAQ_ITEMS.map((item) => (
                     <div
                       key={item.q}
-                      className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3.5"
+                      className="rounded-2xl border border-neutral-200 bg-[#FAFAF9] p-3.5"
                     >
-                      <p className="text-sm font-bold text-[#0F172A]">{item.q}</p>
-                      <p className="mt-1 text-xs leading-relaxed text-slate-600">{item.a}</p>
+                      <p className="text-sm font-bold text-[#111111]">{item.q}</p>
+                      <p className="mt-1 text-xs leading-relaxed text-neutral-600">{item.a}</p>
                     </div>
                   ))}
 
@@ -221,9 +221,9 @@ export function PriceFaqModal({ open, onClose, services, shop }: PriceFaqModalPr
                     href={SHOP_INFO.messengerUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mt-2 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1877F2] px-4 text-sm font-bold text-white hover:bg-[#166FE5]"
+                    className="mt-2 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-neutral-300 bg-white px-4 text-sm font-bold text-[#111111] hover:bg-neutral-50"
                   >
-                    <MessageCircle className="h-4 w-4" />
+                    <MessageCircle className="h-4 w-4 text-[#1877F2]" />
                     <span>มีคำถามเพิ่มเติม? ทักแชทเพจร้านได้เลย</span>
                   </a>
                 </div>
@@ -231,11 +231,11 @@ export function PriceFaqModal({ open, onClose, services, shop }: PriceFaqModalPr
             </div>
 
             {/* Footer */}
-            <div className="border-t border-slate-100 bg-white px-5 py-3.5">
+            <div className="border-t border-neutral-200 bg-white px-5 py-3.5">
               <button
                 type="button"
                 onClick={onClose}
-                className="flex min-h-[46px] w-full items-center justify-center rounded-2xl bg-[#0F172A] text-sm font-bold text-white hover:bg-slate-800"
+                className="flex min-h-[46px] w-full items-center justify-center rounded-xl bg-[#EA580C] text-sm font-bold text-white hover:bg-[#C2410C]"
               >
                 ปิดและเริ่มจองคิวเลย
               </button>

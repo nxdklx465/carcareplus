@@ -17,14 +17,14 @@ const THEME_STYLES: Record<
   }
 > = {
   blue: {
-    wrapper: 'border-blue-200 bg-[#EFF6FF] text-[#1E3A8A]',
-    iconBg: 'bg-[#1D4ED8] text-white',
+    wrapper: 'border-neutral-300 bg-white text-[#111111]',
+    iconBg: 'bg-[#111111] text-[#F97316]',
     label: 'ประกาศจากทางร้าน',
   },
   orange: {
-    wrapper: 'border-amber-300 bg-amber-50 text-amber-950',
-    iconBg: 'bg-amber-600 text-white',
-    label: 'แจ้งเตือน / โปรโมชั่น',
+    wrapper: 'border-orange-200 bg-[#FFF7ED] text-[#7C2D12]',
+    iconBg: 'bg-[#EA580C] text-white',
+    label: 'โปรโมชั่น / แจ้งเตือน',
   },
   red: {
     wrapper: 'border-rose-300 bg-rose-50 text-rose-950',
@@ -58,17 +58,17 @@ export function AnnouncementBanner({
   return (
     <div
       role="status"
-      className={`mb-5 flex items-start gap-3.5 rounded-2xl border p-4 sm:items-center sm:px-5 sm:py-4 ${style.wrapper}`}
+      className={`mb-4 flex items-start gap-3 rounded-2xl border px-3.5 py-3 sm:items-center sm:px-4 ${style.wrapper}`}
     >
       <span
-        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${style.iconBg}`}
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${style.iconBg}`}
       >
         <ThemeIcon theme={announcement.theme} />
       </span>
 
       <div className="min-w-0 flex-1">
-        <p className="text-xs font-bold uppercase tracking-wide opacity-80">{style.label}</p>
-        <p className="mt-0.5 whitespace-pre-line text-base font-bold leading-snug sm:text-lg">
+        <p className="text-[11px] font-bold uppercase tracking-wide opacity-75">{style.label}</p>
+        <p className="mt-0.5 whitespace-pre-line text-sm font-bold leading-snug sm:text-base">
           {message || '(ยังไม่ได้พิมพ์ข้อความประกาศ)'}
         </p>
       </div>

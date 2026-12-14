@@ -7,7 +7,6 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  Award,
   Banknote,
   Bike,
   Calendar,
@@ -18,15 +17,12 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
-  HelpCircle,
   Loader2,
   MessageCircle,
   Navigation,
   Phone,
-  PhoneCall,
   QrCode,
   RotateCcw,
-  Sparkles,
   Tag,
   Truck,
   User,
@@ -56,7 +52,7 @@ import {
 } from '@/lib/date-utils';
 import { listMemberVehicles } from '@/lib/member-store';
 import { listSavedVehicles, upsertSavedVehicle } from '@/lib/saved-vehicles';
-import { SHOP_INFO, toTelHref } from '@/lib/shop-info';
+import { SHOP_INFO } from '@/lib/shop-info';
 import { getSupabaseSqlEditorUrl } from '@/lib/supabase';
 import {
   CAR_TYPES,
@@ -81,12 +77,10 @@ import {
 import { AnnouncementBanner } from '../AnnouncementBanner';
 import { useAuth } from '../AuthProvider';
 import { BeforeAfterSlider, parseGalleryImages } from '../BeforeAfterSlider';
-import { BookingSpotlightTour } from '../BookingSpotlightTour';
 import {
   AnimatedCounter,
   LiveRadarDot,
   SILK_SPRING,
-  SmoothStepBar,
   SNAPPY_SPRING,
   STAGGER_CONTAINER,
   STAGGER_ITEM,
@@ -176,9 +170,7 @@ export function BookingFlow() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
-  const [guideOpen, setGuideOpen] = useState(false);
   const [priceFaqOpen, setPriceFaqOpen] = useState(false);
-  const [welcomeBubbleVisible, setWelcomeBubbleVisible] = useState(false);
 
   const goToStep = (next: 1 | 2 | 3 | 4) => {
     triggerHaptic('light');
@@ -555,42 +547,50 @@ export function BookingFlow() {
         </div>
       )}
 
-      {/* Minimal Live Status Header (Airy, Live Queue Count + Thumb-Friendly Map / Chat / Call) */}
-      <div
-        id="tour-live-bar"
-        className="mb-4 flex flex-col gap-2.5 rounded-2xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-xs sm:flex-row sm:items-center sm:justify-between"
-      >
-        <div className="min-w-0">
+      {/* Compact Studio Live Status Strip (zero duplicate call buttons, zero clutter) */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-neutral-200 bg-white px-4 py-3">
+        <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
             <LiveRadarDot
               colorClass={liveSnapshot?.isClosed ? 'bg-rose-500' : 'bg-emerald-500'}
             />
-            <span className="truncate text-sm font-bold text-[#0F172A]">
+            <span className="truncate text-sm font-bold text-[#111111]">
               {liveSnapshot?.isClosed
-                ? `วันนี้ร้านปิด (${liveSnapshot.closedReason || 'วันหยุด'}) • จองวันอื่นได้`
+                ? `วันนี้ร้านปิด (${liveSnapshot.closedReason || 'วันหยุด'})`
                 : liveSnapshot?.nextAvailableSlot
                   ? `เปิดอยู่ • รอบว่างเร็วสุด ${liveSnapshot.nextAvailableSlot} น.`
-                  : 'เปิดให้บริการ • จองคิวออนไลน์ได้เลย'}
+                  : 'เปิดให้บริการ • จองคิวออนไลน์ได้ทันที'}
             </span>
           </div>
           {liveSnapshot && !liveSnapshot.isClosed && (
-            <p className="mt-0.5 pl-4 text-[11px] font-semibold text-slate-500 tabular-nums">
+            <p className="mt-0.5 pl-4 text-xs font-medium text-neutral-500 tabular-nums">
               {liveSnapshot.washingCount === 0 && liveSnapshot.pendingCount === 0
-                ? 'หน้าร้านตอนนี้คิวว่าง พร้อมรับรถทันที'
-                : `หน้าร้านตอนนี้: กำลังล้าง ${liveSnapshot.washingCount} คัน • รอคิว ${liveSnapshot.pendingCount} คัน`}
+                ? 'คิวหน้าร้านว่าง พร้อมรับรถครับ'
+                : `กำลังล้าง ${liveSnapshot.washingCount} คัน • รอคิว ${liveSnapshot.pendingCount} คัน`}
             </p>
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-2 sm:flex sm:shrink-0 sm:items-center">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setPriceFaqOpen(true);
+            }}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-xs font-bold text-[#111111] hover:bg-neutral-100"
+          >
+            <Tag className="h-3.5 w-3.5 text-[#EA580C]" />
+            <span>ดูราคา</span>
+          </button>
           {shopSettings.google_maps_url && (
             <a
               href={shopSettings.google_maps_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs font-bold text-[#0F172A] hover:bg-slate-100 sm:text-sm"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-xs font-bold text-[#111111] hover:bg-neutral-100"
             >
-              <Navigation className="h-4 w-4 text-[#1D4ED8]" />
+              <Navigation className="h-3.5 w-3.5 text-[#111111]" />
               <span>แผนที่</span>
             </a>
           )}
@@ -598,79 +598,71 @@ export function BookingFlow() {
             href={SHOP_INFO.messengerUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-[#EFF6FF] px-3 py-2 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100 sm:text-sm"
+            className="hidden min-h-[38px] items-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-xs font-bold text-[#111111] hover:bg-neutral-100 sm:inline-flex"
           >
-            <MessageCircle className="h-4 w-4 text-[#1877F2]" />
+            <MessageCircle className="h-3.5 w-3.5 text-[#111111]" />
             <span>แชทเพจ</span>
-          </a>
-          <a
-            href={toTelHref(shopSettings.shop_phone)}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 sm:text-sm tabular-nums"
-          >
-            <PhoneCall className="h-4 w-4 text-emerald-600" />
-            <span>โทร</span>
           </a>
         </div>
       </div>
 
-      {/* Main Conversational 1-Question-at-a-Time Card */}
-      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-        {/* Top Progress + Back (Single clean step badge, zero redundancy) */}
-        <div className="mb-5">
-          <div className="flex items-center justify-between gap-2">
+      {/* Main Clean 4-Step Booking Card */}
+      <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs sm:p-7">
+        {/* Clear Labeled 4-Step Header */}
+        <div className="mb-6">
+          <div className="mb-3 flex items-center justify-between gap-2">
             {step > 1 ? (
               <button
                 type="button"
                 onClick={() => goToStep((step - 1) as 1 | 2 | 3 | 4)}
-                className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-xs font-bold text-[#111111] hover:bg-neutral-100"
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>ย้อนกลับ</span>
               </button>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-3.5 py-1.5 text-xs font-bold text-[#1D4ED8] tabular-nums">
-                <Sparkles className="h-3.5 w-3.5" />
-                ขั้นตอนที่ {step} / 4
+              <span className="text-xs font-bold uppercase tracking-wider text-[#EA580C]">
+                จองคิวออนไลน์ • ไม่ต้องมัดจำ
               </span>
             )}
-
-            <div className="flex items-center gap-1.5">
-              {!guideOpen && !welcomeBubbleVisible && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setPriceFaqOpen(true);
-                    }}
-                    className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-slate-200 bg-[#F8FAFC] px-3 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100"
-                  >
-                    <Tag className="h-3.5 w-3.5 text-[#1D4ED8]" />
-                    <span>ราคา / FAQ</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (step !== 1) goToStep(1);
-                      setGuideOpen(true);
-                    }}
-                    className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-blue-200 bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
-                  >
-                    <HelpCircle className="h-3.5 w-3.5" />
-                    <span>คู่มือ</span>
-                  </button>
-                </>
-              )}
-              {step > 1 && (
-                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600 tabular-nums">
-                  ขั้นตอนที่ {step} / 4
-                </span>
-              )}
-            </div>
+            <span className="text-xs font-bold text-neutral-500 tabular-nums">
+              ขั้นที่ {step} จาก 4
+            </span>
           </div>
 
-          {/* Liquid 120Hz 4-segment progress bar */}
-          <SmoothStepBar step={step} total={4} />
+          <div className="grid grid-cols-4 gap-1.5">
+            {(
+              [
+                { num: 1, label: '1. เลือกรถ' },
+                { num: 2, label: '2. บริการ' },
+                { num: 3, label: '3. วันเวลา' },
+                { num: 4, label: '4. ยืนยัน' },
+              ] as const
+            ).map((s) => {
+              const done = step > s.num;
+              const current = step === s.num;
+              return (
+                <div key={s.num} className="space-y-1.5">
+                  <div
+                    className={`h-1.5 w-full rounded-full transition-colors ${
+                      current ? 'bg-[#EA580C]' : done ? 'bg-[#111111]' : 'bg-neutral-200'
+                    }`}
+                  />
+                  <p
+                    className={`truncate text-[11px] font-bold ${
+                      current
+                        ? 'text-[#EA580C]'
+                        : done
+                          ? 'text-[#111111]'
+                          : 'text-neutral-400'
+                    }`}
+                  >
+                    {s.label}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         {errorMsg && (
@@ -693,21 +685,21 @@ export function BookingFlow() {
               className="space-y-5"
             >
               <div>
-                <h1 className="text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-                  รถของคุณเป็นแบบไหนครับ?
+                <h1 className="text-2xl font-bold tracking-tight text-[#111111] sm:text-3xl">
+                  เลือกประเภทรถของคุณ
                 </h1>
-                <p className="mt-1 text-sm text-slate-600">
-                  เลือกรถของคุณเพื่อดูบริการและราคา
+                <p className="mt-1 text-sm text-neutral-500">
+                  แตะเลือกรถเพื่อดูรายการบริการและราคา
                 </p>
               </div>
 
-              {/* Full-Clickable Saved Cars Cards + 1-Tap Re-book Last Service */}
+              {/* Clean Compact Saved Cars Strip */}
               {(memberVehicles.length > 0 || savedVehicles.length > 0) && (
-                <div className="rounded-2xl border-2 border-blue-200 bg-gradient-to-br from-[#EFF6FF] via-blue-50/70 to-white p-4 shadow-xs">
-                  <p className="text-xs font-bold text-[#1D4ED8] sm:text-sm">
-                    ⚡ รถที่บันทึกไว้ของคุณ (แตะที่การ์ดเพื่อจองทันที)
+                <div className="rounded-2xl border border-neutral-800 bg-[#111111] p-4 text-white">
+                  <p className="text-xs font-bold text-[#F97316]">
+                    รถที่คุณเคยบันทึกไว้ (แตะเพื่อจองไว)
                   </p>
-                  <div className="mt-2.5 space-y-2.5">
+                  <div className="mt-2.5 space-y-2">
                     {(memberVehicles.length > 0
                       ? memberVehicles.map((v) => ({
                           id: v.id,
@@ -737,115 +729,77 @@ export function BookingFlow() {
                             handlePickSavedGarage(veh);
                           }
                         }}
-                        className="group cursor-pointer rounded-2xl border border-blue-200 bg-white p-3.5 shadow-xs transition hover:border-[#1D4ED8] hover:shadow-md active:scale-[0.985]"
+                        className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3.5 py-3 transition hover:border-[#EA580C] hover:bg-white/10"
                       >
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex min-w-0 items-center gap-3">
-                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#1D4ED8] text-white shadow-xs">
-                              <CarIcon type={veh.car_type} className="h-5 w-5" />
-                            </span>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-bold text-[#0F172A]">
-                                {veh.car_model}
-                                {veh.license_plate ? ` • ${veh.license_plate}` : ' • ไม่ระบุทะเบียน'}
-                              </p>
-                              <p className="mt-0.5 text-xs font-medium text-slate-600">
-                                {CAR_TYPE_LABELS[veh.car_type]}
-                              </p>
-                            </div>
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EA580C] text-white">
+                            <CarIcon type={veh.car_type} className="h-5 w-5" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-white">
+                              {veh.car_model}
+                              {veh.license_plate ? ` • ${veh.license_plate}` : ''}
+                            </p>
+                            <p className="text-xs text-neutral-400">
+                              {CAR_TYPE_LABELS[veh.car_type]}
+                            </p>
                           </div>
-                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-xl bg-[#EFF6FF] px-2.5 py-1.5 text-xs font-bold text-[#1D4ED8] group-hover:bg-[#1D4ED8] group-hover:text-white">
-                            <span>เลือก</span>
-                            <ArrowRight className="h-3.5 w-3.5" />
-                          </span>
                         </div>
-
-                        {/* 1-Click Re-book Shortcut */}
-                        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
-                          <span className="truncate text-[11px] font-medium text-slate-600">
-                            {lastBooking
-                              ? `ล่าสุด: ${lastBooking.service_name}`
-                              : `จองด่วน: ${services[0]?.name ?? 'ล้างสี - ดูดฝุ่น'}`}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleRebookLastService(veh);
-                            }}
-                            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl bg-[#0F172A] px-3 py-1 text-xs font-bold text-white shadow-xs hover:bg-[#1D4ED8]"
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            <span>จองบริการเดิมซ้ำ</span>
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRebookLastService(veh);
+                          }}
+                          className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg bg-white px-3 text-xs font-bold text-[#111111] hover:bg-[#EA580C] hover:text-white"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          <span>จองซ้ำเลย</span>
+                        </button>
                       </div>
                     ))}
                   </div>
                 </div>
               )}
 
-              {/* 4 Big Crystal-Clear Car Buttons */}
-              <motion.div
-                id="tour-car-grid"
-                variants={STAGGER_CONTAINER}
-                initial="hidden"
-                animate="show"
-                className="grid grid-cols-1 gap-3 sm:grid-cols-2"
-              >
+              {/* Crisp Automotive Vehicle Cards */}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {CAR_TYPES.map((item) => {
                   const selected = carType === item.id;
                   return (
-                    <motion.button
+                    <button
                       key={item.id}
                       type="button"
-                      data-motion="true"
-                      variants={STAGGER_ITEM}
-                      whileHover={{ y: -3, scale: 1.01 }}
-                      whileTap={{ scale: 0.965 }}
-                      transition={SNAPPY_SPRING}
                       onClick={() => {
                         setCarType(item.id);
                         goToStep(2);
                       }}
-                      className={`contain-card group flex min-h-[104px] items-center gap-4 rounded-2xl border p-4 text-left transition-colors ${
+                      className={`group flex min-h-[88px] items-center gap-3.5 rounded-2xl border p-4 text-left transition-colors ${
                         item.id === 'motorcycle' ? 'sm:col-span-2' : ''
                       } ${
                         selected
-                          ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-2 ring-[#1D4ED8]/20'
-                          : 'border-slate-200 bg-[#F8FAFC] hover:border-[#1D4ED8] hover:bg-white hover:shadow-sm'
+                          ? 'border-[#EA580C] bg-[#FFF7ED] ring-1 ring-[#EA580C]'
+                          : 'border-neutral-200 bg-white hover:border-[#111111] hover:bg-neutral-50'
                       }`}
                     >
                       <span
-                        className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl transition-all duration-200 group-hover:scale-105 ${
+                        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl transition-colors ${
                           selected
-                            ? 'bg-[#1D4ED8] text-white'
-                            : 'bg-white text-[#1D4ED8] shadow-xs group-hover:bg-[#1D4ED8] group-hover:text-white'
+                            ? 'bg-[#EA580C] text-white'
+                            : 'bg-[#111111] text-white group-hover:bg-[#EA580C]'
                         }`}
                       >
-                        <CarIcon type={item.id} className="h-7 w-7" />
+                        <CarIcon type={item.id} className="h-6 w-6" />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="text-base font-bold text-[#0F172A]">{item.label}</p>
-                        <p className="mt-0.5 text-xs text-slate-500">เช่น {item.examples}</p>
+                        <p className="text-base font-bold text-[#111111]">{item.label}</p>
+                        <p className="mt-0.5 text-xs text-neutral-500">เช่น {item.examples}</p>
                       </div>
-                      <ArrowRight className="h-5 w-5 shrink-0 text-slate-400 transition-transform duration-200 group-hover:translate-x-1 group-hover:text-[#1D4ED8]" />
-                    </motion.button>
+                      <ArrowRight className="h-5 w-5 shrink-0 text-neutral-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#111111]" />
+                    </button>
                   );
                 })}
-              </motion.div>
-
-              {false && shopSettings.loyalty_enabled && (
-                <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-100 bg-[#F8FAFC] px-4 py-3 text-xs text-slate-600">
-                  <span className="inline-flex items-center gap-1.5 font-semibold">
-                    <Award className="h-4 w-4 text-[#1D4ED8]" />
-                    สะสมครบ {shopSettings.loyalty_target} ครั้ง ล้างรถฟรี 1 ครั้ง
-                  </span>
-                  <Link href="/status" className="font-bold text-[#1D4ED8] hover:underline">
-                    เช็กคิว/แต้ม →
-                  </Link>
-                </div>
-              )}
+              </div>
             </motion.div>
           )}
 
@@ -861,14 +815,14 @@ export function BookingFlow() {
               className="space-y-4"
             >
               <div>
-                <p className="text-xs font-bold text-[#1D4ED8]">
+                <p className="text-xs font-bold text-[#EA580C]">
                   รถที่เลือก: {CAR_TYPE_LABELS[carType]}
                 </p>
-                <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A]">
-                  วันนี้ให้ดูแลอะไรดีครับ?
+                <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#111111]">
+                  เลือกบริการที่ต้องการ
                 </h2>
-                <p className="mt-0.5 text-sm text-slate-500">
-                  แตะเลือกบริการที่ต้องการ (เลือกได้มากกว่า 1 อย่าง)
+                <p className="mt-0.5 text-sm text-neutral-500">
+                  แตะเลือกรายการที่ต้องการ (เลือกพร้อมกันได้หลายอย่าง)
                 </p>
               </div>
 
@@ -890,20 +844,13 @@ export function BookingFlow() {
                           triggerHaptic('light');
                           setServiceCategoryFilter(cat.id);
                         }}
-                        className={`relative min-h-[38px] rounded-xl border px-3.5 text-xs font-bold transition-colors ${
+                        className={`min-h-[38px] rounded-xl border px-3.5 text-xs font-bold transition-colors ${
                           active
-                            ? 'border-[#1D4ED8] text-white'
-                            : 'border-slate-200 bg-[#F8FAFC] text-slate-600 hover:bg-slate-100'
+                            ? 'border-[#111111] bg-[#111111] text-white'
+                            : 'border-neutral-200 bg-neutral-50 text-neutral-600 hover:bg-neutral-100'
                         }`}
                       >
-                        {active && (
-                          <motion.span
-                            layoutId="booking-service-cat-pill"
-                            transition={SNAPPY_SPRING}
-                            className="absolute inset-0 rounded-[11px] bg-[#1D4ED8]"
-                          />
-                        )}
-                        <span className="relative z-10">{cat.label}</span>
+                        {cat.label}
                       </button>
                     );
                   })}
@@ -911,88 +858,74 @@ export function BookingFlow() {
               )}
 
               {initialLoading ? (
-                <div className="flex items-center justify-center py-10 text-sm text-slate-500">
-                  <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#1D4ED8]" />
+                <div className="flex items-center justify-center py-10 text-sm text-neutral-500">
+                  <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#EA580C]" />
                   กำลังโหลดรายการบริการ...
                 </div>
               ) : (
-                <motion.div
-                  variants={STAGGER_CONTAINER}
-                  initial="hidden"
-                  animate="show"
-                  className="space-y-2.5"
-                >
+                <div className="space-y-2.5">
                   {visibleServices.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-slate-200 bg-[#F8FAFC] p-6 text-center text-sm text-slate-500">
+                    <div className="rounded-2xl border border-dashed border-neutral-200 bg-neutral-50 p-6 text-center text-sm text-neutral-500">
                       ยังไม่มีบริการที่เปิดรับสำหรับ {CAR_TYPE_LABELS[carType]} ในหมวดหมู่นี้
                     </div>
                   ) : visibleServices.map((svc) => {
                     const checked = selectedServiceIds.includes(svc.id);
                     const price = getServicePrice(svc, carType);
                     return (
-                      <motion.button
+                      <button
                         key={svc.id}
                         type="button"
-                        data-motion="true"
-                        variants={STAGGER_ITEM}
-                        whileHover={{ y: -1.5 }}
-                        whileTap={{ scale: 0.975 }}
-                        transition={SNAPPY_SPRING}
                         onClick={() => {
                           triggerHaptic('light');
                           handleToggleService(svc.id);
                         }}
-                        className={`contain-card flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-left transition-colors ${
+                        className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-left transition-colors ${
                           checked
-                            ? 'border-[#1D4ED8] bg-[#EFF6FF] ring-2 ring-[#1D4ED8]/20'
-                            : 'border-slate-200 bg-[#F8FAFC] hover:border-slate-300 hover:bg-white'
+                            ? 'border-[#EA580C] bg-[#FFF7ED] ring-1 ring-[#EA580C]'
+                            : 'border-neutral-200 bg-white hover:border-neutral-400'
                         }`}
                       >
                         <div className="flex min-w-0 items-start gap-3">
-                          <motion.span
-                            animate={checked ? { scale: [0.75, 1.15, 1] } : { scale: 1 }}
-                            transition={{ type: 'spring', stiffness: 520, damping: 20 }}
+                          <span
                             className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors ${
                               checked
-                                ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                                : 'border-slate-300 bg-white text-transparent'
+                                ? 'border-[#EA580C] bg-[#EA580C] text-white'
+                                : 'border-neutral-300 bg-white text-transparent'
                             }`}
                           >
                             <Check className="h-3.5 w-3.5" />
-                          </motion.span>
+                          </span>
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-base font-bold text-[#0F172A]">{svc.name}</span>
+                              <span className="text-base font-bold text-[#111111]">{svc.name}</span>
                               {svc.category === 'accessories' && (
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-[#1D4ED8]">
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-bold text-neutral-700">
                                   <Wrench className="h-2.5 w-2.5" /> ประดับยนต์
                                 </span>
                               )}
                             </div>
-                            <p className="mt-0.5 text-xs text-slate-500 line-clamp-1">
+                            <p className="mt-0.5 text-xs text-neutral-500 line-clamp-1">
                               {svc.description} • ประมาณ {svc.duration_minutes} นาที
                             </p>
                           </div>
                         </div>
 
-                        <span className="shrink-0 text-lg font-bold text-[#1D4ED8] tabular-nums">
+                        <span className="shrink-0 text-lg font-extrabold text-[#EA580C] tabular-nums">
                           ฿<AnimatedCounter value={price} format={formatCurrency} />
                         </span>
-                      </motion.button>
+                      </button>
                     );
                   })}
-                </motion.div>
+                </div>
               )}
 
               {/* Primary Next Button */}
               <div className="pt-2">
-                <motion.button
+                <button
                   type="button"
-                  data-motion="true"
-                  whileTap={selectedServices.length > 0 ? { scale: 0.98 } : undefined}
                   disabled={selectedServices.length === 0}
                   onClick={() => goToStep(3)}
-                  className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 text-base font-bold text-white shadow-sm hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+                  className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#EA580C] px-5 text-base font-bold text-white shadow-sm hover:bg-[#C2410C] disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-400"
                 >
                   {selectedServices.length > 0 && totalPrice !== null ? (
                     <>
@@ -1005,7 +938,7 @@ export function BookingFlow() {
                   ) : (
                     <span>แตะเลือกบริการอย่างน้อย 1 อย่าง</span>
                   )}
-                </motion.button>
+                </button>
               </div>
             </motion.div>
           )}
@@ -1022,14 +955,14 @@ export function BookingFlow() {
               className="space-y-5"
             >
               <div>
-                <p className="text-xs font-bold text-[#1D4ED8]">
+                <p className="text-xs font-bold text-[#EA580C]">
                   {selectedServices.map((s) => s.name).join(' + ')} (~{totalDuration} นาที)
                 </p>
-                <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#0F172A]">
-                  สะดวกมาวันไหน กี่โมงครับ?
+                <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#111111]">
+                  เลือกวันและเวลา
                 </h2>
-                <p className="mt-0.5 text-sm text-slate-500">
-                  เลือกวัน แล้วแตะเวลาที่ขึ้นสีเขียวว่า “ว่าง” เพื่อไปหน้าสุดท้ายทันที
+                <p className="mt-0.5 text-sm text-neutral-500">
+                  เลือกวัน แล้วแตะรอบเวลาที่ว่างเพื่อไปขั้นตอนสุดท้าย
                 </p>
               </div>
 
@@ -1047,22 +980,15 @@ export function BookingFlow() {
                         setSelectedTime(null);
                         setShowCustomCalendar(false);
                       }}
-                      className={`relative flex min-h-[60px] flex-col items-center justify-center rounded-2xl border px-3 py-2 transition-colors ${
+                      className={`flex min-h-[58px] flex-col items-center justify-center rounded-2xl border px-3 py-2 transition-colors ${
                         active
-                          ? 'border-[#1D4ED8] text-white shadow-xs'
-                          : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A] hover:bg-white'
+                          ? 'border-[#111111] bg-[#111111] text-white'
+                          : 'border-neutral-200 bg-white text-[#111111] hover:border-neutral-400'
                       }`}
                     >
-                      {active && (
-                        <motion.span
-                          layoutId="booking-quick-date-pill"
-                          transition={SNAPPY_SPRING}
-                          className="absolute inset-0 rounded-[15px] bg-[#1D4ED8]"
-                        />
-                      )}
-                      <span className="relative z-10 text-sm font-bold">{d.label}</span>
+                      <span className="text-sm font-bold">{d.label}</span>
                       <span
-                        className={`relative z-10 text-[11px] ${active ? 'text-blue-100' : 'text-slate-500'}`}
+                        className={`text-[11px] ${active ? 'text-neutral-300' : 'text-neutral-500'}`}
                       >
                         {d.sub}
                       </span>
@@ -1076,10 +1002,10 @@ export function BookingFlow() {
                     triggerHaptic('light');
                     setShowCustomCalendar((v) => !v);
                   }}
-                  className={`flex min-h-[60px] flex-col items-center justify-center rounded-2xl border px-3 py-2 transition-colors ${
+                  className={`flex min-h-[58px] flex-col items-center justify-center rounded-2xl border px-3 py-2 transition-colors ${
                     showCustomCalendar
-                      ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
-                      : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A] hover:bg-white'
+                      ? 'border-[#EA580C] bg-[#FFF7ED] text-[#EA580C]'
+                      : 'border-neutral-200 bg-white text-[#111111] hover:border-neutral-400'
                   }`}
                 >
                   <Calendar className="h-4 w-4" />
@@ -1114,8 +1040,8 @@ export function BookingFlow() {
               {/* Available Time Slots */}
               <div>
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <p className="flex items-center gap-1.5 text-sm font-bold text-[#0F172A]">
-                    <Clock className="h-4 w-4 text-[#1D4ED8]" />
+                  <p className="flex items-center gap-1.5 text-sm font-bold text-[#111111]">
+                    <Clock className="h-4 w-4 text-[#EA580C]" />
                     <span>รอบเวลาวันที่ {formatThaiDate(selectedDate, 'long')}</span>
                   </p>
                   {availability &&
@@ -1178,10 +1104,10 @@ export function BookingFlow() {
                           }}
                           className={`contain-card flex min-h-[72px] flex-col items-center justify-center rounded-2xl border px-3 py-3 text-center transition-colors ${
                             isSelected
-                              ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] ring-2 ring-[#1D4ED8]/20'
+                              ? 'border-[#EA580C] bg-[#FFF7ED] text-[#EA580C] ring-1 ring-[#EA580C]'
                               : isAvailable
-                                ? 'border-emerald-200 bg-emerald-50/40 text-[#0F172A] hover:border-[#1D4ED8] hover:bg-[#EFF6FF]'
-                                : 'cursor-not-allowed border-slate-100 bg-slate-100/70 text-slate-400'
+                                ? 'border-neutral-200 bg-white text-[#111111] hover:border-[#111111] hover:bg-neutral-50'
+                                : 'cursor-not-allowed border-neutral-100 bg-neutral-100/80 text-neutral-400'
                           }`}
                         >
                           <span className="text-lg font-bold tabular-nums">{slot.time} น.</span>
@@ -1218,27 +1144,27 @@ export function BookingFlow() {
               className="space-y-4"
             >
               <div>
-                <h2 className="text-2xl font-bold tracking-tight text-[#0F172A]">
-                  ขอชื่อกับเบอร์โทรไว้ติดต่อครับ
+                <h2 className="text-2xl font-bold tracking-tight text-[#111111]">
+                  กรอกชื่อและเบอร์โทรเพื่อยืนยันคิว
                 </h2>
-                <p className="mt-0.5 text-sm text-slate-500">
+                <p className="mt-0.5 text-sm text-neutral-500">
                   กรอกแค่ 2 ช่องนี้แล้วกดยืนยัน รับบัตรคิวทันที ไม่ต้องมัดจำ
                 </p>
               </div>
 
-              {/* Clean Compact Booking Summary */}
-              <div className="rounded-2xl border border-blue-200 bg-[#EFF6FF]/70 p-4 text-sm">
+              {/* Clean Matte Carbon Booking Summary */}
+              <div className="rounded-2xl bg-[#111111] p-4 text-sm text-white">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="font-bold text-[#0F172A]">
+                    <p className="font-bold text-white">
                       {selectedServices.map((s) => s.name).join(' + ')}
                     </p>
-                    <p className="mt-0.5 text-xs text-slate-600">
+                    <p className="mt-0.5 text-xs text-neutral-300">
                       {CAR_TYPE_LABELS[carType]} • {formatThaiDate(selectedDate, 'short')} เวลา{' '}
-                      <strong className="text-[#1D4ED8]">{selectedTime} น.</strong>
+                      <strong className="text-[#F97316]">{selectedTime} น.</strong>
                     </p>
                   </div>
-                  <p className="text-xl font-bold text-[#1D4ED8] tabular-nums">
+                  <p className="text-2xl font-extrabold text-[#F97316] tabular-nums">
                     ฿{formatCurrency(finalPrice ?? totalPrice ?? 0)}
                   </p>
                 </div>
@@ -1247,28 +1173,28 @@ export function BookingFlow() {
               {/* 2 Essential Fields */}
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                  <label className="mb-1.5 block text-sm font-bold text-[#111111]">
                     ชื่อเล่น / ชื่อของคุณ *
                   </label>
                   <div className="relative">
-                    <User className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                    <User className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400" />
                     <input
                       type="text"
                       required
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
                       placeholder="เช่น พี่บอย, คุณเอ"
-                      className="min-h-[52px] w-full rounded-2xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                      className="min-h-[52px] w-full rounded-xl border border-neutral-300 bg-white pl-11 pr-4 text-base text-[#111111] outline-none focus:border-[#111111]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                  <label className="mb-1.5 block text-sm font-bold text-[#111111]">
                     เบอร์โทรศัพท์ *
                   </label>
                   <div className="relative">
-                    <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                    <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400" />
                     <input
                       type="tel"
                       required
@@ -1276,7 +1202,7 @@ export function BookingFlow() {
                       value={customerPhone}
                       onChange={(e) => setCustomerPhone(e.target.value)}
                       placeholder="เช่น 0812345678"
-                      className="min-h-[52px] w-full rounded-2xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base font-bold tabular-nums text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                      className="min-h-[52px] w-full rounded-xl border border-neutral-300 bg-white pl-11 pr-4 text-base font-bold tabular-nums text-[#111111] outline-none focus:border-[#111111]"
                     />
                   </div>
                 </div>
@@ -1325,7 +1251,7 @@ export function BookingFlow() {
               {/* Simple Payment Method Choice */}
               {shopSettings.promptpay_enabled && (finalPrice ?? 0) > 0 && (
                 <div className="space-y-2.5">
-                  <p className="text-sm font-bold text-[#0F172A]">วิธีชำระเงิน</p>
+                  <p className="text-sm font-bold text-[#111111]">วิธีชำระเงิน</p>
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
                       type="button"
@@ -1333,21 +1259,14 @@ export function BookingFlow() {
                         triggerHaptic('light');
                         setPaymentMethod('cash');
                       }}
-                      className={`relative flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border px-3 text-sm font-bold transition-colors ${
+                      className={`flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-bold transition-colors ${
                         paymentMethod === 'cash'
-                          ? 'border-[#1D4ED8] text-[#1D4ED8]'
-                          : 'border-slate-200 bg-[#F8FAFC] text-slate-600'
+                          ? 'border-[#111111] bg-[#111111] text-white'
+                          : 'border-neutral-200 bg-neutral-50 text-neutral-600'
                       }`}
                     >
-                      {paymentMethod === 'cash' && (
-                        <motion.span
-                          layoutId="booking-payment-pill"
-                          transition={SNAPPY_SPRING}
-                          className="absolute inset-0 rounded-[15px] bg-[#EFF6FF]"
-                        />
-                      )}
-                      <Banknote className="relative z-10 h-4 w-4" />
-                      <span className="relative z-10">จ่ายหน้าร้าน</span>
+                      <Banknote className="h-4 w-4" />
+                      <span>จ่ายหน้าร้าน</span>
                     </button>
                     <button
                       type="button"
@@ -1355,21 +1274,14 @@ export function BookingFlow() {
                         triggerHaptic('light');
                         setPaymentMethod('promptpay');
                       }}
-                      className={`relative flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border px-3 text-sm font-bold transition-colors ${
+                      className={`flex min-h-[48px] items-center justify-center gap-2 rounded-xl border px-3 text-sm font-bold transition-colors ${
                         paymentMethod === 'promptpay'
-                          ? 'border-[#1D4ED8] text-[#1D4ED8]'
-                          : 'border-slate-200 bg-[#F8FAFC] text-slate-600'
+                          ? 'border-[#111111] bg-[#111111] text-white'
+                          : 'border-neutral-200 bg-neutral-50 text-neutral-600'
                       }`}
                     >
-                      {paymentMethod === 'promptpay' && (
-                        <motion.span
-                          layoutId="booking-payment-pill"
-                          transition={SNAPPY_SPRING}
-                          className="absolute inset-0 rounded-[15px] bg-[#EFF6FF]"
-                        />
-                      )}
-                      <QrCode className="relative z-10 h-4 w-4" />
-                      <span className="relative z-10">สแกนจ่ายตอนนี้</span>
+                      <QrCode className="h-4 w-4" />
+                      <span>สแกนจ่ายตอนนี้</span>
                     </button>
                   </div>
 
@@ -1477,7 +1389,7 @@ export function BookingFlow() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-6 text-lg font-bold text-white shadow-md hover:bg-[#1E40AF] disabled:opacity-60"
+                className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-[#EA580C] px-6 text-lg font-bold text-white shadow-md hover:bg-[#C2410C] disabled:opacity-60"
               >
                 {submitting ? (
                   <Loader2 className="h-5 w-5 animate-spin" />
@@ -1504,16 +1416,16 @@ export function BookingFlow() {
 
       {/* Optional Shop Gallery (only shown if owner uploaded real photos, neatly below Step 1) */}
       {step === 1 && galleryItems.length > 0 && (
-        <section className="mt-6 rounded-3xl border border-slate-200 bg-white p-5">
+        <section className="mt-5 rounded-2xl border border-neutral-200 bg-white p-5">
           <div className="mb-3 flex items-center gap-2">
-            <Camera className="h-4 w-4 text-[#1D4ED8]" />
-            <h2 className="text-base font-bold text-[#0F172A]">ผลงานจริงจากทางร้าน</h2>
+            <Camera className="h-4 w-4 text-[#EA580C]" />
+            <h2 className="text-base font-bold text-[#111111]">ผลงานจริงจากทางร้าน</h2>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {galleryItems.slice(0, 4).map((item) => {
               const parsed = parseGalleryImages(item.image_data);
               return (
-                <div key={item.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-[#F8FAFC]">
+                <div key={item.id} className="overflow-hidden rounded-xl border border-neutral-200 bg-neutral-50">
                   {parsed.beforeUrl ? (
                     <BeforeAfterSlider
                       beforeUrl={parsed.beforeUrl}
@@ -1526,9 +1438,9 @@ export function BookingFlow() {
                     <img src={parsed.afterUrl} alt={item.title} className="h-40 w-full object-cover" />
                   )}
                   <div className="px-3 py-2.5">
-                    <p className="truncate text-xs font-bold text-[#0F172A]">{item.title}</p>
+                    <p className="truncate text-xs font-bold text-[#111111]">{item.title}</p>
                     {item.description && (
-                      <p className="mt-0.5 truncate text-[11px] text-slate-500">{item.description}</p>
+                      <p className="mt-0.5 truncate text-[11px] text-neutral-500">{item.description}</p>
                     )}
                   </div>
                 </div>
@@ -1542,45 +1454,33 @@ export function BookingFlow() {
       <AnimatePresence>
         {step === 2 && selectedServices.length > 0 && totalPrice !== null && (
           <motion.div
-            initial={{ y: 28, opacity: 0, scale: 0.96 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 28, opacity: 0, scale: 0.96 }}
-            transition={SNAPPY_SPRING}
-            className="gpu-layer fixed inset-x-3 bottom-[74px] z-30 rounded-2xl border border-slate-200/90 bg-white/95 px-3.5 py-2.5 shadow-xl backdrop-blur-md lg:hidden"
+            initial={{ y: 24, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 24, opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="gpu-layer fixed inset-x-3 bottom-[74px] z-30 rounded-2xl bg-[#111111] px-4 py-3 text-white shadow-xl lg:hidden"
           >
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-[11px] font-medium text-slate-500">
+                <p className="text-[11px] font-medium text-neutral-300">
                   เลือกแล้ว {selectedServices.length} บริการ • ~{totalDuration} นาที
                 </p>
-                <p className="text-base font-bold text-[#1D4ED8] tabular-nums">
+                <p className="text-lg font-extrabold text-[#F97316] tabular-nums">
                   ฿<AnimatedCounter value={totalPrice} format={formatCurrency} />
                 </p>
               </div>
-              <motion.button
+              <button
                 type="button"
-                data-motion="true"
-                whileTap={{ scale: 0.95 }}
                 onClick={() => goToStep(3)}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-5 text-sm font-bold text-white shadow-xs"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#EA580C] px-5 text-sm font-bold text-white hover:bg-[#C2410C]"
               >
                 <span>ไปเลือกเวลา</span>
                 <ArrowRight className="h-4 w-4" />
-              </motion.button>
+              </button>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
-
-      <BookingSpotlightTour
-        open={guideOpen}
-        onOpen={() => {
-          if (step !== 1) goToStep(1);
-          setGuideOpen(true);
-        }}
-        onClose={() => setGuideOpen(false)}
-        onWelcomeBubbleChange={setWelcomeBubbleVisible}
-      />
 
       <PriceFaqModal
         open={priceFaqOpen}

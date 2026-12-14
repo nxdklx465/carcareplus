@@ -44,7 +44,6 @@ import {
   type LoyaltySummary,
 } from '@/types/booking';
 import { useAuth } from '../AuthProvider';
-import { AnimatedCounter, SpecularSheen } from '../MotionPrimitives';
 import { usePwaInstall } from '../PwaManager';
 import { useShop } from '../ShopProvider';
 import { LoginRegisterView } from './LoginRegisterView';
@@ -67,13 +66,13 @@ function getMemberTier(completedCount: number): {
   if (completedCount >= 3) {
     return {
       label: 'SILVER MEMBER',
-      badgeClass: 'bg-blue-400/20 text-blue-200 border-blue-400/40',
+      badgeClass: 'bg-[#F97316]/20 text-orange-200 border-[#F97316]/40',
       nextLabel: `อีก ${8 - completedCount} ครั้งอัปเกรดเป็น Gold VIP`,
     };
   }
   return {
     label: 'CARCARE MEMBER',
-    badgeClass: 'bg-white/10 text-slate-200 border-white/20',
+    badgeClass: 'bg-white/10 text-neutral-200 border-white/20',
     nextLabel: `อีก ${Math.max(1, 3 - completedCount)} ครั้งอัปเกรดเป็น Silver`,
   };
 }
@@ -139,8 +138,8 @@ export function AccountHub() {
 
   if (loading) {
     return (
-      <div className="mx-auto flex max-w-2xl items-center justify-center px-4 py-16 text-sm text-slate-500">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#1D4ED8]" />
+      <div className="mx-auto flex max-w-2xl items-center justify-center px-4 py-16 text-sm text-neutral-500">
+        <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#EA580C]" />
         กำลังโหลดข้อมูลสมาชิก...
       </div>
     );
@@ -266,27 +265,12 @@ export function AccountHub() {
   return (
     <div className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:py-8">
       {/* Digital Member Card */}
-      <motion.section
-        initial={{ opacity: 0, y: 14 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-        className="relative overflow-hidden rounded-3xl bg-[#0F172A] p-6 text-white shadow-lg"
-      >
-        <SpecularSheen />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-[#1D4ED8]/25 blur-2xl"
-        />
-
-        <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
+      <section className="overflow-hidden rounded-2xl bg-[#111111] p-5 text-white shadow-sm sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <motion.div
-              whileHover={{ scale: 1.05 }}
-              className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/20 text-xl font-bold text-white shadow-sm"
-              style={{ backgroundColor: member.avatar_color || '#1D4ED8' }}
-            >
+            <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-xl bg-[#EA580C] text-xl font-bold text-white">
               {initial}
-            </motion.div>
+            </div>
             <div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <span
@@ -305,7 +289,7 @@ export function AccountHub() {
               <h1 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">
                 {member.full_name}
               </h1>
-              <p className="text-xs text-slate-300 tabular-nums">
+              <p className="text-xs text-neutral-400 tabular-nums">
                 {formatPhoneDisplay(member.phone)}
                 {member.email ? ` • ${member.email}` : ''}
               </p>
@@ -324,34 +308,11 @@ export function AccountHub() {
             <span>ออกจากระบบ</span>
           </button>
         </div>
-
-        {/* Mini Loyalty Progress inside Card */}
-        {loyalty && shop.loyalty_enabled && (
-          <div className="relative z-10 mt-5 rounded-2xl border border-white/10 bg-white/5 p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="flex items-center gap-1.5 font-semibold text-blue-200">
-                <Award className="h-4 w-4" />
-                แต้มสะสมรอบนี้: <AnimatedCounter value={loyalty.currentStamps} /> / {loyalty.target} แต้ม
-              </span>
-              <span className="text-slate-300">{tier.nextLabel}</span>
-            </div>
-            <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-white/10">
-              <motion.div
-                initial={{ width: 0 }}
-                animate={{
-                  width: `${Math.min(100, Math.round((loyalty.currentStamps / Math.max(1, loyalty.target)) * 100))}%`,
-                }}
-                transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-                className="h-full rounded-full bg-[#3B82F6]"
-              />
-            </div>
-          </div>
-        )}
-      </motion.section>
+      </section>
 
       {/* Unverified Email OTP Banner */}
       {!member.email_verified && (
-        <div className="rounded-3xl border border-amber-200 bg-amber-50/90 p-5">
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/90 p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-base font-bold text-amber-950">
@@ -375,9 +336,9 @@ export function AccountHub() {
                   void handleSendDeferredOtp();
                 }
               }}
-              className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-amber-600 px-5 py-2.5 text-base font-bold text-white transition-colors hover:bg-amber-700 disabled:opacity-60"
+              className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-amber-700 disabled:opacity-60"
             >
-              {sendingOtp ? <Loader2 className="h-5 w-5 animate-spin" /> : <MailCheck className="h-5 w-5" />}
+              {sendingOtp ? <Loader2 className="h-4 w-4 animate-spin" /> : <MailCheck className="h-4 w-4" />}
               <span>
                 {!member.email
                   ? 'ไปเพิ่มอีเมล'
@@ -395,9 +356,9 @@ export function AccountHub() {
                   type="button"
                   disabled={sendingOtp}
                   onClick={() => void handleSendDeferredOtp()}
-                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 py-3 text-base font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#C2410C] disabled:opacity-60"
                 >
-                  {sendingOtp ? <Loader2 className="h-5 w-5 animate-spin" /> : <MailCheck className="h-5 w-5" />}
+                  {sendingOtp ? <Loader2 className="h-4 w-4 animate-spin" /> : <MailCheck className="h-4 w-4" />}
                   <span>ส่งรหัส OTP ไปยัง {member.email}</span>
                 </button>
               ) : (
@@ -410,15 +371,15 @@ export function AccountHub() {
                     <button
                       type="submit"
                       disabled={verifyingOtp || otpCode.trim().length < 6}
-                      className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-2.5 text-base font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+                      className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
                     >
-                      {verifyingOtp ? <Loader2 className="h-5 w-5 animate-spin" /> : <Check className="h-5 w-5" />}
+                      {verifyingOtp ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
                       <span>ยืนยันรหัส OTP</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setOtpPanelOpen(false)}
-                      className="min-h-[48px] rounded-2xl border border-amber-300 bg-white px-4 text-base font-semibold text-amber-900 hover:bg-amber-100"
+                      className="min-h-[46px] rounded-xl border border-amber-300 bg-white px-4 text-sm font-semibold text-amber-900 hover:bg-amber-100"
                     >
                       ปิด
                     </button>
@@ -434,35 +395,35 @@ export function AccountHub() {
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
         <Link
           href="/"
-          className="flex min-h-[54px] items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-4 py-3 text-sm font-bold text-white shadow-sm transition-all hover:bg-[#1E40AF] active:scale-[0.98]"
+          className="flex min-h-[50px] items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[#C2410C]"
         >
           <CalendarCheck2 className="h-4 w-4" />
           <span>จองคิวล้างรถเลย</span>
         </Link>
         <Link
           href={`/status?phone=${encodeURIComponent(member.phone)}`}
-          className="flex min-h-[54px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-[#0F172A] transition-all hover:border-[#1D4ED8] hover:text-[#1D4ED8] active:scale-[0.98]"
+          className="flex min-h-[50px] items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-white px-4 py-2.5 text-sm font-bold text-[#111111] transition-colors hover:border-[#111111]"
         >
-          <SearchCheck className="h-4 w-4 text-[#1D4ED8]" />
+          <SearchCheck className="h-4 w-4 text-[#EA580C]" />
           <span>เช็กสถานะคิวสด</span>
         </Link>
         {!isStandalone && (
           <button
             type="button"
             onClick={() => void triggerInstall()}
-            className="col-span-2 flex min-h-[54px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-[#0F172A] transition-all hover:border-[#1D4ED8] hover:text-[#1D4ED8] active:scale-[0.98] sm:col-span-1"
+            className="col-span-2 flex min-h-[50px] items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-white px-4 py-2.5 text-sm font-bold text-[#111111] transition-colors hover:border-[#111111] sm:col-span-1"
           >
-            <Download className="h-4 w-4 text-[#1D4ED8]" />
+            <Download className="h-4 w-4 text-[#EA580C]" />
             <span>ติดตั้งแอปลงมือถือ</span>
           </button>
         )}
       </div>
 
-      {/* Animated Sub-Tab Bar */}
-      <div className="relative grid grid-cols-3 rounded-2xl border border-slate-200 bg-white p-1.5">
+      {/* Sub-Tab Bar */}
+      <div className="relative grid grid-cols-3 rounded-xl border border-neutral-200 bg-white p-1">
         {(
           [
-            { id: 'garage', label: `โรงรถ (${vehicles.length})`, icon: CarFront },
+            { id: 'garage', label: `รถของฉัน (${vehicles.length})`, icon: CarFront },
             { id: 'history', label: `ประวัติ (${bookings.length})`, icon: History },
             { id: 'profile', label: 'ตั้งค่าบัญชี', icon: Settings },
           ] as const
@@ -478,14 +439,14 @@ export function AccountHub() {
                 setNoticeMsg(null);
                 setErrorMsg(null);
               }}
-              className={`relative z-10 flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition-colors sm:text-sm ${active ? 'text-white' : 'text-slate-600 hover:text-[#0F172A]'
+              className={`relative z-10 flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold transition-colors sm:text-sm ${active ? 'text-white' : 'text-neutral-600 hover:text-[#111111]'
                 }`}
             >
               {active && (
                 <motion.span
                   layoutId="account-tab-pill"
                   transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                  className="absolute inset-0 -z-10 rounded-xl bg-[#0F172A]"
+                  className="absolute inset-0 -z-10 rounded-lg bg-[#111111]"
                 />
               )}
               <Icon className="h-4 w-4 shrink-0" />
@@ -502,7 +463,7 @@ export function AccountHub() {
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800"
+            className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800"
           >
             <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
             <span>{noticeMsg}</span>
@@ -514,7 +475,7 @@ export function AccountHub() {
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800"
+            className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800"
           >
             <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
             <span>{errorMsg}</span>
@@ -524,25 +485,20 @@ export function AccountHub() {
 
       {/* TAB 1: CLOUD GARAGE */}
       {activeTab === 'garage' && (
-        <motion.section
-          key="tab-garage"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="space-y-4"
-        >
+        <section className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-lg font-bold text-[#0F172A]">โรงรถส่วนตัวของฉัน</h2>
-              <p className="text-xs text-slate-500">
-                รถที่บันทึกไว้จะถูกเลือกอัตโนมัติในหน้าจองคิว และซิงก์ข้ามทุกอุปกรณ์
+              <h2 className="text-lg font-bold text-[#111111]">รถที่บันทึกไว้</h2>
+              <p className="text-xs text-neutral-500">
+                รถที่บันทึกไว้จะถูกเลือกอัตโนมัติในหน้าจองคิว
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowAddCar((v) => !v)}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1E40AF] active:scale-95"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#111111] px-3.5 py-2 text-xs font-bold text-white hover:bg-neutral-800"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-4 w-4 text-[#F97316]" />
               <span>เพิ่มรถใหม่</span>
             </button>
           </div>
@@ -554,18 +510,18 @@ export function AccountHub() {
                 animate={{ opacity: 1, height: 'auto' }}
                 exit={{ opacity: 0, height: 0 }}
                 onSubmit={handleAddVehicle}
-                className="overflow-hidden rounded-2xl border border-blue-200 bg-white p-5 shadow-sm"
+                className="overflow-hidden rounded-2xl border border-neutral-300 bg-white p-5 shadow-xs"
               >
-                <h3 className="text-base font-bold text-[#0F172A]">เพิ่มข้อมูลรถคันใหม่</h3>
+                <h3 className="text-base font-bold text-[#111111]">เพิ่มข้อมูลรถคันใหม่</h3>
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   {CAR_TYPES.map((ct) => (
                     <button
                       key={ct.id}
                       type="button"
                       onClick={() => setNewCarType(ct.id)}
-                      className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${newCarType === ct.id
-                        ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
-                        : 'border-slate-200 bg-[#F8FAFC] text-slate-700'
+                      className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${newCarType === ct.id
+                        ? 'border-[#111111] bg-[#111111] text-white'
+                        : 'border-neutral-200 bg-[#FAFAF9] text-neutral-700'
                         }`}
                     >
                       {ct.label}
@@ -578,28 +534,28 @@ export function AccountHub() {
                     value={newLabel}
                     onChange={(e) => setNewLabel(e.target.value)}
                     placeholder="ชื่อเรียก (เช่น รถทำงาน)"
-                    className="min-h-[46px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm outline-none focus:border-[#1D4ED8] focus:bg-white"
+                    className="min-h-[44px] rounded-xl border border-neutral-300 bg-[#FAFAF9] px-3.5 text-sm outline-none focus:border-[#111111] focus:bg-white"
                   />
                   <input
                     type="text"
                     value={newCarModel}
                     onChange={(e) => setNewCarModel(e.target.value)}
                     placeholder="ยี่ห้อ / รุ่น / สี *"
-                    className="min-h-[46px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm outline-none focus:border-[#1D4ED8] focus:bg-white"
+                    className="min-h-[44px] rounded-xl border border-neutral-300 bg-[#FAFAF9] px-3.5 text-sm outline-none focus:border-[#111111] focus:bg-white"
                   />
                   <input
                     type="text"
                     value={newLicensePlate}
                     onChange={(e) => setNewLicensePlate(e.target.value)}
                     placeholder="ทะเบียนรถ (เช่น กข 1234)"
-                    className="min-h-[46px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm outline-none focus:border-[#1D4ED8] focus:bg-white"
+                    className="min-h-[44px] rounded-xl border border-neutral-300 bg-[#FAFAF9] px-3.5 text-sm outline-none focus:border-[#111111] focus:bg-white"
                   />
                 </div>
                 <div className="mt-4 flex gap-2">
                   <button
                     type="submit"
                     disabled={savingCar}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#1D4ED8] px-4 py-2 text-sm font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#EA580C] px-4 py-2 text-sm font-bold text-white hover:bg-[#C2410C] disabled:opacity-60"
                   >
                     {savingCar ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
                     <span>บันทึกรถคันนี้</span>
@@ -607,7 +563,7 @@ export function AccountHub() {
                   <button
                     type="button"
                     onClick={() => setShowAddCar(false)}
-                    className="min-h-[44px] rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+                    className="min-h-[44px] rounded-xl border border-neutral-200 px-4 py-2 text-sm font-semibold text-neutral-600 hover:bg-neutral-50"
                   >
                     ยกเลิก
                   </button>
@@ -617,62 +573,59 @@ export function AccountHub() {
           </AnimatePresence>
 
           {vehicles.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
-              <CarFront className="mx-auto h-10 w-10 text-slate-300" />
-              <p className="mt-2 text-base font-bold text-[#0F172A]">ยังไม่มีรถในโรงรถของคุณ</p>
-              <p className="mt-1 text-xs text-slate-500">
-                กดปุ่ม &quot;เพิ่มรถใหม่&quot; ด้านบนเพื่อให้การจองครั้งต่อไปเสร็จไวใน 1 คลิก
+            <div className="rounded-2xl border border-dashed border-neutral-300 bg-white p-8 text-center">
+              <CarFront className="mx-auto h-10 w-10 text-neutral-300" />
+              <p className="mt-2 text-base font-bold text-[#111111]">ยังไม่มีรถที่บันทึกไว้</p>
+              <p className="mt-1 text-xs text-neutral-500">
+                กดปุ่ม &quot;เพิ่มรถใหม่&quot; ด้านบนเพื่อให้การจองครั้งต่อไปเสร็จไวขึ้น
               </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {vehicles.map((v) => (
-                <motion.div
+                <div
                   key={v.id}
-                  layout
-                  initial={{ opacity: 0, scale: 0.97 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  className={`flex flex-col justify-between rounded-2xl border bg-white p-4 transition-all ${v.is_default ? 'border-[#1D4ED8] ring-1 ring-[#1D4ED8]/15' : 'border-slate-200'
+                  className={`flex flex-col justify-between rounded-2xl border bg-white p-4 ${v.is_default ? 'border-[#111111]' : 'border-neutral-200'
                     }`}
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EFF6FF] text-[#1D4ED8]">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF7ED] text-[#EA580C]">
                           <CarFront className="h-5 w-5" />
                         </span>
                         <div>
-                          <p className="text-sm font-bold text-[#0F172A]">
+                          <p className="text-sm font-bold text-[#111111]">
                             {v.car_model || v.label || CAR_TYPE_LABELS[v.car_type]}
                           </p>
-                          <p className="text-xs text-slate-500">
+                          <p className="text-xs text-neutral-500">
                             {CAR_TYPE_LABELS[v.car_type]}
                             {v.license_plate ? ` • ${v.license_plate}` : ''}
                           </p>
                         </div>
                       </div>
                       {v.is_default && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-bold text-[#1D4ED8]">
-                          <Star className="h-3 w-3 fill-[#1D4ED8]" />
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#111111] px-2.5 py-0.5 text-[11px] font-bold text-white">
+                          <Star className="h-3 w-3 fill-[#F97316] text-[#F97316]" />
                           คันหลัก
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-neutral-100 pt-3">
                     <Link
                       href={`/?vehicleId=${encodeURIComponent(v.id)}`}
-                      className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1 rounded-xl bg-[#0F172A] px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
+                      className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1 rounded-xl bg-[#111111] px-3 py-1.5 text-xs font-bold text-white hover:bg-neutral-800"
                     >
-                      <CalendarCheck2 className="h-3.5 w-3.5" />
+                      <CalendarCheck2 className="h-3.5 w-3.5 text-[#F97316]" />
                       <span>จองคิวด้วยคันนี้</span>
                     </Link>
                     {!v.is_default && (
                       <button
                         type="button"
                         onClick={() => void handleSetDefault(v.id)}
-                        className="min-h-[38px] rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                        className="min-h-[38px] rounded-xl border border-neutral-200 px-2.5 py-1.5 text-xs font-semibold text-neutral-600 hover:bg-neutral-50"
                       >
                         ตั้งหลัก
                       </button>
@@ -686,65 +639,25 @@ export function AccountHub() {
                       <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
-                </motion.div>
+                </div>
               ))}
             </div>
           )}
-        </motion.section>
+        </section>
       )}
 
-      {/* TAB 2: HISTORY & LOYALTY */}
+      {/* TAB 2: HISTORY */}
       {activeTab === 'history' && (
-        <motion.section
-          key="tab-history"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="space-y-4"
-        >
-          {loyalty && shop.loyalty_enabled && Boolean(0) && (
-            <div className="rounded-2xl border border-blue-200 bg-white p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-base font-bold text-[#0F172A]">
-                  <Award className="h-5 w-5 text-[#1D4ED8]" />
-                  <span>บัตรสะสมแต้มสมาชิก ({loyalty.currentStamps}/{loyalty.target})</span>
-                </h2>
-                {loyalty.freeWashesEarned > 0 && (
-                  <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
-                    รับสิทธิ์ฟรีสะสม {loyalty.freeWashesEarned} ครั้ง
-                  </span>
-                )}
-              </div>
-              <div className="mt-4 grid grid-cols-5 gap-2 sm:grid-cols-10">
-                {Array.from({ length: loyalty.target }, (_, idx) => {
-                  const filled = idx < loyalty.currentStamps;
-                  return (
-                    <motion.div
-                      key={idx}
-                      initial={{ scale: 0.85, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      transition={{ delay: idx * 0.03 }}
-                      className={`flex h-10 items-center justify-center rounded-xl border text-xs font-bold tabular-nums ${filled
-                        ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
-                        : 'border-dashed border-slate-300 bg-[#F8FAFC] text-slate-400'
-                        }`}
-                    >
-                      {filled ? <Check className="h-4 w-4" /> : idx + 1}
-                    </motion.div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
+        <section className="space-y-4">
           {loadingData ? (
-            <div className="flex items-center justify-center rounded-2xl border border-slate-200 bg-white py-12 text-sm text-slate-500">
-              <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#1D4ED8]" />
+            <div className="flex items-center justify-center rounded-2xl border border-neutral-200 bg-white py-12 text-sm text-neutral-500">
+              <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#EA580C]" />
               กำลังโหลดประวัติการจอง...
             </div>
           ) : bookings.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
-              <p className="text-base font-bold text-[#0F172A]">ยังไม่มีประวัติการจอง</p>
-              <p className="mt-1 text-xs text-slate-500">
+            <div className="rounded-2xl border border-neutral-200 bg-white p-8 text-center">
+              <p className="text-base font-bold text-[#111111]">ยังไม่มีประวัติการจอง</p>
+              <p className="mt-1 text-xs text-neutral-500">
                 เมื่อจองคิวด้วยเบอร์สมาชิก รายการทั้งหมดจะมาแสดงที่นี่อัตโนมัติ
               </p>
             </div>
@@ -756,14 +669,14 @@ export function AccountHub() {
                   <Link
                     key={b.id}
                     href={`/status?code=${encodeURIComponent(b.booking_code)}`}
-                    className="block rounded-2xl border border-slate-200 bg-white p-4 transition-all hover:border-[#1D4ED8] hover:shadow-sm"
+                    className="block rounded-2xl border border-neutral-200 bg-white p-4 transition-colors hover:border-[#111111]"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                        <span className="text-xs font-semibold text-neutral-500 tabular-nums">
                           {b.booking_code} • {formatThaiDate(b.booking_date, 'short')}
                         </span>
-                        <h3 className="mt-0.5 text-base font-bold text-[#0F172A]">{b.service_name}</h3>
+                        <h3 className="mt-0.5 text-base font-bold text-[#111111]">{b.service_name}</h3>
                       </div>
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${meta.badgeClass}`}
@@ -772,17 +685,17 @@ export function AccountHub() {
                         {meta.label}
                       </span>
                     </div>
-                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-600">
                       <span className="inline-flex items-center gap-2">
-                        <Clock className="h-3.5 w-3.5 text-slate-400" />
+                        <Clock className="h-3.5 w-3.5 text-neutral-400" />
                         {b.time_slot} น. • {CAR_TYPE_LABELS[b.car_type]}
                         {b.bay_number ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-[#0F172A] px-2 py-0.5 font-bold text-white">
-                            <Wrench className="h-3 w-3 text-blue-300" /> ช่อง {b.bay_number}
+                          <span className="inline-flex items-center gap-1 rounded-md bg-[#111111] px-2 py-0.5 font-bold text-white">
+                            <Wrench className="h-3 w-3 text-[#F97316]" /> ช่อง {b.bay_number}
                           </span>
                         ) : null}
                       </span>
-                      <span className="font-bold text-[#1D4ED8] tabular-nums">
+                      <span className="font-bold text-[#EA580C] tabular-nums">
                         ฿{formatCurrency(b.total_price)}
                       </span>
                     </div>
@@ -791,54 +704,51 @@ export function AccountHub() {
               })}
             </div>
           )}
-        </motion.section>
+        </section>
       )}
 
       {/* TAB 3: PROFILE SETTINGS */}
       {activeTab === 'profile' && (
-        <motion.form
-          key="tab-profile"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
+        <form
           onSubmit={handleSaveProfile}
-          className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6"
+          className="space-y-4 rounded-2xl border border-neutral-200 bg-white p-5 sm:p-6"
         >
-          <h2 className="text-lg font-bold text-[#0F172A]">แก้ไขข้อมูลส่วนตัว</h2>
+          <h2 className="text-lg font-bold text-[#111111]">แก้ไขข้อมูลส่วนตัว</h2>
 
           <div>
-            <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">เบอร์โทรศัพท์ (รหัสสมาชิก)</label>
+            <label className="mb-1.5 block text-sm font-bold text-[#111111]">เบอร์โทรศัพท์ (รหัสสมาชิก)</label>
             <input
               type="text"
               disabled
               value={formatPhoneDisplay(member.phone)}
-              className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-slate-100 px-4 text-base text-slate-500 tabular-nums"
+              className="min-h-[48px] w-full rounded-xl border border-neutral-200 bg-neutral-100 px-4 text-base text-neutral-500 tabular-nums"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">ชื่อ-นามสกุล</label>
+            <label className="mb-1.5 block text-sm font-bold text-[#111111]">ชื่อ-นามสกุล</label>
             <input
               type="text"
               required
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
-              className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+              className="min-h-[48px] w-full rounded-xl border border-neutral-300 bg-[#FAFAF9] px-4 text-base text-[#111111] outline-none focus:border-[#111111] focus:bg-white"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">อีเมล (ไม่บังคับ)</label>
+            <label className="mb-1.5 block text-sm font-bold text-[#111111]">อีเมล (ไม่บังคับ)</label>
             <input
               type="email"
               value={editEmail}
               onChange={(e) => setEditEmail(e.target.value)}
               placeholder="name@email.com"
-              className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+              className="min-h-[48px] w-full rounded-xl border border-neutral-300 bg-[#FAFAF9] px-4 text-base text-[#111111] outline-none focus:border-[#111111] focus:bg-white"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+            <label className="mb-1.5 block text-sm font-bold text-[#111111]">
               เปลี่ยนรหัสผ่านใหม่ (เว้นว่างหากไม่เปลี่ยน)
             </label>
             <input
@@ -846,19 +756,19 @@ export function AccountHub() {
               value={editPassword}
               onChange={(e) => setEditPassword(e.target.value)}
               placeholder="กรอกรหัสผ่านใหม่ (อย่างน้อย 4 ตัว)"
-              className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+              className="min-h-[48px] w-full rounded-xl border border-neutral-300 bg-[#FAFAF9] px-4 text-base text-[#111111] outline-none focus:border-[#111111] focus:bg-white"
             />
           </div>
 
           <button
             type="submit"
             disabled={savingProfile}
-            className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-6 py-3 text-base font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+            className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-6 py-3 text-base font-bold text-white hover:bg-[#C2410C] disabled:opacity-60"
           >
             {savingProfile ? <Loader2 className="h-5 w-5 animate-spin" /> : <Check className="h-5 w-5" />}
             <span>บันทึกการเปลี่ยนแปลง</span>
           </button>
-        </motion.form>
+        </form>
       )}
     </div>
   );

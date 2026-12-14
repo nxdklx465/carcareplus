@@ -2,31 +2,25 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { BadgeCheck, CarFront, ExternalLink, MapPin, Quote, Sparkles, Star } from 'lucide-react';
+import { BadgeCheck, CarFront, Droplets, ExternalLink, MapPin, Quote, Star } from 'lucide-react';
 import { listBookingReviews } from '@/lib/client-store';
 import { formatThaiDate } from '@/lib/date-utils';
 import type { BookingReview } from '@/types/booking';
-import {
-  AnimatedCounter,
-  SNAPPY_SPRING,
-  SpecularSheen,
-  STAGGER_CONTAINER,
-  STAGGER_ITEM,
-} from './MotionPrimitives';
+import { AnimatedCounter } from './MotionPrimitives';
 import { useShop } from './ShopProvider';
 
-const AVATAR_GRADIENTS = [
-  'from-blue-600 to-indigo-600',
-  'from-emerald-500 to-teal-600',
-  'from-amber-500 to-orange-600',
-  'from-violet-600 to-purple-600',
-  'from-sky-500 to-blue-600',
+const AVATAR_TONES = [
+  'bg-[#111111]',
+  'bg-neutral-700',
+  'bg-[#EA580C]',
+  'bg-neutral-800',
+  'bg-amber-700',
 ];
 
-function getAvatarGradient(name: string): string {
+function getAvatarTone(name: string): string {
   let sum = 0;
   for (let i = 0; i < name.length; i += 1) sum += name.charCodeAt(i);
-  return AVATAR_GRADIENTS[sum % AVATAR_GRADIENTS.length];
+  return AVATAR_TONES[sum % AVATAR_TONES.length];
 }
 
 function getInitial(name: string): string {
@@ -78,67 +72,57 @@ export function CustomerReviewsShowcase() {
 
   return (
     <section className="mx-auto max-w-2xl px-4 pb-12">
-      <div className="overflow-hidden rounded-3xl border border-slate-200/90 bg-white shadow-sm">
-        {/* Studio-Grade Dark Header with Rating Summary & Breakdown Bars */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-[#0F172A] via-[#13203B] to-[#1E3A8A] p-5 text-white sm:p-6">
-          <SpecularSheen />
-          <div className="relative z-10 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-            {/* Left: Big Score + Glowing Stars */}
+      <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xs">
+        {/* Matte Carbon Header with Rating Summary */}
+        <div className="bg-[#111111] p-5 text-white sm:p-6">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-bold text-blue-200 backdrop-blur-xs">
-                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              <p className="text-xs font-bold tracking-wide text-[#F97316]">
                 รีวิวจริงจากลูกค้าที่ใช้บริการ
-              </span>
+              </p>
 
-              <div className="mt-3 flex items-end gap-3">
-                <span className="text-5xl font-bold leading-none tracking-tight tabular-nums">
+              <div className="mt-2.5 flex items-end gap-3">
+                <span className="text-4xl font-bold leading-none tracking-tight tabular-nums sm:text-5xl">
                   <AnimatedCounter value={stats.avg} decimals={1} />
                 </span>
                 <div className="pb-1">
                   <div className="flex items-center gap-0.5">
-                    {[1, 2, 3, 4, 5].map((s, idx) => (
-                      <motion.span
+                    {[1, 2, 3, 4, 5].map((s) => (
+                      <Star
                         key={s}
-                        initial={{ scale: 0.4, opacity: 0, rotate: -18 }}
-                        whileInView={{ scale: 1, opacity: 1, rotate: 0 }}
-                        viewport={{ once: true }}
-                        transition={{ ...SNAPPY_SPRING, delay: 0.05 * idx }}
-                      >
-                        <Star
-                          className={`h-4 w-4 ${
-                            s <= Math.round(stats.avg)
-                              ? 'fill-amber-400 text-amber-400 drop-shadow-[0_0_6px_rgba(251,191,36,0.6)]'
-                              : 'text-slate-600'
-                          }`}
-                        />
-                      </motion.span>
+                        className={`h-4 w-4 ${
+                          s <= Math.round(stats.avg)
+                            ? 'fill-[#F97316] text-[#F97316]'
+                            : 'text-neutral-700'
+                        }`}
+                      />
                     ))}
                   </div>
-                  <p className="mt-1 text-xs font-semibold text-blue-100">
+                  <p className="mt-1 text-xs font-medium text-neutral-400">
                     จากทั้งหมด {stats.total} รีวิวที่ยืนยันแล้ว
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Right: 5-Star Breakdown Bars */}
+            {/* 5-Star Breakdown Bars */}
             <div className="w-full space-y-1.5 sm:w-52">
               {stats.counts.map((row) => (
                 <div key={row.star} className="flex items-center gap-2 text-[11px]">
-                  <span className="w-5 text-right font-bold text-white tabular-nums">
+                  <span className="w-5 text-right font-bold text-neutral-200 tabular-nums">
                     {row.star}★
                   </span>
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/15">
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10">
                     <motion.div
                       initial={{ scaleX: 0 }}
                       whileInView={{ scaleX: row.pct / 100 }}
                       viewport={{ once: true }}
-                      transition={{ type: 'spring', stiffness: 320, damping: 28, mass: 0.65 }}
+                      transition={{ duration: 0.4, ease: 'easeOut' }}
                       style={{ transformOrigin: 'left center' }}
-                      className="h-full w-full rounded-full bg-gradient-to-r from-amber-400 to-yellow-300"
+                      className="h-full w-full rounded-full bg-[#F97316]"
                     />
                   </div>
-                  <span className="w-7 text-right font-semibold text-blue-100 tabular-nums">
+                  <span className="w-7 text-right font-medium text-neutral-400 tabular-nums">
                     {row.count}
                   </span>
                 </div>
@@ -147,19 +131,15 @@ export function CustomerReviewsShowcase() {
           </div>
         </div>
 
-        {/* Review Cards: Full-width when 1 review, snap carousel / balanced grid when multiple */}
+        {/* Review Cards */}
         <div className="p-4 sm:p-5">
-          <motion.div
-            variants={STAGGER_CONTAINER}
-            initial="hidden"
-            whileInView="show"
-            viewport={{ once: true, amount: 0.1 }}
+          <div
             className={
               displayed.length === 1
-                ? 'grid grid-cols-1 gap-3.5'
+                ? 'grid grid-cols-1 gap-3'
                 : displayed.length >= 3 && !showAll
                   ? 'flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0'
-                  : 'grid grid-cols-1 gap-3.5 sm:grid-cols-2'
+                  : 'grid grid-cols-1 gap-3 sm:grid-cols-2'
             }
           >
             {displayed.map((rev, idx) => {
@@ -168,90 +148,84 @@ export function CustomerReviewsShowcase() {
                 displayed.length % 2 === 1 &&
                 idx === displayed.length - 1;
               return (
-                <motion.article
+                <article
                   key={rev.id}
-                  variants={STAGGER_ITEM}
-                  whileHover={{ y: -4, scale: 1.01 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 22 }}
-                  className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-b from-white to-[#F8FAFC] p-4 shadow-xs transition-shadow hover:border-blue-200 hover:shadow-md ${
+                  className={`relative flex flex-col justify-between rounded-2xl border border-neutral-200 bg-[#FAFAF9] p-4 ${
                     displayed.length >= 3 && !showAll
                       ? 'w-[86%] shrink-0 snap-center sm:w-auto'
                       : 'w-full'
                   } ${isOddLastCard ? 'sm:col-span-2' : ''}`}
                 >
-                <Quote className="pointer-events-none absolute right-3.5 top-3.5 h-8 w-8 text-blue-100/80 transition-colors group-hover:text-blue-200/80" />
+                  <Quote className="pointer-events-none absolute right-3.5 top-3.5 h-7 w-7 text-neutral-200" />
 
-                <div>
-                  {/* Reviewer Profile Row */}
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br text-sm font-bold text-white shadow-xs ${getAvatarGradient(rev.customer_name)}`}
-                    >
-                      {getInitial(rev.customer_name)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1">
-                        <p className="truncate text-sm font-bold text-[#0F172A]">
-                          {rev.customer_name}
-                        </p>
-                        <BadgeCheck className="h-4 w-4 shrink-0 text-emerald-500" />
-                      </div>
-                      <div className="mt-0.5 flex items-center gap-1.5">
-                        <div className="flex items-center gap-0.5">
-                          {[1, 2, 3, 4, 5].map((s) => (
-                            <Star
-                              key={s}
-                              className={`h-3.5 w-3.5 ${
-                                s <= rev.rating
-                                  ? 'fill-amber-400 text-amber-400'
-                                  : 'text-slate-200'
-                              }`}
-                            />
-                          ))}
+                  <div>
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white ${getAvatarTone(rev.customer_name)}`}
+                      >
+                        {getInitial(rev.customer_name)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1">
+                          <p className="truncate text-sm font-bold text-[#111111]">
+                            {rev.customer_name}
+                          </p>
+                          <BadgeCheck className="h-4 w-4 shrink-0 text-emerald-600" />
                         </div>
-                        <span className="text-[11px] font-semibold text-slate-600">
-                          • {formatReviewTime(rev.created_at)}
-                        </span>
+                        <div className="mt-0.5 flex items-center gap-1.5">
+                          <div className="flex items-center gap-0.5">
+                            {[1, 2, 3, 4, 5].map((s) => (
+                              <Star
+                                key={s}
+                                className={`h-3.5 w-3.5 ${
+                                  s <= rev.rating
+                                    ? 'fill-[#EA580C] text-[#EA580C]'
+                                    : 'text-neutral-200'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          <span className="text-[11px] font-medium text-neutral-500">
+                            • {formatReviewTime(rev.created_at)}
+                          </span>
+                        </div>
                       </div>
                     </div>
+
+                    {rev.comment ? (
+                      <p className="mt-3 text-sm leading-relaxed text-neutral-700">
+                        “{rev.comment}”
+                      </p>
+                    ) : (
+                      <p className="mt-3 text-sm text-neutral-600">
+                        ให้คะแนนความพึงพอใจ {rev.rating} ดาว
+                      </p>
+                    )}
                   </div>
 
-                  {/* Comment */}
-                  {rev.comment ? (
-                    <p className="mt-3 text-sm leading-relaxed text-slate-700">
-                      “{rev.comment}”
-                    </p>
-                  ) : (
-                    <p className="mt-3 text-sm font-medium text-slate-600">
-                      ให้คะแนนความพึงพอใจ {rev.rating} ดาว
-                    </p>
-                  )}
-                </div>
-
-                {/* Service & Car Tag Footer */}
-                <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5">
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8]">
-                    <Sparkles className="h-3 w-3" />
-                    <span className="max-w-[180px] truncate">{rev.service_name}</span>
-                  </span>
-                  {rev.car_model && (
-                    <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600">
-                      <CarFront className="h-3 w-3 text-slate-400" />
-                      <span className="max-w-[120px] truncate">{rev.car_model}</span>
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-neutral-200/70 pt-2.5">
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-[#FFF7ED] px-2 py-0.5 text-[11px] font-bold text-[#C2410C]">
+                      <Droplets className="h-3 w-3" />
+                      <span className="max-w-[180px] truncate">{rev.service_name}</span>
                     </span>
-                  )}
-                </div>
-              </motion.article>
+                    {rev.car_model && (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600">
+                        <CarFront className="h-3 w-3 text-neutral-400" />
+                        <span className="max-w-[120px] truncate">{rev.car_model}</span>
+                      </span>
+                    )}
+                  </div>
+                </article>
               );
             })}
-          </motion.div>
+          </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             {reviews.length > 4 && (
               <button
                 type="button"
                 onClick={() => setShowAll((v) => !v)}
-                className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-xs font-bold text-[#0F172A] hover:bg-slate-100"
+                className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-neutral-300 bg-white px-4 text-xs font-bold text-[#111111] hover:bg-neutral-50"
               >
                 {showAll ? 'ย่อรายการรีวิว' : `ดูรีวิวทั้งหมด (${reviews.length} รีวิว)`}
               </button>
@@ -261,11 +235,11 @@ export function CustomerReviewsShowcase() {
                 href={shop.google_maps_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-[#EFF6FF] px-4 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
+                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-100 px-4 text-xs font-bold text-[#111111] hover:bg-neutral-200"
               >
-                <MapPin className="h-3.5 w-3.5 text-rose-500" />
-                <span>ให้ 5 ดาว / ดูรีวิวบน Google Maps</span>
-                <ExternalLink className="h-3 w-3" />
+                <MapPin className="h-3.5 w-3.5 text-[#EA580C]" />
+                <span>ดูรีวิวบน Google Maps</span>
+                <ExternalLink className="h-3 w-3 text-neutral-500" />
               </a>
             )}
           </div>

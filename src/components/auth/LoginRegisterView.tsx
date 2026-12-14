@@ -19,7 +19,6 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
-  Sparkles,
   User,
   UserPlus,
 } from 'lucide-react';
@@ -39,7 +38,6 @@ import {
   subscribeGoogleMemberAuth,
 } from '@/lib/member-store';
 import { CAR_TYPES, type CarType } from '@/types/booking';
-import { SpecularSheen } from '../MotionPrimitives';
 import { useShop } from '../ShopProvider';
 import { OtpDigitInput } from './OtpDigitInput';
 
@@ -287,55 +285,42 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
 
   return (
     <div className="mx-auto max-w-lg px-4 py-7 sm:py-10">
-      <motion.div
-        initial={{ opacity: 0, y: 14 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-        className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm"
-      >
-        {/* Matte Charcoal Header with Animated Specular Sheen */}
-        <div className="relative overflow-hidden bg-[#0F172A] px-6 py-6 text-white">
-          <SpecularSheen />
-          <div className="relative z-10 flex items-center gap-3.5">
-            <motion.span
-              animate={{ y: [0, -3, 0] }}
-              transition={{ duration: 3.6, repeat: Infinity, ease: 'easeInOut' }}
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#1D4ED8] text-white shadow-md"
-            >
+      <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm">
+        {/* Matte Carbon Header */}
+        <div className="bg-[#111111] px-6 py-5 text-white">
+          <div className="flex items-center gap-3.5">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EA580C] text-white">
               {mode === 'register' && registerStep === 'otp' ? (
-                <MailCheck className="h-6 w-6" />
+                <MailCheck className="h-5 w-5" />
               ) : (
-                <CarFront className="h-6 w-6" />
+                <CarFront className="h-5 w-5" />
               )}
-            </motion.span>
+            </span>
             <div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-blue-200">
-                <Sparkles className="h-3 w-3" />
-                สมาชิก {shop.shop_name}
-              </span>
-              <h1 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">
+              <p className="text-xs font-semibold text-[#F97316]">สมาชิก {shop.shop_name}</p>
+              <h1 className="mt-0.5 text-xl font-bold tracking-tight">
                 {mode === 'login'
                   ? 'เข้าสู่ระบบสมาชิก'
                   : mode === 'forgot'
-                    ? 'ตั้งรหัสผ่านใหม่ (OTP อีเมล)'
+                    ? 'ตั้งรหัสผ่านใหม่'
                     : registerStep === 'otp'
                       ? 'ยืนยันรหัส OTP ทางอีเมล'
-                      : 'สมัครสมาชิกใหม่ (ยืนยันอีเมล)'}
+                      : 'สมัครสมาชิกใหม่'}
               </h1>
             </div>
           </div>
 
-          <div className="relative z-10 mt-4 grid grid-cols-3 gap-2 text-center text-[11px] text-slate-300">
-            <div className="rounded-xl bg-white/5 px-2 py-2 backdrop-blur-xs">
-              <MailCheck className="mx-auto mb-1 h-4 w-4 text-blue-300" />
+          <div className="mt-4 grid grid-cols-3 gap-2 text-center text-[11px] text-neutral-300">
+            <div className="rounded-xl bg-white/5 px-2 py-2">
+              <MailCheck className="mx-auto mb-1 h-4 w-4 text-[#F97316]" />
               <span>ยืนยัน OTP จริง</span>
             </div>
-            <div className="rounded-xl bg-white/5 px-2 py-2 backdrop-blur-xs">
-              <Award className="mx-auto mb-1 h-4 w-4 text-blue-300" />
+            <div className="rounded-xl bg-white/5 px-2 py-2">
+              <Award className="mx-auto mb-1 h-4 w-4 text-[#F97316]" />
               <span>จองซ้ำใน 1 คลิก</span>
             </div>
-            <div className="rounded-xl bg-white/5 px-2 py-2 backdrop-blur-xs">
-              <ShieldCheck className="mx-auto mb-1 h-4 w-4 text-blue-300" />
+            <div className="rounded-xl bg-white/5 px-2 py-2">
+              <ShieldCheck className="mx-auto mb-1 h-4 w-4 text-[#F97316]" />
               <span>จำรถข้ามเครื่อง</span>
             </div>
           </div>
@@ -355,25 +340,25 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
               </div>
 
               {errorMsg && (
-                <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-semibold text-rose-800">
+                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-semibold text-rose-800">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
                   <span>{errorMsg}</span>
                 </div>
               )}
 
               <div>
-                <label className="mb-1 block text-sm font-bold text-[#0F172A]">ชื่อ-นามสกุล</label>
+                <label className="mb-1 block text-sm font-bold text-[#111111]">ชื่อ-นามสกุล</label>
                 <input
                   type="text"
                   required
                   value={googleName}
                   onChange={(e) => setGoogleName(e.target.value)}
-                  className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                  className="min-h-[48px] w-full rounded-xl border border-neutral-300 bg-[#FAFAF9] px-3.5 text-base text-[#111111] outline-none focus:border-[#111111] focus:bg-white"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-sm font-bold text-[#0F172A]">
+                <label className="mb-1 block text-sm font-bold text-[#111111]">
                   เบอร์โทรศัพท์มือถือ (10 หลัก) *
                 </label>
                 <input
@@ -383,14 +368,14 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                   value={googlePhone}
                   onChange={(e) => setGooglePhone(e.target.value)}
                   placeholder="เช่น 0812345678"
-                  className="min-h-[48px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-base font-bold tabular-nums text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                  className="min-h-[48px] w-full rounded-xl border border-neutral-300 bg-[#FAFAF9] px-3.5 text-base font-bold tabular-nums text-[#111111] outline-none focus:border-[#111111] focus:bg-white"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 text-base font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-5 text-base font-bold text-white hover:bg-[#C2410C] disabled:opacity-60"
               >
                 {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : <CheckCircle2 className="h-5 w-5" />}
                 <span>บันทึกและเข้าสู่ระบบ</span>
@@ -403,7 +388,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
             type="button"
             disabled={submitting}
             onClick={() => void handleGoogleLogin()}
-            className="mb-4 flex min-h-[50px] w-full items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-[#0F172A] shadow-xs transition hover:bg-slate-50 disabled:opacity-60"
+            className="mb-4 flex min-h-[48px] w-full items-center justify-center gap-3 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm font-bold text-[#111111] transition hover:bg-neutral-50 disabled:opacity-60"
           >
             <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -423,17 +408,17 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                 d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.61l3.99 3.11c.95-2.85 3.6-4.97 6.72-4.97z"
               />
             </svg>
-            <span>เข้าสู่ระบบ / สมัครสมาชิกด้วย Google (ฟรี ไม่ต้องรอ OTP)</span>
+            <span>เข้าสู่ระบบ / สมัครด้วย Google</span>
           </button>
 
-          <div className="mb-4 flex items-center gap-3 text-xs font-semibold text-slate-400">
-            <span className="h-px flex-1 bg-slate-200" />
+          <div className="mb-4 flex items-center gap-3 text-xs font-semibold text-neutral-400">
+            <span className="h-px flex-1 bg-neutral-200" />
             <span>หรือใช้เบอร์โทร / อีเมล</span>
-            <span className="h-px flex-1 bg-slate-200" />
+            <span className="h-px flex-1 bg-neutral-200" />
           </div>
 
-          {/* Animated Mode Switcher */}
-          <div className="relative grid grid-cols-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-1">
+          {/* Mode Switcher */}
+          <div className="relative grid grid-cols-2 rounded-xl border border-neutral-200 bg-[#F5F5F4] p-1">
             {(
               [
                 { id: 'login', label: 'เข้าสู่ระบบ', icon: LogIn },
@@ -452,18 +437,18 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                     setErrorMsg(null);
                     setSuccessMsg(null);
                   }}
-                  className={`relative z-10 flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl text-base font-bold transition-colors ${
-                    active ? 'text-[#0F172A]' : 'text-slate-500 hover:text-slate-700'
+                  className={`relative z-10 flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg text-sm font-bold transition-colors ${
+                    active ? 'text-[#111111]' : 'text-neutral-500 hover:text-neutral-800'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="auth-mode-pill"
                       transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 -z-10 rounded-xl bg-white shadow-sm"
+                      className="absolute inset-0 -z-10 rounded-lg bg-white shadow-xs"
                     />
                   )}
-                  <Icon className={`h-4 w-4 ${active ? 'text-[#1D4ED8]' : ''}`} />
+                  <Icon className={`h-4 w-4 ${active ? 'text-[#EA580C]' : ''}`} />
                   <span>{tab.label}</span>
                 </button>
               );
@@ -477,7 +462,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="mt-4 space-y-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-base font-semibold text-rose-800"
+                className="mt-4 space-y-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800"
               >
                 <div className="flex items-start gap-2.5">
                   <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
@@ -488,7 +473,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                     type="button"
                     disabled={submitting}
                     onClick={() => void handleDeferredRegister()}
-                    className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-4 py-2 text-sm font-bold text-white hover:bg-slate-800"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#111111] px-4 py-2 text-sm font-bold text-white hover:bg-neutral-800"
                   >
                     <UserPlus className="h-4 w-4" />
                     <span>สมัครสมาชิกก่อน (ยืนยันอีเมลภายหลัง)</span>
@@ -503,7 +488,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                className="mt-4 flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-base font-semibold text-emerald-800"
+                className="mt-4 flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800"
               >
                 <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
                 <span>{successMsg}</span>
@@ -516,32 +501,32 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
             {mode === 'login' && (
               <motion.div
                 key="mode-login"
-                initial={{ opacity: 0, x: -16 }}
+                initial={{ opacity: 0, x: -12 }}
                 animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 16 }}
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                exit={{ opacity: 0, x: 12 }}
+                transition={{ duration: 0.18 }}
               >
                 <form onSubmit={handleLoginSubmit} className="mt-5 space-y-4">
                   <div>
-                    <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                    <label className="mb-1.5 block text-sm font-bold text-[#111111]">
                       เบอร์โทรศัพท์ หรือ อีเมล <span className="text-rose-600">*</span>
                     </label>
                     <div className="relative">
-                      <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                      <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400" />
                       <input
                         type="text"
                         required
                         value={loginIdentifier}
                         onChange={(e) => setLoginIdentifier(e.target.value)}
                         placeholder="เช่น 0812345678 หรือ name@gmail.com"
-                        className="min-h-[50px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8] focus:bg-white"
+                        className="min-h-[48px] w-full rounded-xl border border-neutral-300 bg-[#FAFAF9] pl-11 pr-4 text-base text-[#111111] outline-none transition-colors focus:border-[#111111] focus:bg-white"
                       />
                     </div>
                   </div>
 
                   <div>
                     <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <label className="block text-sm font-bold text-[#0F172A]">
+                      <label className="block text-sm font-bold text-[#111111]">
                         รหัสผ่าน <span className="text-rose-600">*</span>
                       </label>
                       <button
@@ -553,46 +538,44 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                           setErrorMsg(null);
                           setSuccessMsg(null);
                         }}
-                        className="text-xs font-bold text-[#1D4ED8] hover:underline"
+                        className="text-xs font-bold text-[#EA580C] hover:underline"
                       >
                         ลืมรหัสผ่าน?
                       </button>
                     </div>
                     <div className="relative">
-                      <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                      <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400" />
                       <input
                         type={showPassword ? 'text' : 'password'}
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="กรอกรหัสผ่านของคุณ"
-                        className="min-h-[50px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-12 text-base text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8] focus:bg-white"
+                        className="min-h-[48px] w-full rounded-xl border border-neutral-300 bg-[#FAFAF9] pl-11 pr-12 text-base text-[#111111] outline-none transition-colors focus:border-[#111111] focus:bg-white"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((v) => !v)}
                         aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
-                        className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
                       >
                         {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
                     </div>
                   </div>
 
-                  <motion.button
-                    whileHover={{ y: -1 }}
-                    whileTap={{ scale: 0.98 }}
+                  <button
                     type="submit"
                     disabled={submitting}
-                    className="inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-6 py-3 text-base font-bold text-white shadow-sm transition-colors hover:bg-[#1E40AF] disabled:opacity-60"
+                    className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-6 py-3 text-base font-bold text-white transition-colors hover:bg-[#C2410C] disabled:opacity-60"
                   >
                     {submitting ? (
                       <Loader2 className="h-5 w-5 animate-spin" />
                     ) : (
                       <LogIn className="h-5 w-5" />
                     )}
-                    <span>เข้าสู่ระบบทันที</span>
-                  </motion.button>
+                    <span>เข้าสู่ระบบ</span>
+                  </button>
                 </form>
               </motion.div>
             )}
@@ -601,37 +584,37 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
             {mode === 'forgot' && (
               <motion.div
                 key="mode-forgot"
-                initial={{ opacity: 0, x: 16 }}
+                initial={{ opacity: 0, x: 12 }}
                 animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -16 }}
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                exit={{ opacity: 0, x: -12 }}
+                transition={{ duration: 0.18 }}
                 className="mt-5 space-y-4"
               >
                 {forgotStep === 'email' ? (
                   <form onSubmit={handleSendForgotOtp} className="space-y-4">
-                    <p className="rounded-2xl border border-blue-100 bg-[#EFF6FF] px-3.5 py-2.5 text-xs leading-relaxed text-slate-700">
+                    <p className="rounded-xl border border-neutral-200 bg-[#FAFAF9] px-3.5 py-2.5 text-xs leading-relaxed text-neutral-700">
                       กรอกอีเมลที่ใช้สมัครสมาชิก ระบบจะส่งรหัส OTP 6 หลักให้ฟรีเพื่อตั้งรหัสผ่านใหม่ครับ
                     </p>
                     <div>
-                      <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                      <label className="mb-1.5 block text-sm font-bold text-[#111111]">
                         อีเมลสมาชิก <span className="text-rose-600">*</span>
                       </label>
                       <div className="relative">
-                        <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                        <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400" />
                         <input
                           type="email"
                           required
                           value={forgotEmail}
                           onChange={(e) => setForgotEmail(e.target.value)}
                           placeholder="เช่น name@gmail.com"
-                          className="min-h-[50px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                          className="min-h-[48px] w-full rounded-xl border border-neutral-300 bg-[#FAFAF9] pl-11 pr-4 text-base text-[#111111] outline-none focus:border-[#111111] focus:bg-white"
                         />
                       </div>
                     </div>
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 text-base font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                      className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-5 text-base font-bold text-white hover:bg-[#C2410C] disabled:opacity-60"
                     >
                       {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
                       <span>ส่งรหัส OTP ตั้งรหัสผ่านใหม่</span>
@@ -639,11 +622,11 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                   </form>
                 ) : (
                   <form onSubmit={handleCompleteForgotReset} className="space-y-4">
-                    <div className="rounded-2xl border border-blue-100 bg-[#EFF6FF] px-3.5 py-2.5 text-xs text-slate-700">
-                      ส่งรหัสไปที่ <strong className="text-[#0F172A]">{forgotEmail}</strong> แล้ว กรอกรหัส OTP และตั้งรหัสผ่านใหม่ด้านล่าง
+                    <div className="rounded-xl border border-neutral-200 bg-[#FAFAF9] px-3.5 py-2.5 text-xs text-neutral-700">
+                      ส่งรหัสไปที่ <strong className="text-[#111111]">{forgotEmail}</strong> แล้ว กรอกรหัส OTP และตั้งรหัสผ่านใหม่ด้านล่าง
                     </div>
                     <div>
-                      <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">รหัส OTP 6 หลัก</label>
+                      <label className="mb-1.5 block text-sm font-bold text-[#111111]">รหัส OTP 6 หลัก</label>
                       <OtpDigitInput
                         value={otpCode}
                         onChange={setOtpCode}
@@ -652,7 +635,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                       />
                     </div>
                     <div>
-                      <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                      <label className="mb-1.5 block text-sm font-bold text-[#111111]">
                         รหัสผ่านใหม่ (อย่างน้อย 4 ตัวอักษร) *
                       </label>
                       <input
@@ -662,13 +645,13 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                         value={forgotNewPassword}
                         onChange={(e) => setForgotNewPassword(e.target.value)}
                         placeholder="ตั้งรหัสผ่านใหม่ของคุณ"
-                        className="min-h-[50px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-4 text-base text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white"
+                        className="min-h-[48px] w-full rounded-xl border border-neutral-300 bg-[#FAFAF9] px-4 text-base text-[#111111] outline-none focus:border-[#111111] focus:bg-white"
                       />
                     </div>
                     <button
                       type="submit"
                       disabled={submitting || otpCode.length < 6}
-                      className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-5 text-base font-bold text-white hover:bg-[#1E40AF] disabled:opacity-60"
+                      className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-5 text-base font-bold text-white hover:bg-[#C2410C] disabled:opacity-60"
                     >
                       {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : <CheckCircle2 className="h-5 w-5" />}
                       <span>ยืนยันและตั้งรหัสผ่านใหม่</span>
@@ -677,7 +660,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                       type="button"
                       disabled={submitting || otpCooldown > 0}
                       onClick={() => void handleSendForgotOtp()}
-                      className="inline-flex w-full items-center justify-center gap-1.5 text-xs font-bold text-slate-500 hover:text-[#1D4ED8] disabled:opacity-50"
+                      className="inline-flex w-full items-center justify-center gap-1.5 text-xs font-bold text-neutral-500 hover:text-[#EA580C] disabled:opacity-50"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
                       <span>
@@ -694,7 +677,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                     setErrorMsg(null);
                     setSuccessMsg(null);
                   }}
-                  className="inline-flex w-full items-center justify-center gap-1.5 text-sm font-bold text-slate-500 hover:text-[#0F172A]"
+                  className="inline-flex w-full items-center justify-center gap-1.5 text-sm font-bold text-neutral-500 hover:text-[#111111]"
                 >
                   <ArrowLeft className="h-4 w-4" />
                   <span>กลับไปหน้าเข้าสู่ระบบ</span>
@@ -706,36 +689,36 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
             {mode === 'register' && registerStep === 'form' && (
               <motion.form
                 key="mode-reg-form"
-                initial={{ opacity: 0, x: 16 }}
+                initial={{ opacity: 0, x: 12 }}
                 animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -16 }}
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                exit={{ opacity: 0, x: -12 }}
+                transition={{ duration: 0.18 }}
                 onSubmit={handleSendRegOtp}
                 className="mt-5 space-y-4"
               >
                 <div>
-                  <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                  <label className="mb-1.5 block text-sm font-bold text-[#111111]">
                     ชื่อ-นามสกุล หรือชื่อเล่น <span className="text-rose-600">*</span>
                   </label>
                   <div className="relative">
-                    <User className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                    <User className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400" />
                     <input
                       type="text"
                       required
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="เช่น คุณสมชาย ใจดี"
-                      className="min-h-[50px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8] focus:bg-white"
+                      className="min-h-[48px] w-full rounded-xl border border-neutral-300 bg-[#FAFAF9] pl-11 pr-4 text-base text-[#111111] outline-none transition-colors focus:border-[#111111] focus:bg-white"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                  <label className="mb-1.5 block text-sm font-bold text-[#111111]">
                     เบอร์โทรศัพท์ <span className="text-rose-600">*</span>
                   </label>
                   <div className="relative">
-                    <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                    <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400" />
                     <input
                       type="tel"
                       inputMode="tel"
@@ -743,48 +726,48 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="เช่น 0812345678"
-                      className="min-h-[50px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base tabular-nums text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8] focus:bg-white"
+                      className="min-h-[48px] w-full rounded-xl border border-neutral-300 bg-[#FAFAF9] pl-11 pr-4 text-base tabular-nums text-[#111111] outline-none transition-colors focus:border-[#111111] focus:bg-white"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                  <label className="mb-1.5 block text-sm font-bold text-[#111111]">
                     อีเมลของคุณ (ใช้รับรหัส OTP ยืนยันตัวตน){' '}
                     <span className="text-rose-600">*</span>
                   </label>
                   <div className="relative">
-                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400" />
                     <input
                       type="email"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="เช่น yourname@gmail.com"
-                      className="min-h-[50px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-4 text-base text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8] focus:bg-white"
+                      className="min-h-[48px] w-full rounded-xl border border-neutral-300 bg-[#FAFAF9] pl-11 pr-4 text-base text-[#111111] outline-none transition-colors focus:border-[#111111] focus:bg-white"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-sm font-bold text-[#0F172A]">
+                  <label className="mb-1.5 block text-sm font-bold text-[#111111]">
                     ตั้งรหัสผ่าน (อย่างน้อย 4 ตัวอักษร) <span className="text-rose-600">*</span>
                   </label>
                   <div className="relative">
-                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-400" />
                     <input
                       type={showPassword ? 'text' : 'password'}
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="ตั้งรหัสผ่านที่จำง่าย"
-                      className="min-h-[50px] w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-12 text-base text-[#0F172A] outline-none transition-colors focus:border-[#1D4ED8] focus:bg-white"
+                      className="min-h-[48px] w-full rounded-xl border border-neutral-300 bg-[#FAFAF9] pl-11 pr-12 text-base text-[#111111] outline-none transition-colors focus:border-[#111111] focus:bg-white"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
-                      className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -792,17 +775,17 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                 </div>
 
                 {/* Optional First Vehicle */}
-                <div className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4">
+                <div className="rounded-xl border border-neutral-200 bg-[#FAFAF9] p-4">
                   <label className="flex cursor-pointer items-center justify-between gap-2">
-                    <span className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
-                      <CarFront className="h-4 w-4 text-[#1D4ED8]" />
-                      บันทึกรถคันแรกไว้ในโรงรถเลย
+                    <span className="flex items-center gap-2 text-sm font-bold text-[#111111]">
+                      <CarFront className="h-4 w-4 text-[#EA580C]" />
+                      บันทึกรถคันแรกไว้เลย
                     </span>
                     <input
                       type="checkbox"
                       checked={addFirstCar}
                       onChange={(e) => setAddFirstCar(e.target.checked)}
-                      className="h-5 w-5 accent-[#1D4ED8]"
+                      className="h-5 w-5 accent-[#EA580C]"
                     />
                   </label>
 
@@ -814,10 +797,10 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                             key={ct.id}
                             type="button"
                             onClick={() => setCarType(ct.id)}
-                            className={`min-h-[42px] rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-all active:scale-95 ${
+                            className={`min-h-[42px] rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
                               carType === ct.id
-                                ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]'
-                                : 'border-slate-200 bg-white text-slate-700'
+                                ? 'border-[#111111] bg-[#111111] text-white'
+                                : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400'
                             }`}
                           >
                             {ct.label}
@@ -830,26 +813,24 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                           value={carModel}
                           onChange={(e) => setCarModel(e.target.value)}
                           placeholder="ยี่ห้อ / รุ่น / สี (เช่น Civic ขาว)"
-                          className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#1D4ED8]"
+                          className="min-h-[44px] w-full rounded-xl border border-neutral-300 bg-white px-3 text-sm text-[#111111] outline-none focus:border-[#111111]"
                         />
                         <input
                           type="text"
                           value={licensePlate}
                           onChange={(e) => setLicensePlate(e.target.value)}
                           placeholder="ทะเบียนรถ (เช่น กข 1234)"
-                          className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#1D4ED8]"
+                          className="min-h-[44px] w-full rounded-xl border border-neutral-300 bg-white px-3 text-sm text-[#111111] outline-none focus:border-[#111111]"
                         />
                       </div>
                     </div>
                   )}
                 </div>
 
-                <motion.button
-                  whileHover={{ y: -1 }}
-                  whileTap={{ scale: 0.98 }}
+                <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-6 py-3 text-base font-bold text-white shadow-sm transition-colors hover:bg-[#1E40AF] disabled:opacity-60"
+                  className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-6 py-3 text-base font-bold text-white transition-colors hover:bg-[#C2410C] disabled:opacity-60"
                 >
                   {submitting ? (
                     <Loader2 className="h-5 w-5 animate-spin" />
@@ -857,7 +838,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                     <Send className="h-5 w-5" />
                   )}
                   <span>ส่งรหัส OTP ยืนยันอีเมล</span>
-                </motion.button>
+                </button>
               </motion.form>
             )}
 
@@ -865,22 +846,22 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
             {mode === 'register' && registerStep === 'otp' && (
               <motion.form
                 key="mode-reg-otp"
-                initial={{ opacity: 0, x: 24 }}
+                initial={{ opacity: 0, x: 16 }}
                 animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -24 }}
-                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                exit={{ opacity: 0, x: -16 }}
+                transition={{ duration: 0.2 }}
                 onSubmit={handleVerifyRegOtp}
                 className="mt-5 space-y-5"
               >
-                <div className="rounded-2xl border border-blue-200 bg-[#EFF6FF]/60 p-4 text-center">
-                  <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-[#1D4ED8] text-white shadow-sm">
+                <div className="rounded-xl border border-orange-200 bg-[#FFF7ED] p-4 text-center">
+                  <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-[#111111] text-[#F97316]">
                     <MailCheck className="h-5 w-5" />
                   </span>
-                  <h2 className="mt-2.5 text-base font-bold text-[#0F172A]">
+                  <h2 className="mt-2.5 text-base font-bold text-[#111111]">
                     กรอกรหัส OTP ที่ส่งไปยังอีเมลของคุณ
                   </h2>
-                  <p className="mt-1 text-xs text-slate-600">
-                    ส่งไปที่ <span className="font-bold text-[#1D4ED8]">{email.trim().toLowerCase()}</span>
+                  <p className="mt-1 text-xs text-neutral-600">
+                    ส่งไปที่ <span className="font-bold text-[#EA580C]">{email.trim().toLowerCase()}</span>
                   </p>
                 </div>
 
@@ -891,12 +872,10 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                   errorShakeKey={otpErrorShake}
                 />
 
-                <motion.button
-                  whileHover={{ y: -1 }}
-                  whileTap={{ scale: 0.98 }}
+                <button
                   type="submit"
                   disabled={submitting || otpCode.trim().length < 6}
-                  className="inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-6 py-3 text-base font-bold text-white shadow-sm transition-colors hover:bg-[#1E40AF] disabled:opacity-50"
+                  className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-6 py-3 text-base font-bold text-white transition-colors hover:bg-[#C2410C] disabled:opacity-50"
                 >
                   {submitting ? (
                     <Loader2 className="h-5 w-5 animate-spin" />
@@ -904,7 +883,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                     <ShieldCheck className="h-5 w-5" />
                   )}
                   <span>ยืนยันรหัส OTP และเปิดบัญชีสมาชิก</span>
-                </motion.button>
+                </button>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                   <button
@@ -914,7 +893,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                       setErrorMsg(null);
                       setSuccessMsg(null);
                     }}
-                    className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-[#0F172A]"
+                    className="inline-flex items-center gap-1 font-semibold text-neutral-600 hover:text-[#111111]"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                     <span>แก้ไขข้อมูล / เปลี่ยนอีเมล</span>
@@ -924,7 +903,7 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
                     type="button"
                     disabled={submitting || otpCooldown > 0}
                     onClick={() => void handleSendRegOtp()}
-                    className="inline-flex items-center gap-1 font-bold text-[#1D4ED8] hover:underline disabled:text-slate-400"
+                    className="inline-flex items-center gap-1 font-bold text-[#EA580C] hover:underline disabled:text-neutral-400"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                     <span>
@@ -936,20 +915,20 @@ export function LoginRegisterView({ redirectTo = '/account' }: { redirectTo?: st
             )}
           </AnimatePresence>
 
-          <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-sm text-slate-600">
+          <div className="mt-5 flex items-center justify-between border-t border-neutral-200 pt-4 text-sm text-neutral-600">
             <span>ไม่อยากสมัครสมาชิก?</span>
             <Link
               href="/"
-              className="inline-flex items-center gap-1 font-bold text-[#1D4ED8] hover:underline"
+              className="inline-flex items-center gap-1 font-bold text-[#EA580C] hover:underline"
             >
-              <span>จองคิวแบบ Guest ได้เลย</span>
+              <span>จองคิวเลยไม่ต้องสมัคร</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
             </>
           )}
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }

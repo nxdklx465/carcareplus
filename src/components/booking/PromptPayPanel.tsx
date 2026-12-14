@@ -83,16 +83,16 @@ export function PromptPayPanel({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24 }}
-      className="rounded-2xl border border-blue-200 bg-[#EFF6FF]/60 p-4 sm:p-5"
+      transition={{ duration: 0.2 }}
+      className="rounded-2xl border border-neutral-200 bg-[#FAFAF9] p-4 sm:p-5"
     >
       <div className={`grid grid-cols-1 gap-4 ${compact ? '' : 'sm:grid-cols-2 sm:items-center'}`}>
         {/* Left: Official Thai PromptPay QR */}
-        <div className="flex flex-col items-center rounded-2xl border border-blue-200/80 bg-white p-4 text-center shadow-xs">
-          <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-[#0F172A] px-3 py-1 text-[11px] font-bold text-white">
-            <QrCode className="h-3.5 w-3.5 text-blue-300" />
+        <div className="flex flex-col items-center rounded-2xl border border-neutral-200 bg-white p-4 text-center">
+          <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-[#111111] px-3 py-1 text-[11px] font-bold text-white">
+            <QrCode className="h-3.5 w-3.5 text-[#F97316]" />
             <span>Thai QR PromptPay</span>
           </div>
 
@@ -101,28 +101,28 @@ export function PromptPayPanel({
             <img
               src={qrUrl}
               alt="QR พร้อมเพย์ชำระเงิน"
-              className="h-44 w-44 rounded-xl border border-slate-100 bg-white p-1"
+              className="h-44 w-44 rounded-xl border border-neutral-100 bg-white p-1"
             />
           ) : (
-            <div className="flex h-44 w-44 items-center justify-center rounded-xl bg-slate-100">
-              <Loader2 className="h-6 w-6 animate-spin text-[#1D4ED8]" />
+            <div className="flex h-44 w-44 items-center justify-center rounded-xl bg-neutral-100">
+              <Loader2 className="h-6 w-6 animate-spin text-[#EA580C]" />
             </div>
           )}
 
-          <p className="mt-2 text-xl font-bold text-[#1D4ED8] tabular-nums">
+          <p className="mt-2 text-xl font-bold text-[#EA580C] tabular-nums">
             ฿{formatCurrency(amount)}
           </p>
-          <p className="text-xs font-bold text-[#0F172A]">{promptpayName}</p>
-          <p className="text-[11px] text-slate-500 tabular-nums">
+          <p className="text-xs font-bold text-[#111111]">{promptpayName}</p>
+          <p className="text-[11px] text-neutral-500 tabular-nums">
             พร้อมเพย์: {formatPromptPayDisplay(promptpayId)}
           </p>
 
           <button
             type="button"
             onClick={handleDownloadQr}
-            className="mt-2.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-bold text-[#0F172A] hover:bg-slate-100"
+            className="mt-2.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-neutral-200 bg-[#FAFAF9] px-3 py-1.5 text-xs font-bold text-[#111111] hover:bg-neutral-100"
           >
-            <Download className="h-3.5 w-3.5 text-[#1D4ED8]" />
+            <Download className="h-3.5 w-3.5 text-[#EA580C]" />
             <span>บันทึกรูป QR ไว้สแกน</span>
           </button>
         </div>
@@ -130,10 +130,10 @@ export function PromptPayPanel({
         {/* Right: Slip Upload Box */}
         <div className="space-y-3">
           <div>
-            <p className="text-sm font-bold text-[#0F172A]">แนบสลิปโอนเงิน (เพื่อยืนยันยอด)</p>
-            <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+            <p className="text-sm font-bold text-[#111111]">แนบสลิปโอนเงิน (เพื่อยืนยันยอด)</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-neutral-600">
               สแกนจ่ายด้วยแอปธนาคารใดก็ได้ (ยอดเงิน ฿{formatCurrency(amount)} ขึ้นให้อัตโนมัติ)
-              แล้วอัปโหลดรูปสลิปด้านล่าง หรือจะแนบทีหลังในหน้าเช็กสถานะก็ได้ครับ
+              แล้วอัปโหลดรูปสลิปด้านล่าง หรือจะแนบทีหลังในหน้าเช็กคิวก็ได้ครับ
             </p>
           </div>
 
@@ -165,12 +165,12 @@ export function PromptPayPanel({
               <img
                 src={slipDataUrl}
                 alt="ตัวอย่างสลิปโอนเงิน"
-                className="mt-2 max-h-44 w-full rounded-xl border border-slate-100 object-contain bg-slate-50"
+                className="mt-2 max-h-44 w-full rounded-xl border border-neutral-100 bg-neutral-50 object-contain"
               />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="mt-2 inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                className="mt-2 inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border border-neutral-200 bg-[#FAFAF9] px-3 py-1.5 text-xs font-bold text-neutral-700 hover:bg-neutral-100"
               >
                 <Upload className="h-3.5 w-3.5" />
                 <span>เปลี่ยนรูปสลิป</span>
@@ -181,20 +181,20 @@ export function PromptPayPanel({
               type="button"
               disabled={compressing}
               onClick={() => fileInputRef.current?.click()}
-              className="flex min-h-[112px] w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-300 bg-white p-4 text-center transition-colors hover:border-[#1D4ED8] hover:bg-blue-50/40"
+              className="flex min-h-[112px] w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-neutral-300 bg-white p-4 text-center transition-colors hover:border-[#111111] hover:bg-neutral-50"
             >
               {compressing ? (
                 <>
-                  <Loader2 className="h-6 w-6 animate-spin text-[#1D4ED8]" />
-                  <span className="text-xs font-bold text-[#1D4ED8]">กำลังย่อและเตรียมรูปสลิป...</span>
+                  <Loader2 className="h-6 w-6 animate-spin text-[#EA580C]" />
+                  <span className="text-xs font-bold text-[#EA580C]">กำลังย่อและเตรียมรูปสลิป...</span>
                 </>
               ) : (
                 <>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EFF6FF] text-[#1D4ED8]">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FFF7ED] text-[#EA580C]">
                     <ImagePlus className="h-5 w-5" />
                   </span>
-                  <span className="text-sm font-bold text-[#0F172A]">แตะเพื่ออัปโหลดรูปสลิปโอนเงิน</span>
-                  <span className="text-[11px] text-slate-500">รองรับ JPG / PNG จากเครื่องมือถือ</span>
+                  <span className="text-sm font-bold text-[#111111]">แตะเพื่ออัปโหลดรูปสลิปโอนเงิน</span>
+                  <span className="text-[11px] text-neutral-500">รองรับ JPG / PNG จากเครื่องมือถือ</span>
                 </>
               )}
             </button>

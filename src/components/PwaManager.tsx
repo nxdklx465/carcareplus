@@ -68,14 +68,10 @@ export function PwaProvider({ children }: { children: ReactNode }) {
         });
     }
 
-    const dismissed = window.localStorage.getItem(DISMISS_KEY) === '1';
-
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
-      if (!standalone && !dismissed) {
-        setShowBanner(true);
-      }
+      // Do NOT auto-show floating banner over customer forms; users can install from Account page if desired.
     };
 
     const onInstalled = () => {
@@ -86,15 +82,6 @@ export function PwaProvider({ children }: { children: ReactNode }) {
 
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onInstalled);
-
-    if (iosDevice && !standalone && !dismissed) {
-      const timer = setTimeout(() => setShowBanner(true), 2500);
-      return () => {
-        clearTimeout(timer);
-        window.removeEventListener('beforeinstallprompt', onBeforeInstall);
-        window.removeEventListener('appinstalled', onInstalled);
-      };
-    }
 
     return () => {
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
@@ -138,46 +125,14 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     >
       {children}
 
-      {/* Floating Install App Banner (positioned cleanly above Mobile Bottom Nav) */}
-      <AnimatePresence>
-        {showBanner && !isStandalone && (
-          <motion.div
-            initial={{ opacity: 0, y: 24, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 24, scale: 0.96 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-            className="fixed bottom-[82px] left-3 right-3 z-40 mx-auto max-w-md md:bottom-5 md:left-auto md:right-5"
-          >
-            <div className="flex items-center gap-3 rounded-2xl border border-slate-700 bg-[#0F172A] p-3.5 text-white shadow-xl">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#1D4ED8] text-white">
-                <Smartphone className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold">ติดตั้งแอป {shop.shop_name}</p>
-                <p className="text-xs text-slate-300">
-                  เปิดจองคิว เช็กสถานะรถสด และรับแจ้งเตือนฟรีไวเหมือนแอปแท้
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void triggerInstall()}
-                className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl bg-[#1D4ED8] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-blue-600"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>ติดตั้ง</span>
-              </button>
-              <button
-                type="button"
-                onClick={dismissBanner}
-                aria-label="ปิดแถบติดตั้งแอป"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Floating banner intentionally disabled so it never blocks booking inputs on mobile */}
+      {false && showBanner && !isStandalone && (
+        <div className="hidden">
+          <button type="button" onClick={dismissBanner}>
+            {shop.shop_name}
+          </button>
+        </div>
+      )}
 
       {/* Install Instructions Modal (for iOS Safari & browsers without native prompt) */}
       <AnimatePresence>
