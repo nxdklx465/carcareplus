@@ -100,6 +100,14 @@ function CarIcon({ type, className = 'h-6 w-6' }: { type: CarType; className?: s
   return <CarFront className={className} />;
 }
 
+function formatShortClosedReason(reason?: string | null): string {
+  const clean = (reason ?? '').trim();
+  if (!clean) return 'วันหยุดร้าน';
+  const match = clean.match(/ทุกวัน[ก-๙]+/);
+  if (match) return `หยุด${match[0]}`;
+  return clean.replace(/[()]/g, '').trim();
+}
+
 const SLIDE_VARIANTS = {
   enter: (dir: number) => ({
     x: dir >= 0 ? 28 : -28,
@@ -620,13 +628,21 @@ export function BookingFlow() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-white">
                   <LiveRadarDot
-                    colorClass={liveSnapshot?.isClosed ? 'bg-rose-400' : 'bg-emerald-400'}
+                    colorClass={
+                      initialLoading && !liveSnapshot
+                        ? 'bg-neutral-400'
+                        : liveSnapshot?.isClosed
+                          ? 'bg-rose-400'
+                          : 'bg-emerald-400'
+                    }
                   />
-                  {liveSnapshot?.isClosed
-                    ? `วันนี้ปิด (${liveSnapshot.closedReason || 'วันหยุด'})`
-                    : liveSnapshot?.nextAvailableSlot
-                      ? `เปิดอยู่ • รอบว่างเร็วสุด ${liveSnapshot.nextAvailableSlot} น.`
-                      : 'เปิดให้บริการ'}
+                  {initialLoading && !liveSnapshot
+                    ? 'กำลังเช็กคิวหน้าร้าน...'
+                    : liveSnapshot?.isClosed
+                      ? `วันนี้ปิด • ${formatShortClosedReason(liveSnapshot.closedReason)}`
+                      : liveSnapshot?.nextAvailableSlot
+                        ? `เปิดอยู่ • รอบว่างเร็วสุด ${liveSnapshot.nextAvailableSlot} น.`
+                        : 'เปิดให้บริการ'}
                 </span>
                 {liveSnapshot && !liveSnapshot.isClosed && (
                   <span className="text-[11px] font-medium text-neutral-300 tabular-nums">
@@ -640,7 +656,8 @@ export function BookingFlow() {
                 {shopSettings.shop_name}
               </h1>
               <p className="mt-0.5 text-xs text-neutral-300">
-                {shopSettings.business_hours_text} • จองคิวฟรี ไม่ต้องมัดจำ
+                {shopSettings.business_hours_text}{' '}
+                <span className="whitespace-nowrap">• จองฟรี ไม่ต้องมัดจำ</span>
               </p>
             </div>
 
@@ -683,17 +700,25 @@ export function BookingFlow() {
 
       {/* Compact Live Status Strip on Steps 2-4 */}
       {step > 1 && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-neutral-200 bg-white px-4 py-2.5">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-neutral-200 bg-white px-3.5 py-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <LiveRadarDot
-              colorClass={liveSnapshot?.isClosed ? 'bg-rose-500' : 'bg-emerald-500'}
+              colorClass={
+                initialLoading && !liveSnapshot
+                  ? 'bg-neutral-400'
+                  : liveSnapshot?.isClosed
+                    ? 'bg-rose-500'
+                    : 'bg-emerald-500'
+              }
             />
             <span className="truncate text-xs font-bold text-[#111111] sm:text-sm">
-              {liveSnapshot?.isClosed
-                ? `วันนี้ร้านปิด (${liveSnapshot.closedReason || 'วันหยุด'}) • จองล่วงหน้าได้`
-                : liveSnapshot?.nextAvailableSlot
-                  ? `เปิดอยู่ • รอบว่างเร็วสุด ${liveSnapshot.nextAvailableSlot} น.`
-                  : 'เปิดให้บริการ • จองคิวออนไลน์ได้ทันที'}
+              {initialLoading && !liveSnapshot
+                ? 'กำลังเช็กคิวหน้าร้าน...'
+                : liveSnapshot?.isClosed
+                  ? `วันนี้ปิด (${formatShortClosedReason(liveSnapshot.closedReason)}) • จองล่วงหน้าได้`
+                  : liveSnapshot?.nextAvailableSlot
+                    ? `เปิดอยู่ • ว่างเร็วสุด ${liveSnapshot.nextAvailableSlot} น.`
+                    : 'เปิดให้บริการ • จองคิวได้เลย'}
             </span>
           </div>
 
@@ -703,7 +728,7 @@ export function BookingFlow() {
               triggerHaptic('light');
               setPriceFaqOpen(true);
             }}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-neutral-200 bg-neutral-50 px-2.5 text-xs font-bold text-[#111111] hover:bg-neutral-100"
+            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl border border-neutral-200 bg-neutral-50 px-2.5 text-xs font-bold text-[#111111] hover:bg-neutral-100"
           >
             <Tag className="h-3.5 w-3.5 text-[#EA580C]" />
             <span>ดูราคา</span>
@@ -825,18 +850,13 @@ export function BookingFlow() {
                     ).map((veh) => (
                       <div
                         key={veh.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => handlePickSavedGarage(veh)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            handlePickSavedGarage(veh);
-                          }
-                        }}
-                        className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3.5 py-3 transition hover:border-[#EA580C] hover:bg-white/10"
+                        className="flex items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 transition hover:border-[#EA580C] hover:bg-white/10"
                       >
-                        <div className="flex min-w-0 items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => handlePickSavedGarage(veh)}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                        >
                           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EA580C] text-white">
                             <CarIcon type={veh.car_type} className="h-5 w-5" />
                           </span>
@@ -845,21 +865,18 @@ export function BookingFlow() {
                               {veh.car_model}
                               {veh.license_plate ? ` • ${veh.license_plate}` : ''}
                             </p>
-                            <p className="text-xs text-neutral-400">
+                            <p className="truncate text-xs text-neutral-400">
                               {CAR_TYPE_LABELS[veh.car_type]}
                             </p>
                           </div>
-                        </div>
+                        </button>
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRebookLastService(veh);
-                          }}
-                          className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg bg-white px-3 text-xs font-bold text-[#111111] hover:bg-[#EA580C] hover:text-white"
+                          onClick={() => handleRebookLastService(veh)}
+                          className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 text-xs font-bold text-[#111111] hover:bg-[#EA580C] hover:text-white"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
-                          <span>จองซ้ำเลย</span>
+                          <span>จองซ้ำ</span>
                         </button>
                       </div>
                     ))}
@@ -1016,9 +1033,15 @@ export function BookingFlow() {
                                 </span>
                               )}
                             </div>
-                            <p className="mt-0.5 text-xs text-neutral-500 line-clamp-1">
-                              {svc.description} • ประมาณ {svc.duration_minutes} นาที
-                            </p>
+                            {svc.description && (
+                              <p className="mt-1 text-xs leading-relaxed text-neutral-600 line-clamp-2">
+                                {svc.description}
+                              </p>
+                            )}
+                            <span className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-neutral-100 px-2 py-0.5 text-[11px] font-semibold text-neutral-600 tabular-nums">
+                              <Clock className="h-3 w-3 text-[#EA580C]" />
+                              ประมาณ {svc.duration_minutes} นาที
+                            </span>
                           </div>
                         </div>
 
@@ -1031,8 +1054,8 @@ export function BookingFlow() {
                 </div>
               )}
 
-              {/* Primary Next Button */}
-              <div className="pt-2">
+              {/* Primary Next Button (hidden on mobile once the floating bar appears so there is never a duplicate CTA) */}
+              <div className={selectedServices.length > 0 ? 'hidden pt-2 lg:block' : 'pt-2'}>
                 <button
                   type="button"
                   disabled={selectedServices.length === 0}
@@ -1317,7 +1340,7 @@ export function BookingFlow() {
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
                       placeholder="เช่น พี่บอย, คุณเอ"
-                      className="min-h-[52px] w-full rounded-xl border border-neutral-300 bg-white pl-11 pr-4 text-base text-[#111111] outline-none focus:border-[#111111]"
+                      className="min-h-[52px] w-full rounded-xl border border-neutral-300 bg-white pl-11 pr-4 text-base font-semibold text-[#111111] placeholder:font-normal placeholder:text-neutral-400 outline-none focus:border-[#111111]"
                     />
                   </div>
                 </div>
@@ -1335,7 +1358,7 @@ export function BookingFlow() {
                       value={customerPhone}
                       onChange={(e) => setCustomerPhone(e.target.value)}
                       placeholder="เช่น 0812345678"
-                      className="min-h-[52px] w-full rounded-xl border border-neutral-300 bg-white pl-11 pr-4 text-base font-bold tabular-nums text-[#111111] outline-none focus:border-[#111111]"
+                      className="min-h-[52px] w-full rounded-xl border border-neutral-300 bg-white pl-11 pr-4 text-base font-semibold tabular-nums text-[#111111] placeholder:font-normal placeholder:text-neutral-400 outline-none focus:border-[#111111]"
                     />
                   </div>
                 </div>
