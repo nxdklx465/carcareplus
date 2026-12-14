@@ -128,15 +128,15 @@ export function ThaiCalendar({
               key={item.dateStr}
               type="button"
               onClick={() => onSelectDate(item.dateStr)}
-              className={`relative flex min-h-[78px] flex-col items-center justify-center rounded-2xl border px-2 py-2.5 text-center transition-all ${
+              className={`relative flex min-h-[78px] flex-col items-center justify-center rounded-2xl border px-2 py-2.5 text-center transition-colors ${
                 isSelected
-                  ? 'border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8] ring-1 ring-[#1D4ED8]'
+                  ? 'border-[#111111] bg-[#111111] text-white'
                   : item.isClosed
                     ? 'border-rose-200 bg-rose-50/50 text-rose-700 hover:border-rose-300'
-                    : 'border-slate-200 bg-white text-[#0F172A] hover:border-slate-300 hover:bg-slate-50'
+                    : 'border-neutral-200 bg-white text-[#111111] hover:border-neutral-400 hover:bg-neutral-50'
               }`}
             >
-              <span className="text-[11px] font-medium text-slate-500">{item.weekday}</span>
+              <span className={`text-[11px] font-medium ${isSelected ? 'text-neutral-300' : 'text-neutral-500'}`}>{item.weekday}</span>
               <span className="mt-0.5 text-xl font-bold tabular-nums leading-none">
                 {item.day}
               </span>
@@ -155,10 +155,10 @@ export function ThaiCalendar({
       <button
         type="button"
         onClick={() => setShowFullMonth((prev) => !prev)}
-        className="inline-flex min-h-[44px] w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+        className="inline-flex min-h-[44px] w-full items-center justify-between rounded-xl border border-neutral-200 bg-white px-4 py-2.5 text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
       >
         <span className="inline-flex items-center gap-2">
-          <CalendarIcon className="h-4 w-4 text-[#1D4ED8]" />
+          <CalendarIcon className="h-4 w-4 text-[#EA580C]" />
           <span>เลือกวันอื่นจากปฏิทินทั้งเดือน</span>
         </span>
         {showFullMonth ? (
@@ -218,14 +218,14 @@ export function ThaiCalendar({
                   onClick={() => onSelectDate(cell.dateStr!)}
                   className={`relative flex h-11 flex-col items-center justify-center rounded-xl text-sm font-semibold tabular-nums transition-colors ${
                     isSelected
-                      ? 'bg-[#1D4ED8] text-white'
+                      ? 'bg-[#111111] text-white'
                       : cell.isPast
-                        ? 'cursor-not-allowed text-slate-300'
+                        ? 'cursor-not-allowed text-neutral-300'
                         : cell.isClosed
                           ? 'bg-rose-50 text-rose-700 hover:bg-rose-100'
                           : isToday
-                            ? 'border border-[#1D4ED8]/40 bg-blue-50/50 text-[#1D4ED8] hover:bg-blue-50'
-                            : 'text-[#0F172A] hover:bg-slate-100'
+                            ? 'border border-[#EA580C]/50 bg-[#FFF7ED] text-[#EA580C] hover:bg-orange-100'
+                            : 'text-[#111111] hover:bg-neutral-100'
                   }`}
                 >
                   <span>{cell.day}</span>

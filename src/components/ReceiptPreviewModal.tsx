@@ -76,29 +76,29 @@ export function ReceiptPreviewModal({ booking, shop, onClose }: ReceiptPreviewMo
         <div onClick={onClose} className="fixed inset-0" />
 
         <motion.div
-          initial={{ opacity: 0, y: 20, scale: 0.96 }}
+          initial={{ opacity: 0, y: 16, scale: 0.97 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 12, scale: 0.96 }}
-          transition={{ type: 'spring', stiffness: 400, damping: 26 }}
-          className="relative z-10 max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl bg-[#F8FAFC] p-3 shadow-2xl sm:p-4"
+          exit={{ opacity: 0, y: 12, scale: 0.97 }}
+          transition={{ duration: 0.2 }}
+          className="relative z-10 max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl bg-[#F5F5F4] p-3 shadow-2xl sm:p-4"
         >
           {/* Close button */}
           <button
             type="button"
             onClick={onClose}
             aria-label="ปิดหน้าต่างใบเสร็จ"
-            className="absolute right-5 top-5 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-xs hover:bg-white/25"
+            className="absolute right-5 top-5 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
           >
             <X className="h-5 w-5" />
           </button>
 
           {/* Receipt Document Card */}
-          <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-            {/* Dark Header */}
-            <div className="bg-[#0F172A] px-5 py-5 text-white">
-              <p className="pr-10 text-xs font-semibold text-blue-300">{shop.shop_name}</p>
+          <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xs">
+            {/* Matte Carbon Header */}
+            <div className="bg-[#111111] px-5 py-5 text-white">
+              <p className="pr-10 text-xs font-bold text-[#F97316]">{shop.shop_name}</p>
               <h2 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">{docTitle}</h2>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
+              <p className="mt-1.5 text-xs leading-relaxed text-neutral-300">
                 โทร. {shop.shop_phone}
                 {shop.shop_address ? ` • ${shop.shop_address}` : ''}
               </p>
@@ -106,10 +106,10 @@ export function ReceiptPreviewModal({ booking, shop, onClose }: ReceiptPreviewMo
 
             <div className="p-4 sm:p-5">
               {/* Booking Code + Payment Status Badge */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-[#F8FAFC] px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-[#FAFAF9] px-4 py-3">
                 <div>
-                  <p className="text-[11px] font-semibold text-slate-500">เลขที่อ้างอิง / รหัสคิว</p>
-                  <p className="text-lg font-bold tracking-tight text-[#0F172A] tabular-nums">
+                  <p className="text-[11px] font-semibold text-neutral-500">เลขที่อ้างอิง / รหัสคิว</p>
+                  <p className="text-lg font-bold tracking-tight text-[#111111] tabular-nums">
                     {booking.booking_code}
                   </p>
                 </div>
@@ -121,13 +121,13 @@ export function ReceiptPreviewModal({ booking, shop, onClose }: ReceiptPreviewMo
               </div>
 
               {/* Detail Rows */}
-              <dl className="mt-4 divide-y divide-slate-100 text-sm">
+              <dl className="mt-4 divide-y divide-neutral-100 text-sm">
                 {rows.map(([label, value]) => (
                   <div key={label} className="flex items-start justify-between gap-3 py-2.5">
-                    <dt className="shrink-0 text-xs font-medium text-slate-500 sm:text-sm">
+                    <dt className="shrink-0 text-xs font-medium text-neutral-500 sm:text-sm">
                       {label}
                     </dt>
-                    <dd className="min-w-0 break-words text-right text-xs font-bold text-[#0F172A] sm:text-sm">
+                    <dd className="min-w-0 break-words text-right text-xs font-bold text-[#111111] sm:text-sm">
                       {value}
                     </dd>
                   </div>
@@ -135,16 +135,16 @@ export function ReceiptPreviewModal({ booking, shop, onClose }: ReceiptPreviewMo
               </dl>
 
               {/* Total Net Box */}
-              <div className="mt-4 flex items-center justify-between rounded-2xl border border-blue-200 bg-[#EFF6FF] px-4 py-3.5">
-                <span className="text-sm font-bold text-[#1E3A8A]">
+              <div className="mt-4 flex items-center justify-between rounded-xl border border-orange-200 bg-[#FFF7ED] px-4 py-3.5">
+                <span className="text-sm font-bold text-[#111111]">
                   {isPaid ? 'ยอดชำระสุทธิ' : 'ยอดชำระโดยประมาณ'}
                 </span>
-                <span className="text-2xl font-bold text-[#1D4ED8] tabular-nums">
+                <span className="text-2xl font-bold text-[#EA580C] tabular-nums">
                   ฿{formatCurrency(booking.total_price)}
                 </span>
               </div>
 
-              <p className="mt-3 text-center text-[11px] text-slate-500">
+              <p className="mt-3 text-center text-[11px] text-neutral-500">
                 ขอบคุณที่ใช้บริการ {shop.shop_name} • โปรดเก็บไว้เป็นหลักฐาน
               </p>
             </div>
@@ -156,7 +156,7 @@ export function ReceiptPreviewModal({ booking, shop, onClose }: ReceiptPreviewMo
               type="button"
               disabled={saving}
               onClick={() => void handleSaveImage()}
-              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#1D4ED8] px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#1E40AF] disabled:opacity-60"
+              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#EA580C] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#C2410C] disabled:opacity-60"
             >
               {saving ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -169,9 +169,9 @@ export function ReceiptPreviewModal({ booking, shop, onClose }: ReceiptPreviewMo
             <Link
               href="/"
               onClick={onClose}
-              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-[#0F172A] shadow-xs hover:bg-slate-50"
+              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-sm font-bold text-[#111111] hover:bg-neutral-50"
             >
-              <Home className="h-4 w-4 text-[#1D4ED8]" />
+              <Home className="h-4 w-4 text-[#EA580C]" />
               <span>กลับหน้าหลัก</span>
             </Link>
           </div>

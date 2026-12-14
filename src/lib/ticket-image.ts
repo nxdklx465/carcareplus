@@ -44,7 +44,7 @@ export async function downloadBookingTicketPng(
 
   const fontFamily = '"Anuphan", "Noto Sans Thai", system-ui, sans-serif';
 
-  ctx.fillStyle = '#F8FAFC';
+  ctx.fillStyle = '#F5F5F4';
   ctx.fillRect(0, 0, width, height);
 
   const cardX = 48;
@@ -53,7 +53,7 @@ export async function downloadBookingTicketPng(
   const cardH = height - 88;
 
   ctx.save();
-  ctx.shadowColor = 'rgba(15, 23, 42, 0.08)';
+  ctx.shadowColor = 'rgba(17, 17, 17, 0.08)';
   ctx.shadowBlur = 24;
   ctx.shadowOffsetY = 8;
   ctx.fillStyle = '#FFFFFF';
@@ -61,7 +61,7 @@ export async function downloadBookingTicketPng(
   ctx.fill();
   ctx.restore();
 
-  ctx.strokeStyle = '#E2E8F0';
+  ctx.strokeStyle = '#E5E5E5';
   ctx.lineWidth = 2;
   drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 28);
   ctx.stroke();
@@ -69,14 +69,14 @@ export async function downloadBookingTicketPng(
   ctx.save();
   drawRoundedRect(ctx, cardX, cardY, cardW, 176, 28);
   ctx.clip();
-  ctx.fillStyle = '#1D4ED8';
+  ctx.fillStyle = '#111111';
   ctx.fillRect(cardX, cardY, cardW, 176);
   ctx.restore();
 
-  ctx.fillStyle = '#1D4ED8';
+  ctx.fillStyle = '#111111';
   ctx.fillRect(cardX, cardY + 146, cardW, 30);
 
-  ctx.fillStyle = '#DBEAFE';
+  ctx.fillStyle = '#F97316';
   ctx.font = `600 22px ${fontFamily}`;
   ctx.fillText(shop.shop_name, cardX + 40, cardY + 56);
 
@@ -84,28 +84,28 @@ export async function downloadBookingTicketPng(
   ctx.font = `700 38px ${fontFamily}`;
   ctx.fillText('บัตรคิวล้างรถและประดับยนต์', cardX + 40, cardY + 114);
 
-  ctx.fillStyle = '#DBEAFE';
+  ctx.fillStyle = '#D4D4D4';
   ctx.font = `500 18px ${fontFamily}`;
   ctx.fillText(`โทร. ${shop.shop_phone} • ${shop.business_hours_text}`, cardX + 40, cardY + 150);
 
   // Booking code box + embedded QR code
   const codeBoxY = cardY + 204;
-  ctx.fillStyle = '#F8FAFC';
+  ctx.fillStyle = '#FAFAF9';
   drawRoundedRect(ctx, cardX + 40, codeBoxY, cardW - 80, 148, 18);
   ctx.fill();
-  ctx.strokeStyle = '#E2E8F0';
+  ctx.strokeStyle = '#E5E5E5';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  ctx.fillStyle = '#64748B';
+  ctx.fillStyle = '#737373';
   ctx.font = `500 21px ${fontFamily}`;
   ctx.fillText('รหัสคิวของคุณ', cardX + 68, codeBoxY + 46);
 
-  ctx.fillStyle = '#0F172A';
+  ctx.fillStyle = '#111111';
   ctx.font = `700 42px ${fontFamily}`;
   ctx.fillText(booking.booking_code, cardX + 68, codeBoxY + 98);
 
-  ctx.fillStyle = '#1D4ED8';
+  ctx.fillStyle = '#EA580C';
   ctx.font = `600 16px ${fontFamily}`;
   ctx.fillText('สแกน QR เพื่อเช็กสถานะรถ →', cardX + 68, codeBoxY + 130);
 
@@ -168,7 +168,7 @@ export async function downloadBookingTicketPng(
   ctx.font = `500 22px ${fontFamily}`;
   ctx.fillText('ยอดชำระโดยประมาณ (ชำระที่หน้าร้าน)', cardX + 40, dashY + 48);
 
-  ctx.fillStyle = '#1D4ED8';
+  ctx.fillStyle = '#EA580C';
   ctx.font = `700 44px ${fontFamily}`;
   ctx.fillText(`฿${formatCurrency(booking.total_price)}`, cardX + 40, dashY + 102);
 

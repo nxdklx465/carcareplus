@@ -47,6 +47,7 @@ import {
   formatCurrency,
   formatThaiDate,
   getTodayBangkok,
+  getWeekdayIndex,
   isValidThaiPhone,
   normalizePhone,
 } from '@/lib/date-utils';
@@ -144,6 +145,7 @@ export function BookingFlow() {
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [serviceCategoryFilter, setServiceCategoryFilter] = useState<'all' | ServiceCategory>('all');
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayBangkok());
+  const [hasPickedDateManually, setHasPickedDateManually] = useState(false);
   const [showCustomCalendar, setShowCustomCalendar] = useState(false);
   const [availability, setAvailability] = useState<DailyAvailability | null>(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -504,13 +506,65 @@ export function BookingFlow() {
   }, [carType, services]);
 
   const todayStr = getTodayBangkok();
+
+  const closedDateSet = useMemo(
+    () => new Set(closedDates.map((c) => c.closed_date)),
+    [closedDates],
+  );
+
+  const isDateClosed = useCallback(
+    (dateStr: string) =>
+      closedDateSet.has(dateStr) ||
+      (shopSettings.closed_weekdays ?? []).includes(getWeekdayIndex(dateStr)),
+    [closedDateSet, shopSettings.closed_weekdays],
+  );
+
+  // Auto-jump to the nearest open day if today is a weekly/special closed day (unless customer picked manually)
+  useEffect(() => {
+    if (hasPickedDateManually || initialLoading) return;
+    if (!isDateClosed(selectedDate)) return;
+    for (let offset = 1; offset <= 14; offset += 1) {
+      const candidate = addDays(todayStr, offset);
+      if (!isDateClosed(candidate)) {
+        setSelectedDate(candidate);
+        setSelectedTime(null);
+        break;
+      }
+    }
+  }, [hasPickedDateManually, initialLoading, isDateClosed, selectedDate, todayStr]);
+
+  const minPriceByCarType = useMemo(() => {
+    const result: Partial<Record<CarType, number>> = {};
+    for (const ct of CAR_TYPES) {
+      let min: number | null = null;
+      for (const svc of services) {
+        if (!isServiceAvailableForCarType(svc, ct.id)) continue;
+        const p = getServicePrice(svc, ct.id);
+        if (min === null || p < min) min = p;
+      }
+      if (min !== null) result[ct.id] = min;
+    }
+    return result;
+  }, [services]);
+
+  const heroShopPhoto = useMemo(() => {
+    if (galleryItems.length === 0) return '';
+    const parsed = parseGalleryImages(galleryItems[0].image_data);
+    return parsed.afterUrl || parsed.beforeUrl || '';
+  }, [galleryItems]);
+
   const quickDates = useMemo(
-    () => [
-      { date: todayStr, label: 'วันนี้', sub: formatThaiDate(todayStr, 'short') },
-      { date: addDays(todayStr, 1), label: 'พรุ่งนี้', sub: formatThaiDate(addDays(todayStr, 1), 'short') },
-      { date: addDays(todayStr, 2), label: 'มะรืนนี้', sub: formatThaiDate(addDays(todayStr, 2), 'short') },
-    ],
-    [todayStr],
+    () =>
+      [0, 1, 2].map((offset) => {
+        const date = addDays(todayStr, offset);
+        return {
+          date,
+          label: offset === 0 ? 'วันนี้' : offset === 1 ? 'พรุ่งนี้' : 'มะรืนนี้',
+          sub: formatThaiDate(date, 'short'),
+          closed: isDateClosed(date),
+        };
+      }),
+    [todayStr, isDateClosed],
   );
 
   if (confirmedBooking) {
@@ -540,71 +594,122 @@ export function BookingFlow() {
             href={sqlEditorUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-1 inline-block font-bold text-[#1D4ED8] underline"
+            className="mt-1 inline-block font-bold text-[#EA580C] underline"
           >
             เปิด Supabase SQL Editor
           </a>
         </div>
       )}
 
-      {/* Compact Studio Live Status Strip (zero duplicate call buttons, zero clutter) */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-neutral-200 bg-white px-4 py-3">
-        <div className="min-w-0 flex-1">
+      {/* Authentic Shop Identity Header (shown on Step 1 so first-time visitors recognize the real shop) */}
+      {step === 1 && (
+        <div className="relative mb-4 overflow-hidden rounded-2xl bg-[#111111] text-white">
+          {heroShopPhoto && (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={heroShopPhoto}
+                alt={shopSettings.shop_name}
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-35"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#111111] via-[#111111]/85 to-[#111111]/45" />
+            </>
+          )}
+          <div className="relative z-10 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                  <LiveRadarDot
+                    colorClass={liveSnapshot?.isClosed ? 'bg-rose-400' : 'bg-emerald-400'}
+                  />
+                  {liveSnapshot?.isClosed
+                    ? `วันนี้ปิด (${liveSnapshot.closedReason || 'วันหยุด'})`
+                    : liveSnapshot?.nextAvailableSlot
+                      ? `เปิดอยู่ • รอบว่างเร็วสุด ${liveSnapshot.nextAvailableSlot} น.`
+                      : 'เปิดให้บริการ'}
+                </span>
+                {liveSnapshot && !liveSnapshot.isClosed && (
+                  <span className="text-[11px] font-medium text-neutral-300 tabular-nums">
+                    {liveSnapshot.washingCount === 0 && liveSnapshot.pendingCount === 0
+                      ? 'คิวหน้าร้านว่าง พร้อมรับรถ'
+                      : `กำลังล้าง ${liveSnapshot.washingCount} • รอ ${liveSnapshot.pendingCount} คัน`}
+                  </span>
+                )}
+              </div>
+              <h1 className="mt-2 truncate text-lg font-bold tracking-tight text-white sm:text-xl">
+                {shopSettings.shop_name}
+              </h1>
+              <p className="mt-0.5 text-xs text-neutral-300">
+                {shopSettings.business_hours_text} • จองคิวฟรี ไม่ต้องมัดจำ
+              </p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setPriceFaqOpen(true);
+                }}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-white px-3 text-xs font-bold text-[#111111] hover:bg-neutral-100"
+              >
+                <Tag className="h-3.5 w-3.5 text-[#EA580C]" />
+                <span>ดูราคา</span>
+              </button>
+              {shopSettings.google_maps_url && (
+                <a
+                  href={shopSettings.google_maps_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white hover:bg-white/20"
+                >
+                  <Navigation className="h-3.5 w-3.5 text-[#F97316]" />
+                  <span>แผนที่</span>
+                </a>
+              )}
+              <a
+                href={SHOP_INFO.messengerUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hidden min-h-[38px] items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white hover:bg-white/20 sm:inline-flex"
+              >
+                <MessageCircle className="h-3.5 w-3.5 text-neutral-200" />
+                <span>แชทเพจ</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Compact Live Status Strip on Steps 2-4 */}
+      {step > 1 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-neutral-200 bg-white px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
             <LiveRadarDot
               colorClass={liveSnapshot?.isClosed ? 'bg-rose-500' : 'bg-emerald-500'}
             />
-            <span className="truncate text-sm font-bold text-[#111111]">
+            <span className="truncate text-xs font-bold text-[#111111] sm:text-sm">
               {liveSnapshot?.isClosed
-                ? `วันนี้ร้านปิด (${liveSnapshot.closedReason || 'วันหยุด'})`
+                ? `วันนี้ร้านปิด (${liveSnapshot.closedReason || 'วันหยุด'}) • จองล่วงหน้าได้`
                 : liveSnapshot?.nextAvailableSlot
                   ? `เปิดอยู่ • รอบว่างเร็วสุด ${liveSnapshot.nextAvailableSlot} น.`
                   : 'เปิดให้บริการ • จองคิวออนไลน์ได้ทันที'}
             </span>
           </div>
-          {liveSnapshot && !liveSnapshot.isClosed && (
-            <p className="mt-0.5 pl-4 text-xs font-medium text-neutral-500 tabular-nums">
-              {liveSnapshot.washingCount === 0 && liveSnapshot.pendingCount === 0
-                ? 'คิวหน้าร้านว่าง พร้อมรับรถครับ'
-                : `กำลังล้าง ${liveSnapshot.washingCount} คัน • รอคิว ${liveSnapshot.pendingCount} คัน`}
-            </p>
-          )}
-        </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={() => {
               triggerHaptic('light');
               setPriceFaqOpen(true);
             }}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-xs font-bold text-[#111111] hover:bg-neutral-100"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-neutral-200 bg-neutral-50 px-2.5 text-xs font-bold text-[#111111] hover:bg-neutral-100"
           >
             <Tag className="h-3.5 w-3.5 text-[#EA580C]" />
             <span>ดูราคา</span>
           </button>
-          {shopSettings.google_maps_url && (
-            <a
-              href={shopSettings.google_maps_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-xs font-bold text-[#111111] hover:bg-neutral-100"
-            >
-              <Navigation className="h-3.5 w-3.5 text-[#111111]" />
-              <span>แผนที่</span>
-            </a>
-          )}
-          <a
-            href={SHOP_INFO.messengerUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hidden min-h-[38px] items-center gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-xs font-bold text-[#111111] hover:bg-neutral-100 sm:inline-flex"
-          >
-            <MessageCircle className="h-3.5 w-3.5 text-[#111111]" />
-            <span>แชทเพจ</span>
-          </a>
         </div>
-      </div>
+      )}
 
       {/* Main Clean 4-Step Booking Card */}
       <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white p-5 shadow-xs sm:p-7">
@@ -685,11 +790,11 @@ export function BookingFlow() {
               className="space-y-5"
             >
               <div>
-                <h1 className="text-2xl font-bold tracking-tight text-[#111111] sm:text-3xl">
+                <h2 className="text-xl font-bold tracking-tight text-[#111111] sm:text-2xl">
                   เลือกประเภทรถของคุณ
-                </h1>
+                </h2>
                 <p className="mt-1 text-sm text-neutral-500">
-                  แตะเลือกรถเพื่อดูรายการบริการและราคา
+                  แตะเลือกรถเพื่อดูรายการบริการและราคาชัดเจน
                 </p>
               </div>
 
@@ -792,7 +897,14 @@ export function BookingFlow() {
                         <CarIcon type={item.id} className="h-6 w-6" />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="text-base font-bold text-[#111111]">{item.label}</p>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <p className="text-base font-bold text-[#111111]">{item.label}</p>
+                          {minPriceByCarType[item.id] !== undefined && (
+                            <span className="rounded-md bg-[#FFF7ED] px-1.5 py-0.5 text-[11px] font-bold text-[#C2410C] tabular-nums">
+                              เริ่ม ฿{formatCurrency(minPriceByCarType[item.id]!)}
+                            </span>
+                          )}
+                        </div>
                         <p className="mt-0.5 text-xs text-neutral-500">เช่น {item.examples}</p>
                       </div>
                       <ArrowRight className="h-5 w-5 shrink-0 text-neutral-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#111111]" />
@@ -976,19 +1088,39 @@ export function BookingFlow() {
                       type="button"
                       onClick={() => {
                         triggerHaptic('light');
+                        setHasPickedDateManually(true);
                         setSelectedDate(d.date);
                         setSelectedTime(null);
                         setShowCustomCalendar(false);
                       }}
-                      className={`flex min-h-[58px] flex-col items-center justify-center rounded-2xl border px-3 py-2 transition-colors ${
+                      className={`flex min-h-[60px] flex-col items-center justify-center rounded-2xl border px-3 py-2 transition-colors ${
                         active
                           ? 'border-[#111111] bg-[#111111] text-white'
-                          : 'border-neutral-200 bg-white text-[#111111] hover:border-neutral-400'
+                          : d.closed
+                            ? 'border-rose-200 bg-rose-50/70 text-rose-700 hover:border-rose-300'
+                            : 'border-neutral-200 bg-white text-[#111111] hover:border-neutral-400'
                       }`}
                     >
-                      <span className="text-sm font-bold">{d.label}</span>
+                      <span className="flex items-center gap-1 text-sm font-bold">
+                        <span>{d.label}</span>
+                        {d.closed && (
+                          <span
+                            className={`rounded px-1 py-0.2 text-[10px] font-bold ${
+                              active ? 'bg-rose-500 text-white' : 'bg-rose-100 text-rose-700'
+                            }`}
+                          >
+                            ปิด
+                          </span>
+                        )}
+                      </span>
                       <span
-                        className={`text-[11px] ${active ? 'text-neutral-300' : 'text-neutral-500'}`}
+                        className={`text-[11px] ${
+                          active
+                            ? 'text-neutral-300'
+                            : d.closed
+                              ? 'text-rose-500'
+                              : 'text-neutral-500'
+                        }`}
                       >
                         {d.sub}
                       </span>
@@ -1020,7 +1152,7 @@ export function BookingFlow() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -8, scale: 0.98 }}
                     transition={SILK_SPRING}
-                    className="rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3"
+                    className="rounded-2xl border border-neutral-200 bg-[#FAFAF9] p-3"
                   >
                     <ThaiCalendar
                       selectedDate={selectedDate}
@@ -1028,6 +1160,7 @@ export function BookingFlow() {
                       closedWeekdays={shopSettings.closed_weekdays}
                       onSelectDate={(nextDate) => {
                         triggerHaptic('light');
+                        setHasPickedDateManually(true);
                         setSelectedDate(nextDate);
                         setSelectedTime(null);
                         setShowCustomCalendar(false);

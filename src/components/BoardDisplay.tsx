@@ -190,12 +190,12 @@ export function BoardDisplay() {
   const pending = items.filter((i) => i.status === 'pending');
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#070D1A] text-white">
+    <div className="flex min-h-screen flex-col bg-[#0A0A0A] text-white">
       {/* Top Full-Width TV Header */}
-      <header className="border-b border-white/10 bg-[#0F172A]/95 px-5 py-4 backdrop-blur-md sm:px-8 xl:px-10">
+      <header className="border-b border-white/10 bg-[#111111]/95 px-5 py-4 backdrop-blur-md sm:px-8 xl:px-10">
         <div className="mx-auto flex w-full max-w-[1800px] flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <span className="flex h-13 w-13 items-center justify-center rounded-2xl bg-[#1D4ED8] text-white shadow-lg sm:h-14 sm:w-14">
+            <span className="flex h-13 w-13 items-center justify-center rounded-2xl bg-[#EA580C] text-white shadow-lg sm:h-14 sm:w-14">
               <CarFront className="h-7 w-7 sm:h-8 sm:w-8" />
             </span>
             <div>
@@ -208,7 +208,7 @@ export function BoardDisplay() {
                   คิวสดหน้าร้าน
                 </span>
               </div>
-              <p className="mt-0.5 text-sm text-slate-300 sm:text-base">
+              <p className="mt-0.5 text-sm text-neutral-400 sm:text-base">
                 {formatThaiDate(todayDate, 'long')} • โทร. {shop.shop_phone}
               </p>
             </div>
@@ -216,7 +216,7 @@ export function BoardDisplay() {
 
           <div className="flex items-center gap-2.5 sm:gap-3">
             <div className="rounded-2xl border border-white/10 bg-white/5 px-5 py-2 text-right">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
                 เวลาปัจจุบัน
               </p>
               <p className="text-2xl font-extrabold tracking-wider text-white tabular-nums sm:text-3xl xl:text-4xl">
@@ -324,22 +324,22 @@ export function BoardDisplay() {
       {/* Full-Viewport 3-Column TV Signage Grid */}
       <main className="mx-auto grid w-full max-w-[1800px] flex-1 grid-cols-1 gap-5 p-5 sm:p-6 lg:grid-cols-12 xl:gap-6 xl:p-8">
         {/* Column 1: Washing Now (5 cols) */}
-        <section className="flex flex-col rounded-3xl border border-blue-500/30 bg-[#0F1B33] p-5 sm:p-6 lg:col-span-5">
+        <section className="flex flex-col rounded-3xl border border-[#EA580C]/35 bg-[#151210] p-5 sm:p-6 lg:col-span-5">
           <div className="mb-5 flex items-center justify-between">
-            <h2 className="flex items-center gap-2.5 text-2xl font-extrabold text-blue-300 xl:text-3xl">
-              <Droplets className="h-7 w-7 text-blue-400 xl:h-8 xl:w-8" />
+            <h2 className="flex items-center gap-2.5 text-2xl font-extrabold text-[#F97316] xl:text-3xl">
+              <Droplets className="h-7 w-7 text-[#F97316] xl:h-8 xl:w-8" />
               <span>กำลังล้างอยู่ในช่อง</span>
             </h2>
-            <span className="rounded-full bg-blue-500/20 px-4 py-1.5 text-base font-extrabold text-blue-200 tabular-nums xl:text-lg">
+            <span className="rounded-full bg-[#EA580C]/20 px-4 py-1.5 text-base font-extrabold text-orange-200 tabular-nums xl:text-lg">
               {washing.length} คัน
             </span>
           </div>
 
           {washing.length === 0 ? (
-            <div className="flex flex-1 min-h-[260px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 text-center text-slate-400">
-              <Droplets className="mb-3 h-12 w-12 text-slate-600" />
+            <div className="flex min-h-[260px] flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 text-center text-neutral-400">
+              <Droplets className="mb-3 h-12 w-12 text-neutral-600" />
               <p className="text-xl font-bold">ยังไม่มีรถกำลังล้างในขณะนี้</p>
-              <p className="mt-1.5 text-sm text-slate-500">ช่องบริการพร้อมรับรถได้เลยครับ</p>
+              <p className="mt-1.5 text-sm text-neutral-500">ช่องบริการพร้อมรับรถได้เลยครับ</p>
             </div>
           ) : (
             <div className="space-y-4">
@@ -349,30 +349,30 @@ export function BoardDisplay() {
                   layout
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="rounded-2xl border border-blue-400/40 bg-gradient-to-br from-[#1D4ED8]/40 to-[#0F172A] p-5 shadow-lg xl:p-6"
+                  className="rounded-2xl border border-[#EA580C]/45 bg-gradient-to-br from-[#EA580C]/25 to-[#171717] p-5 shadow-lg xl:p-6"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-xl bg-blue-500 px-3.5 py-1.5 text-sm font-bold text-white xl:text-base">
+                    <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#EA580C] px-3.5 py-1.5 text-sm font-bold text-white xl:text-base">
                       <Wrench className="h-4 w-4" />
                       {car.bay_number ? `ช่องบริการ ${car.bay_number}` : 'กำลังดูแลรถ'}
                     </span>
-                    <span className="text-sm font-bold text-blue-200 tabular-nums xl:text-base">
+                    <span className="text-sm font-bold text-orange-200 tabular-nums xl:text-base">
                       รอบ {car.time_slot} น. • {car.booking_code}
                     </span>
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-baseline justify-between gap-3">
-                    <span className="rounded-2xl bg-white px-5 py-2 text-3xl font-black tracking-wide text-[#0F172A] shadow-md xl:text-4xl">
+                    <span className="rounded-2xl bg-white px-5 py-2 text-3xl font-black tracking-wide text-[#111111] shadow-md xl:text-4xl">
                       {car.license_plate?.trim() || car.booking_code}
                     </span>
-                    <span className="text-base font-bold text-blue-100 xl:text-xl">
+                    <span className="text-base font-bold text-orange-100 xl:text-xl">
                       {car.car_model || CAR_TYPE_LABELS[car.car_type]}
                     </span>
                   </div>
 
                   <p className="mt-4 text-lg font-bold text-white xl:text-xl">{car.service_name}</p>
                   {car.assigned_staff && (
-                    <p className="mt-1 text-sm font-semibold text-blue-200">
+                    <p className="mt-1 text-sm font-semibold text-neutral-300">
                       ผู้ดูแล: {car.assigned_staff}
                     </p>
                   )}
@@ -454,7 +454,7 @@ export function BoardDisplay() {
 
         {/* Column 3: Waiting Queue + Scan QR (3 cols) */}
         <section className="flex flex-col justify-between gap-5 lg:col-span-3">
-          <div className="flex flex-1 flex-col rounded-3xl border border-white/10 bg-[#0F172A] p-5 sm:p-6">
+          <div className="flex flex-1 flex-col rounded-3xl border border-white/10 bg-[#141414] p-5 sm:p-6">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-xl font-extrabold text-amber-300 xl:text-2xl">
                 <Clock className="h-6 w-6 text-amber-400" />
@@ -466,7 +466,7 @@ export function BoardDisplay() {
             </div>
 
             {pending.length === 0 ? (
-              <div className="flex flex-1 items-center justify-center py-8 text-center text-base font-semibold text-slate-400">
+              <div className="flex flex-1 items-center justify-center py-8 text-center text-base font-semibold text-neutral-400">
                 ยังไม่มีคิวรอถัดไป
               </div>
             ) : (
@@ -480,7 +480,7 @@ export function BoardDisplay() {
                       <p className="truncate text-lg font-extrabold text-white xl:text-xl">
                         {car.license_plate?.trim() || car.booking_code}
                       </p>
-                      <p className="truncate text-xs font-medium text-slate-300 xl:text-sm">
+                      <p className="truncate text-xs font-medium text-neutral-300 xl:text-sm">
                         {car.service_name}
                       </p>
                     </div>
@@ -494,9 +494,9 @@ export function BoardDisplay() {
           </div>
 
           {/* QR Code for Waiting Room Guests */}
-          <div className="flex flex-col items-center rounded-3xl border border-blue-400/30 bg-white p-5 text-center text-[#0F172A] shadow-lg xl:p-6">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-3.5 py-1.5 text-xs font-extrabold text-[#1D4ED8] xl:text-sm">
-              <QrCode className="h-4 w-4" />
+          <div className="flex flex-col items-center rounded-3xl border border-white/15 bg-white p-5 text-center text-[#111111] shadow-lg xl:p-6">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#111111] px-3.5 py-1.5 text-xs font-extrabold text-white xl:text-sm">
+              <QrCode className="h-4 w-4 text-[#F97316]" />
               สแกนจองคิว & เช็กสถานะรถสด
             </span>
             {qrDataUrl && (
@@ -504,13 +504,13 @@ export function BoardDisplay() {
               <img
                 src={qrDataUrl}
                 alt="QR จองคิวออนไลน์"
-                className="mt-3 h-44 w-44 rounded-2xl border border-slate-100 xl:h-52 xl:w-52"
+                className="mt-3 h-44 w-44 rounded-2xl border border-neutral-200 xl:h-52 xl:w-52"
               />
             )}
-            <p className="mt-3 text-sm font-extrabold text-[#0F172A]">
+            <p className="mt-3 text-sm font-extrabold text-[#111111]">
               รับแจ้งเตือนฟรีเมื่อรถเสร็จ
             </p>
-            <p className="mt-0.5 text-xs font-medium text-slate-500">
+            <p className="mt-0.5 text-xs font-medium text-neutral-500">
               จองคิวออนไลน์ 24 ชม. • ไม่ต้องมัดจำ
             </p>
           </div>

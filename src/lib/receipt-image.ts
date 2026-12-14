@@ -104,7 +104,7 @@ export async function downloadBookingReceiptPng(
 
   const fontFamily = '"Anuphan", "Noto Sans Thai", system-ui, sans-serif';
 
-  ctx.fillStyle = '#F8FAFC';
+  ctx.fillStyle = '#F5F5F4';
   ctx.fillRect(0, 0, width, height);
 
   const cardX = 48;
@@ -113,7 +113,7 @@ export async function downloadBookingReceiptPng(
   const cardH = height - 88;
 
   ctx.save();
-  ctx.shadowColor = 'rgba(15, 23, 42, 0.08)';
+  ctx.shadowColor = 'rgba(17, 17, 17, 0.08)';
   ctx.shadowBlur = 24;
   ctx.shadowOffsetY = 8;
   ctx.fillStyle = '#FFFFFF';
@@ -121,7 +121,7 @@ export async function downloadBookingReceiptPng(
   ctx.fill();
   ctx.restore();
 
-  ctx.strokeStyle = '#E2E8F0';
+  ctx.strokeStyle = '#E5E5E5';
   ctx.lineWidth = 2;
   drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 28);
   ctx.stroke();
@@ -130,13 +130,13 @@ export async function downloadBookingReceiptPng(
   ctx.save();
   drawRoundedRect(ctx, cardX, cardY, cardW, 168, 28);
   ctx.clip();
-  ctx.fillStyle = '#0F172A';
+  ctx.fillStyle = '#111111';
   ctx.fillRect(cardX, cardY, cardW, 168);
   ctx.restore();
-  ctx.fillStyle = '#0F172A';
+  ctx.fillStyle = '#111111';
   ctx.fillRect(cardX, cardY + 138, cardW, 30);
 
-  ctx.fillStyle = '#93C5FD';
+  ctx.fillStyle = '#F97316';
   ctx.font = `600 21px ${fontFamily}`;
   ctx.fillText(shop.shop_name, cardX + 40, cardY + 52);
 
@@ -144,7 +144,7 @@ export async function downloadBookingReceiptPng(
   ctx.font = `700 34px ${fontFamily}`;
   ctx.fillText(docTitle, cardX + 40, cardY + 104);
 
-  ctx.fillStyle = '#E2E8F0';
+  ctx.fillStyle = '#D4D4D4';
   ctx.font = `500 17px ${fontFamily}`;
   ctx.fillText(`โทร. ${shop.shop_phone} • ${shop.shop_address.slice(0, 62)}`, cardX + 40, cardY + 142);
 
@@ -207,18 +207,18 @@ export async function downloadBookingReceiptPng(
 
   // Total Box
   const totalBoxY = cardY + cardH - 180;
-  ctx.fillStyle = '#EFF6FF';
+  ctx.fillStyle = '#FFF7ED';
   drawRoundedRect(ctx, cardX + 40, totalBoxY, cardW - 80, 92, 18);
   ctx.fill();
-  ctx.strokeStyle = '#BFDBFE';
+  ctx.strokeStyle = '#FED7AA';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  ctx.fillStyle = '#1E3A8A';
+  ctx.fillStyle = '#111111';
   ctx.font = `700 24px ${fontFamily}`;
   ctx.fillText(isPaid ? 'ยอดชำระสุทธิ' : 'ยอดชำระโดยประมาณ', cardX + 68, totalBoxY + 56);
 
-  ctx.fillStyle = '#1D4ED8';
+  ctx.fillStyle = '#EA580C';
   ctx.font = `700 38px ${fontFamily}`;
   ctx.textAlign = 'right';
   ctx.fillText(`฿${formatCurrency(booking.total_price)}`, cardX + cardW - 68, totalBoxY + 60);
